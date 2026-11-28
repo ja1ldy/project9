@@ -47,7 +47,7 @@ main(int argc, char **argv)
   fd = open(argv[1], O_RDONLY);
   if(fd < 0 || fstat(fd, &st) < 0 || st.type != T_FILE ||
      st.size < 129*DC_SECTOR || st.size % DC_SECTOR ||
-     diskctl(DC_INFO, id, 0, 1, &disk) < 0 || !(disk.flags & DC_TEST) ||
+     diskctl(DC_INFO, id, 0, 1, &disk) < 0 || !(disk.flags & DC_AUTHORIZED) ||
      disk.first != DC_START || st.size/DC_SECTOR > disk.first ||
      readfull(fd, mbr, sizeof(mbr)) < 0 || mbr[510] != 0x55 || mbr[511] != 0xaa ||
      lseek(fd, 127*DC_SECTOR, SEEK_SET) < 0 || readfull(fd, sector, 2*DC_SECTOR) < 0)

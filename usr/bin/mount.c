@@ -12,7 +12,7 @@ main(int argc, char **argv)
     return 2;
   }
   if(installmount(id, 0) < 0){
-    printf(2, "mount: requires an unused /mnt and a clean test partition in the live session\n");
+    printf(2, "mount: requires an unused /mnt and a clean authorized partition in the live session\n");
     return 1;
   }
   return 0;

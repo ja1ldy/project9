@@ -24,7 +24,7 @@ struct ehci_dma {
   uint qh_padding[7];
   volatile uint td[8], td_high[5];
   uint td_padding[3];
-  uchar data[512];
+  uchar *data;
 };
 
 _Static_assert(sizeof(struct ehci_dma) <= 4096, "ehci dma fits a page");
@@ -37,8 +37,9 @@ static int
 wait_clear(volatile uint *reg, uint bits)
 {
   for(int i = 0; i < 50; i++){
-    if(!(*reg & bits))
-      return 0;
+    for(uint spin = 0; spin < 4096; spin++)
+      if(!(*reg & bits))
+        return 0;
     usbwait(1);
   }
   return -1;
@@ -79,6 +80,11 @@ start(struct usbhost *h)
   if(!d)
     return -1;
   memset(d, 0, sizeof *d);
+  d->data = (uchar*)kalloc();
+  if(!d->data){
+    kfree((char*)d);
+    return -1;
+  }
   h->dma = d;
   d->qh[0] = V2P(d->qh) | 2;
   d->qh[1] = 1U << 15;
@@ -116,8 +122,12 @@ reset(struct usbhost *h, uint port)
   if(wait_clear(reg, 0x100) < 0)
     return -1;
   usbwait(2);
-  if((*reg & 5) == 5)
+  if((*reg & 5) == 5){
+    // acknowledge connection and enable changes caused by reset
+    bits = *reg;
+    *reg = bits;
     return 0;
+  }
   if(h->companion)
     *reg = (*reg & ~PORT_CHANGES) | 0x2000;
   return -1;
@@ -131,6 +141,8 @@ packet(struct usbhost *h, uint addr, uint ep, uint max, uint direction,
   struct ehci_dma *d = h->dma;
   uint pid = direction == USB_SETUP ? 2 : direction == USB_IN ? 1 : 0;
 
+  if(n > 4096)
+    return -1;
   if(wait_clear(&r[STATUS], ASYNC_STATUS) < 0)
     goto fault;
   if(direction != USB_IN && n)
@@ -150,16 +162,23 @@ packet(struct usbhost *h, uint addr, uint ep, uint max, uint direction,
   d->qh[6] = 0;
   __sync_synchronize();
   r[COMMAND] |= ASYNC_ENABLE;
-  for(int i = 0; i < 50; i++){
+  uint timeout = h->timeout_ticks ? h->timeout_ticks : 50;
+  for(uint i = 0; i < timeout; i++){
     uint done = d->td[2];
+    for(uint spin = 0; spin < 4096 && (done & 0x80); spin++)
+      done = d->td[2];
     if(!(done & 0x80)){
       r[COMMAND] &= ~ASYNC_ENABLE;
       if(wait_clear(&r[STATUS], ASYNC_STATUS) < 0)
         goto fault;
       __sync_synchronize();
       uint left = (done >> 16) & 0x7fff;
-      if((done & 0x7c) || left > n)
+      if((done & 0x7c) == 0x40)
+        return USB_STALL;
+      if((done & 0x7c) || left > n){
+        cprintf("usb: ehci endpoint %d transfer failed token 0x%x\n", ep, done);
         return -1;
+      }
       if(direction == USB_IN && n != left)
         memmove(data, d->data, n-left);
       return n-left;
@@ -167,6 +186,7 @@ packet(struct usbhost *h, uint addr, uint ep, uint max, uint direction,
     usbwait(1);
   }
 fault:
+  cprintf("usb: ehci endpoint %d timeout or schedule fault token 0x%x status 0x%x\n", ep, d->td[2], r[STATUS]);
   // stop issuing new requests without reusing the dma storage
   h->broken = 1;
   r[COMMAND] &= ~(ASYNC_ENABLE | RUN);

@@ -1,7 +1,7 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 //
-// File descriptors
+// file descriptors
 //
 
 #include "types.h"
@@ -14,6 +14,7 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "ext2.h"
+#include "ip4kern.h"
 
 struct devsw devsw[NDEV];
 struct {
@@ -26,10 +27,11 @@ fileinit(void)
 {
   initlock(&ftable.lock, "ftable");
   localinit();
+  ip4init();
   ptyinit();
 }
 
-// Allocate a file structure.
+// allocate a file structure
 struct file*
 filealloc(void)
 {
@@ -40,6 +42,7 @@ filealloc(void)
     if(f->ref == 0){
       f->ref = 1;
       f->nonblock = 0;
+      f->editlock = 0;
       release(&ftable.lock);
       return f;
     }
@@ -48,7 +51,7 @@ filealloc(void)
   return 0;
 }
 
-// Increment ref count for file f.
+// increment ref count for file f
 struct file*
 filedup(struct file *f)
 {
@@ -76,12 +79,15 @@ fileclose(struct file *f)
   ff = *f;
   f->ref = 0;
   f->type = FD_NONE;
+  f->editlock = 0;
   release(&ftable.lock);
 
   if(ff.type == FD_PIPE)
     pipeclose(ff.pipe, ff.writable);
   else if(ff.type == FD_PTY)
     ptyclose(ff.pty, ff.ptymaster);
+  else if(ff.type == FD_UDP)
+    udpclose(ff.udp);
   else if(ff.type == FD_LOCAL)
     localclose(ff.local);
   else if(ff.type == FD_INODE){
@@ -91,7 +97,7 @@ fileclose(struct file *f)
   }
 }
 
-// Get metadata about file f.
+// get metadata about file f
 int
 filestat(struct file *f, struct stat *st)
 {
@@ -106,7 +112,7 @@ filestat(struct file *f, struct stat *st)
   return -1;
 }
 
-// Read from file f.
+// read from file f
 int
 fileread(struct file *f, char *addr, int n)
 {
@@ -116,6 +122,8 @@ fileread(struct file *f, char *addr, int n)
     return -1;
   if(n == 0)
     return 0;
+  if(f->type == FD_UDP)
+    return udprecv(f->udp, addr, n, 0, 0, f->nonblock);
   if(f->type == FD_PIPE)
     return piperead(f->pipe, addr, n, f->nonblock);
   if(f->type == FD_LOCAL)
@@ -144,7 +152,7 @@ fileread(struct file *f, char *addr, int n)
 }
 
 //PAGEBREAK!
-// Write to file f.
+// write to file f
 int
 filewrite(struct file *f, char *addr, int n)
 {
@@ -152,6 +160,8 @@ filewrite(struct file *f, char *addr, int n)
 
   if(f->writable == 0)
     return -1;
+  if(f->type == FD_UDP)
+    return udpsend(f->udp, addr, n, 0, 0, 0, f->nonblock);
   if(n == 0)
     return 0;
   if(f->type == FD_PIPE)
@@ -170,7 +180,7 @@ filewrite(struct file *f, char *addr, int n)
     }
     iunlock(f->ip);
     // let other filesystem operations run between large writes
-    int max = 8192;
+    int max = f->ip->dev == INSTALLDEV ? 65536 : 8192;
 #ifdef P9_LEGACY_ROOT
     if(f->ip->dev == ROOTDEV)
       max = 1536;
@@ -211,6 +221,8 @@ fileready(struct file *f, int writing)
     return 0;
   if(f->type == FD_PIPE)
     return pipeready(f->pipe, writing);
+  if(f->type == FD_UDP)
+    return udpready(f->udp, writing);
   if(f->type == FD_LOCAL)
     return localready(f->local, writing);
   if(f->type == FD_PTY)
@@ -239,4 +251,26 @@ filepoll(struct file *f, int wanted)
   else if(f->type == FD_PIPE)
     flags |= pipeevents(f->pipe, f->writable);
   return flags;
+}
+
+int
+filelock(struct file *f, int op)
+{
+  if(f->type != FD_INODE || (op != 6 && op != 8))
+    return -P9_EINVAL;
+  acquire(&ftable.lock);
+  if(op == 8){
+    f->editlock = 0;
+    release(&ftable.lock);
+    return 0;
+  }
+  for(struct file *p = ftable.file; p < ftable.file + NFILE; p++){
+    if(p != f && p->editlock && p->ip == f->ip){
+      release(&ftable.lock);
+      return -P9_EAGAIN;
+    }
+  }
+  f->editlock = 1;
+  release(&ftable.lock);
+  return 0;
 }

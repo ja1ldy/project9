@@ -14,6 +14,8 @@
 #include "disk.h"
 #include "diskctl.h"
 #include "p9abi.h"
+#include "p9records.h"
+#include "p9journal.h"
 
 #define E2_MAGIC 0xef53
 #define E2_VALID 1
@@ -30,6 +32,10 @@
 #define E2_INDEXED 0x1000
 #define E2_DIRECT 12
 #define SECTOR 512
+#define CACHE_SECTORS 257
+#define INSTALL_CACHE_SECTORS 1021U
+#define INSTALL_CHECKPOINT_OPS 128U
+#define INSTALL_CHECKPOINT_RECORDS 1024U
 
 struct super {
   uint inodes, blocks, reserved_blocks, free_blocks, free_inodes;
@@ -73,17 +79,19 @@ static struct sleeplock lock;
 struct volume {
   struct super sb;
   uint dev, capacity, sectors, blocksize, groups, tablesize, inodebytes, firstino;
-  uint orphans;
+  uint orphans, alloc_group, alloc_next, checkpoint_ops;
   int writable, faulted, dirty;
+  struct p9journal journal;
 
   struct sectorbuf {
     uint tag;
-    int valid;
+    int valid, pending;
     uchar data[SECTOR];
-  } cache[257];
+  } cache[CACHE_SECTORS];
 };
 
 static struct volume disks[INSTALLDEV+1];
+static struct sectorbuf install_cache[INSTALL_CACHE_SECTORS];
 static struct volume *volume;
 static struct ext2stats stats;
 static uint mountino, shadowino, installino;
@@ -123,6 +131,8 @@ clockseconds(void)
 static struct sectorbuf *
 cached(uint sector)
 {
+  if(volume->dev == INSTALLDEV)
+    return &install_cache[sector % NELEM(install_cache)];
   return &volume->cache[sector % NELEM(volume->cache)];
 }
 
@@ -138,9 +148,82 @@ remember(struct sectorbuf *entry, uint sector, const uchar *data)
   memmove(entry->data, data, SECTOR);
   entry->tag = sector;
   entry->valid = 1;
+  entry->pending = 0;
 }
 
-// the ext2 lock serializes the cache and keeps sector writes in submission order
+// the ext2 lock protects the shared staging buffers
+static int
+flush_pending(void)
+{
+  static uint sectors[INSTALL_CACHE_SECTORS];
+  static uchar data[DISK_BATCH*SECTOR];
+  uint n = 0;
+
+  if(volume->faulted)
+    return -1;
+  struct sectorbuf *cache = volume->dev == INSTALLDEV ? install_cache : volume->cache;
+  uint slots = volume->dev == INSTALLDEV ? NELEM(install_cache) : NELEM(volume->cache);
+  for(uint i = 0; i < slots; i++){
+    struct sectorbuf *e = &cache[i];
+    if(e->pending){
+      uint j = n++;
+      while(j && sectors[j-1] > e->tag){
+        sectors[j] = sectors[j-1];
+        j--;
+      }
+      sectors[j] = e->tag;
+    }
+  }
+  if(!n)
+    return 0;
+  // no home sector may change before its undo record is durable
+  if(p9journal_beforev(&volume->journal, volume->dev, sectors, n) < 0)
+    goto fault;
+  for(uint i = 0; i < n;){
+    uint batch = 1;
+    while(batch < n-i && batch < DISK_BATCH && sectors[i+batch] == sectors[i]+batch)
+      batch++;
+    for(uint j = 0; j < batch; j++)
+      memmove(data+j*SECTOR, cached(sectors[i+j])->data, SECTOR);
+    if(diskrw(volume->dev, sectors[i], batch, data, 1) < 0)
+      goto fault;
+    for(uint j = 0; j < batch; j++)
+      cached(sectors[i+j])->pending = 0;
+    i += batch;
+  }
+  return 0;
+
+fault:
+  cprintf("ext2: volume %d buffered write failed\n", volume->dev);
+  volume->faulted = 1;
+  return -1;
+}
+
+// journaled writes remain in cache until a checkpoint or cache collision
+static int
+stage_write(uint sector, uint offset, const uchar *p, uint bytes)
+{
+  struct sectorbuf *entry = cached(sector);
+  if(entry->pending && !matches(entry, sector) && flush_pending() < 0)
+    return -1;
+  if(matches(entry, sector)){
+    if(!memcmp(entry->data+offset, p, bytes)){
+      stats.skipped_writes++;
+      return 0;
+    }
+  } else {
+    entry->valid = 0;
+    if(bytes != SECTOR && diskrw(volume->dev, sector, 1, entry->data, 0) < 0)
+      return -1;
+    entry->tag = sector;
+    entry->valid = 1;
+  }
+  memmove(entry->data+offset, p, bytes);
+  entry->pending = 1;
+  return 0;
+}
+
+// the ext2 lock serializes the cache and journal
 static int
 diskio(uint sector, uint offset, void *buf, uint n, int write)
 {
@@ -156,13 +239,16 @@ diskio(uint sector, uint offset, void *buf, uint n, int write)
     return -1;
 
   if(write){
+    if(volume->journal.limit && (sector >= volume->journal.limit ||
+       (n-1)/SECTOR + ((n-1)%SECTOR + offset)/SECTOR >= volume->journal.limit-sector))
+      return -1;
     if(!volume->writable || volume->faulted)
       return -1;
     if(!volume->dirty){
-      // persist the dirty flag before changing the filesystem
+      // stage the dirty flag before changing the filesystem
       volume->dirty = 1;
       volume->sb.state &= ~E2_VALID;
-      if(putsuper() < 0 || diskflush(volume->dev) < 0)
+      if(putsuper() < 0 || (!volume->journal.limit && diskflush(volume->dev) < 0))
         goto fault;
     }
   }
@@ -172,7 +258,16 @@ diskio(uint sector, uint offset, void *buf, uint n, int write)
     uint bytes = min(n, SECTOR-offset), batch = 1;
     int hit = matches(entry, sector);
 
-    if(write && hit && !memcmp(entry->data+offset, p, bytes)){
+    if(write && volume->journal.limit){
+      if(stage_write(sector, offset, p, bytes) < 0)
+        goto fault;
+    } else if(!write && !hit && entry->pending && bytes != SECTOR){
+      static uchar scratch[SECTOR];
+      if(diskrw(volume->dev, sector, 1, scratch, 0) < 0)
+        goto fault;
+      memmove(p, scratch+offset, bytes);
+      stats.misses++;
+    } else if(write && hit && !memcmp(entry->data+offset, p, bytes)){
       stats.skipped_writes++;
     } else if(bytes == SECTOR && (write || !hit)){
       uint limit = min(n/SECTOR, DISK_BATCH);
@@ -185,7 +280,8 @@ diskio(uint sector, uint offset, void *buf, uint n, int write)
         goto fault;
       }
       for(uint i = 0; i < batch; i++)
-        remember(cached(sector+i), sector+i, p+i*SECTOR);
+        if(!cached(sector+i)->pending)
+          remember(cached(sector+i), sector+i, p+i*SECTOR);
       if(!write)
         stats.misses += batch;
       bytes = batch*SECTOR;
@@ -231,6 +327,36 @@ ext2stats(struct ext2stats *out)
   acquiresleep(&lock);
   *out = stats;
   releasesleep(&lock);
+}
+
+int
+ext2statvfs(uint dev, struct p9_fsstat *out)
+{
+  int result = -P9_ENODEV;
+  if(dev < ROOTDEV || dev > INSTALLDEV)
+    return result;
+  acquiresleep(&lock);
+  struct volume *v = &disks[dev];
+  if(v->blocksize && (dev != EXT2DEV || mountino) &&
+     (dev != INSTALLDEV || installino)){
+    if(v->faulted){
+      result = -P9_EIO;
+    } else {
+      *out = (struct p9_fsstat){
+        .bsize = v->blocksize, .blocks = v->sb.blocks,
+        .bfree = v->sb.free_blocks,
+        .bavail = v->sb.free_blocks > v->sb.reserved_blocks ?
+                  v->sb.free_blocks-v->sb.reserved_blocks : 0,
+        .files = v->sb.inodes, .ffree = v->sb.free_inodes,
+        .favail = v->sb.free_inodes, .fsid = dev,
+        .flags = P9_ST_NOSUID | (v->writable ? 0 : P9_ST_RDONLY),
+        .namemax = P9_NAME_MAX
+      };
+      result = 0;
+    }
+  }
+  releasesleep(&lock);
+  return result;
 }
 
 static int
@@ -312,7 +438,7 @@ geometry(void)
   volume->inodebytes = volume->sb.rev ? volume->sb.inode_size : 128;
   volume->firstino = volume->sb.rev ? volume->sb.first_inode : 11;
   if(volume->sb.first_data != (volume->blocksize == 1024) ||
-     volume->sb.blocks <= volume->sb.first_data || volume->sb.blocks > volume->capacity/volume->sectors ||
+     volume->sb.blocks <= volume->sb.first_data || volume->sb.blocks > (volume->journal.limit ? volume->journal.limit : volume->capacity)/volume->sectors ||
      volume->sb.blocks_per_group < 8 || volume->sb.blocks_per_group > volume->blocksize*8 ||
      volume->sb.frags_per_group != volume->sb.blocks_per_group || !volume->sb.inodes_per_group ||
      volume->sb.inodes_per_group > volume->blocksize*8 || volume->sb.inodes < volume->firstino || volume->firstino < 11 ||
@@ -339,17 +465,26 @@ geometry(void)
 static int
 attach(uint dev)
 {
-  int result = -1;
+  int result = -1, journal = 0;
 
   acquiresleep(&lock);
   volume = &disks[dev];
   memset(volume, 0, sizeof(*volume));
   volume->dev = dev;
+  if(dev == INSTALLDEV)
+    memset(install_cache, 0, sizeof(install_cache));
   volume->capacity = diskprobe(dev);
   if(!volume->capacity){
     result = 0;
+  } else if((dev == ROOTDEV || dev == INSTALLDEV) &&
+            (journal = p9journal_open(&volume->journal, dev, volume->capacity)) < 0){
+    cprintf("ext2: volume %d invalid or unrecoverable undo journal\n", dev);
   } else if(diskio(2, 0, &volume->sb, sizeof(volume->sb), 0) == 0 && geometry() == 0){
+    if(journal == 2)
+      cprintf("ext2: volume %d rolled back interrupted native transaction\n", dev);
     volume->writable = volume->sb.state == E2_VALID && volume->sb.creator == 0;
+    if(volume->journal.limit && volume->sb.blocks != volume->journal.limit/volume->sectors)
+      volume->writable = 0;
     vfs_bind(dev, &ext2_ops);
     result = 1;
   }
@@ -370,9 +505,13 @@ ext2init(void)
   fsopsinit();
   if(attach(ROOTDEV) != 1)
     panic("root ext2 unavailable or invalid check the disk image offline");
-  if(!system->writable)
+  if(!system->writable){
+    cprintf("ext2: root state 0x%x creator %d (expected state 0x1 creator 0)\n",
+            system->sb.state, system->sb.creator);
     panic("root ext2 needs an offline check with tools/installimage.py");
+  }
 
+  cprintf("ext2: native undo journal %s\n", system->journal.limit ? "enabled" : "not present (legacy image)");
   // protect the account inode by its identity so aliases cannot bypass it
   root = iget(ROOTDEV, ROOTINO);
   ilock(root);
@@ -394,7 +533,7 @@ ext2init(void)
   shadowino = shadow->inum;
   iunlockput(shadow);
   cprintf("ext2: / read-write %d byte blocks %d groups%s\n", system->blocksize,
-          system->groups, diskislive() ? " in memory" : "");
+          system->groups, diskisram() ? " in memory" : "");
 #endif
 }
 
@@ -438,8 +577,8 @@ ext2mountdata(void)
     cprintf("ext2: /ext2 must be an empty directory\n");
 }
 
-int
-ext2sync(void)
+static int
+syncvolumes(int force)
 {
   uint dev;
   int result = 0;
@@ -449,14 +588,23 @@ ext2sync(void)
     if((dev == EXT2DEV && !mountino) || (dev == INSTALLDEV && !installino))
       continue;
     volume = &disks[dev];
+    // only the offline installation target may group operation checkpoints
+    if(!force && dev == INSTALLDEV && volume->journal.limit &&
+       volume->dirty && !volume->faulted &&
+       volume->journal.count < INSTALL_CHECKPOINT_RECORDS &&
+       ++volume->checkpoint_ops < INSTALL_CHECKPOINT_OPS)
+      continue;
     if(volume->dirty && !volume->faulted && !volume->orphans){
       // commit changes before publishing the clean superblock
-      if(diskflush(dev) < 0){
+      if(flush_pending() < 0 || diskflush(dev) < 0){
         cprintf("ext2: volume %d data flush failed\n", dev);
       } else {
         volume->sb.state |= E2_VALID;
-        if(putsuper() == 0 && diskflush(dev) == 0)
+        if(putsuper() == 0 && flush_pending() == 0 && diskflush(dev) == 0 &&
+           p9journal_commit(&volume->journal, dev) == 0){
           volume->dirty = 0;
+          volume->checkpoint_ops = 0;
+        }
         else
           cprintf("ext2: volume %d clean superblock commit failed\n", dev);
       }
@@ -472,6 +620,18 @@ ext2sync(void)
   }
   releasesleep(&lock);
   return result;
+}
+
+int
+ext2sync(void)
+{
+  return syncvolumes(1);
+}
+
+void
+ext2checkpoint(void)
+{
+  (void)syncvolumes(0);
 }
 
 uint ext2mountpoint(void) { return mountino; }
@@ -690,12 +850,12 @@ bitfind(uint block, uint first, uint end)
 }
 
 static uint
-allocblock(uint hint)
+allocblock(uint hint, int clear)
 {
   struct group g;
-  uint group, scans, base, bn;
+  uint group, scans, base, bn, first, end, start;
   int bit;
-  static uchar zero[DISK_BATCH*SECTOR];
+  static uchar zero[4096];
 
   if(!volume->sb.free_blocks)
     return 0;
@@ -704,7 +864,13 @@ allocblock(uint hint)
     if(groupio(group, &g, 0) < 0 || !g.free_blocks)
       continue;
     base = groupbase(group);
-    bit = bitfind(g.blockmap, datastart(&g)-base, min(volume->sb.blocks_per_group, volume->sb.blocks-base));
+    first = datastart(&g)-base;
+    end = min(volume->sb.blocks_per_group, volume->sb.blocks-base);
+    start = group == volume->alloc_group && volume->alloc_next >= first &&
+            volume->alloc_next < end ? volume->alloc_next : first;
+    bit = bitfind(g.blockmap, start, end);
+    if(bit < 0 && start > first)
+      bit = bitfind(g.blockmap, first, start);
     if(bit < 0)
       continue;
     bn = base + bit;
@@ -712,8 +878,11 @@ allocblock(uint hint)
       return 0;
     g.free_blocks--;
     volume->sb.free_blocks--;
-    if(groupio(group, &g, 1) < 0 || blockio(bn, 0, zero, volume->blocksize, 1) < 0)
+    if(groupio(group, &g, 1) < 0 ||
+       (clear && blockio(bn, 0, zero, volume->blocksize, 1) < 0))
       return 0;
+    volume->alloc_group = group;
+    volume->alloc_next = bit+1;
     return bn;
   }
   return 0;
@@ -820,7 +989,7 @@ mapblock(struct inode *ip, uint index, int alloc, uint *result)
       }
       // build missing branches first so enospc leaves the inode unchanged
       for(; ncreated <= depth-i; ncreated++){
-        created[ncreated] = allocblock(group);
+        created[ncreated] = allocblock(group, alloc != 2 || ncreated != depth-i);
         if(!created[ncreated])
           goto rollback;
       }
@@ -882,8 +1051,21 @@ readfile(struct inode *ip, char *dst, uint off, uint n)
       return done ? (int)done : -1;
     if(!bn)
       memset(dst+done, 0, bytes);
-    else if(blockio(bn, inside, dst+done, bytes, 0) < 0)
-      return done ? (int)done : -1;
+    else {
+      // combine adjacent mapped blocks without reading beyond the file
+      if(!inside && bytes == volume->blocksize){
+        uint limit = min(n-done, DISK_BATCH*SECTOR);
+        while(bytes+volume->blocksize <= limit){
+          uint next;
+          if(mapblock(ip, (off+bytes)/volume->blocksize, 0, &next) < 0 ||
+             next != bn+bytes/volume->blocksize)
+            break;
+          bytes += volume->blocksize;
+        }
+      }
+      if(diskio(bn*volume->sectors, inside, dst+done, bytes, 0) < 0)
+        return done ? (int)done : -1;
+    }
   }
   return n;
 }
@@ -923,7 +1105,8 @@ writefile(struct inode *ip, const char *src, uint off, uint n)
   for(done = 0; done < n; done += bytes, off += bytes){
     inside = off % volume->blocksize;
     bytes = min(n-done, volume->blocksize-inside);
-    if(mapblock(ip, off/volume->blocksize, 1, &bn) < 0 ||
+    if(mapblock(ip, off/volume->blocksize,
+                volume->journal.limit && !inside && bytes == volume->blocksize ? 2 : 1, &bn) < 0 ||
        blockio(bn, inside, (void*)(src+done), bytes, 1) < 0)
       break;
   }

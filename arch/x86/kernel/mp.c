@@ -1,7 +1,7 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-// Multiprocessor support
-// Search memory for MP description structures.
+// multiprocessor support
+// search memory for mp description structures
 // http://developer.intel.com/design/pentium/datashts/24201606.pdf
 
 #include "types.h"
@@ -135,7 +135,7 @@ sum(uchar *addr, int len)
   return sum;
 }
 
-// Look for an MP structure in the len bytes at addr.
+// look for an mp structure in the len bytes at addr
 static struct mp*
 mpsearch1(uint a, int len)
 {
@@ -149,8 +149,8 @@ mpsearch1(uint a, int len)
   return 0;
 }
 
-// Search for the MP Floating Pointer Structure, which according to the
-// spec is in one of the following three locations:
+// search for the mp floating pointer structure which according to the
+// spec is in one of the following three locations
 // 1) in the first KB of the EBDA;
 // 2) in the last KB of system base memory;
 // 3 in the bios rom between 0xe0000 and 0xfffff
@@ -173,20 +173,21 @@ mpsearch(void)
   return mpsearch1(0xF0000, 0x10000);
 }
 
-// Search for an MP configuration table.  For now,
+// search for an mp configuration table for now
 // don't accept the default configurations (physaddr == 0).
-// Check for correct signature, calculate the checksum and,
-// if correct, check the version.
-// To do: check extended table checksum.
+// check for correct signature calculate the checksum and
+// if correct check the version
+// to do check extended table checksum
 static struct mpconf*
 mpconfig(struct mp **pmp)
 {
   struct mpconf *conf;
   struct mp *mp;
+  extern uint physlimit;
 
   if((mp = mpsearch()) == 0 || mp->physaddr == 0)
     return 0;
-  if((uint)mp->physaddr > PHYSTOP - sizeof(*conf))
+  if((uint)mp->physaddr > physlimit - sizeof(*conf))
     return 0;
   conf = (struct mpconf*) P2V((uint) mp->physaddr);
   if(memcmp(conf, "PCMP", 4) != 0)
@@ -194,7 +195,7 @@ mpconfig(struct mp **pmp)
   if(conf->version != 1 && conf->version != 4)
     return 0;
   if(conf->length < sizeof(*conf) ||
-     conf->length > PHYSTOP - (uint)mp->physaddr ||
+     conf->length > physlimit - (uint)mp->physaddr ||
      sum((uchar*)conf, conf->length) != 0)
     return 0;
   *pmp = mp;
@@ -252,8 +253,8 @@ mpinit(void)
   if(mp->imcrp){
     // bochs doesnt support imcr so this doesnt run on bochs
     // but it would on real hardware
-    outb(0x22, 0x70);   // Select IMCR
-    outb(0x23, inb(0x23) | 1);  // Mask external interrupts.
+    outb(0x22, 0x70);   // select imcr
+    outb(0x23, inb(0x23) | 1);  // mask external interrupts
   }
   return;
 

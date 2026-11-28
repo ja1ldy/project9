@@ -1,3 +1,5 @@
+#define P9_RANDOM_KERNEL
+#include "random.h"
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 #include "types.h"
@@ -45,6 +47,7 @@ enqueue(struct queue *q, struct input_event *event)
 void
 ps2key(uint code)
 {
+  randomevent(RANDOM_EVENT_IRQ,0x100);
   struct input_event event = { .type = INPUT_KEY, .code = code };
   enqueue(&keyboard, &event);
 }
@@ -73,6 +76,7 @@ ps2aux(int byte)
     event.y = ((packet[0] & 0x20) ? 256 : 0) - packet[2];
   }
   event.buttons = packet[0] & 7;
+  randomevent(RANDOM_EVENT_IRQ,0x101);
   enqueue(&pointer, &event);
   if(touchpad)
     enqueue(&touch, &event);
@@ -157,6 +161,7 @@ usb_mouse_attach(void)
 void
 usb_mouse(int x, int y, uint buttons)
 {
+  randomevent(RANDOM_EVENT_IRQ,0x102);
   struct input_event event = { .type = INPUT_RELATIVE, .x = x, .y = y, .buttons = buttons };
   enqueue(&pointer, &event);
 }
@@ -237,8 +242,10 @@ ps2init(void)
   devsw[DEV_POINTER].available = point_available;
 
   // leave the firmware keyboard setup in place when aux probing fails
-  if(put(STATUS, 0xad) < 0)
+  if(put(STATUS, 0xad) < 0){
+    cprintf("pckbc: controller did not respond to keyboard disable\n");
     return;
+  }
   for(i = 0; i < QUEUE_SIZE && (inb(STATUS) & OUT_FULL); i++)
     inb(DATA);
   if(put(STATUS, 0x20) == 0 && (cfg = receive(0)) >= 0 &&
@@ -260,5 +267,12 @@ ps2init(void)
     if(!mouse)
       put(STATUS, 0xa7);
   }
-  put(STATUS, 0xae);
+  if(put(STATUS, 0xae) < 0)
+    cprintf("pckbc: keyboard enable timed out\n");
+  else
+    cprintf("pckbc: I/O 0x%x/0x%x, keyboard port enabled\n", DATA, STATUS);
+  if(mouse)
+    cprintf("pms: %s, IRQ %d\n", touchpad ? "Synaptics relative mode" : "PS/2 mouse", IRQ_AUX);
+  else
+    cprintf("pms: no auxiliary pointer enabled\n");
 }

@@ -217,8 +217,8 @@ filterrtable(char buf[])
 {
 	const char *errstr;
 	char *bufp = buf;
-	uint32_t *rtableidp;
-	uint32_t rtableid;
+	int *rtableidp;
+	int rtableid;
 
 	if (bufp[0] == '-') {
 		bufp++;

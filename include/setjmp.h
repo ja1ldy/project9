@@ -2,11 +2,10 @@
 
 #ifndef PROJECT9_SETJMP_H
 #define PROJECT9_SETJMP_H
-#ifdef P9_USER64
-typedef unsigned long jmp_buf[8];
-#else
 typedef unsigned int jmp_buf[6];
-#endif
 int setjmp(jmp_buf) __attribute__((returns_twice));
 void longjmp(jmp_buf, int) __attribute__((noreturn));
+typedef struct { jmp_buf regs; unsigned int mask; int active, save; } sigjmp_buf[1];
+int sigsetjmp(sigjmp_buf, int) __attribute__((returns_twice));
+void siglongjmp(sigjmp_buf, int) __attribute__((noreturn));
 #endif

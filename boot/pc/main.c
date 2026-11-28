@@ -13,33 +13,23 @@ main(void)
   serial_init();
   action = menu(args->bios_disk);
   text_mode();
-  if(action == BOOT_X86_64 || action == BOOT_X86_64_LIVE){
-    int live64 = action == BOOT_X86_64_LIVE;
-    if(!long_mode_available()){
-      puts_screen("x86_64 long mode unavailable, booting i386\n");
-      puts_serial("x86_64 long mode unavailable, booting i386\n");
-    } else {
-      entry = load_kernel64(args->bios_disk);
-      if(entry && boot_hardware() == 0 &&
-         boot_root(args->bios_disk, live64) == 0){
-        puts_screen("Loading Project9 x86_64\n");
-        puts_serial("Loading Project9 x86_64\n");
-        __exec(__base + (uint)kernel_jump, entry);
-      }
-      puts_screen("x86_64 boot payload unavailable or invalid, booting i386\n");
-      puts_serial("x86_64 boot payload unavailable or invalid, booting i386\n");
-    }
-    action = live64 ? BOOT_LIVE : BOOT_DISK;
-  }
-  puts_screen("Loading Project9 x86\n");
-  puts_serial("Loading Project9 x86\n");
+  puts_screen("Loading Project9 i386\n");
+  puts_serial("Loading Project9 i386\n");
   entry = load_kernel(args->bios_disk);
   if(entry){
+    puts_screen("Kernel loaded; checking BIOS memory\n");
+    puts_serial("Kernel loaded; checking BIOS memory\n");
     if(boot_hardware() == 0){
-      if(boot_root(args->bios_disk, action == BOOT_LIVE) == 0)
+      puts_screen("BIOS memory ready; preparing boot root\n");
+      puts_serial("BIOS memory ready; preparing boot root\n");
+      if(boot_root(args->bios_disk, action) == 0){
+        puts_screen(boot_text_mode ? "Entering kernel in VGA text mode\n" : "Boot root ready; setting VESA mode\n");
+        puts_serial(boot_text_mode ? "Entering kernel in VGA text mode\n" : "Boot root ready; setting VESA mode\n");
+        boot_graphics();
+        puts_serial("Entering kernel\n");
         __exec(__base + (uint)kernel_jump, entry);
-      puts_screen("Cannot load the Project9 RAM root\n");
-      puts_serial("Cannot load the Project9 RAM root\n");
+      }
+      goto root_failed;
     } else {
       puts_screen("Project9 needs at least 8 MiB of contiguous extended memory\n");
       puts_serial("Project9 needs at least 8 MiB of contiguous extended memory\n");
@@ -48,6 +38,12 @@ main(void)
     puts_screen("Cannot load the Project9 kernel\n");
     puts_serial("Cannot load the Project9 kernel\n");
   }
+  for(;;)
+    ;
+
+root_failed:
+  puts_screen("Cannot load the Project9 boot root\n");
+  puts_serial("Cannot load the Project9 boot root\n");
   for(;;)
     ;
 }

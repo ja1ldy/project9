@@ -2,24 +2,24 @@
 
 # Project9 libc with NetBSD sources
 
-`make` builds an i386 SDK in `build/x86_64/compat-i386/sdk`. It contains `libc.a`,
+`make` builds an i386 SDK in `build/i386/sdk`. It contains `libc.a`,
 `libm.a`, the public headers, `crt0.o`, and the linker script. Build an
 application with the same GCC and binutils prefix used to build Project9.
 
 ```sh
 make
 gcc -m32 -march=i486 -ffreestanding -fno-pie -fno-stack-protector \
-    -ffunction-sections -fdata-sections -Ibuild/x86_64/compat-i386/sdk/include \
+    -ffunction-sections -fdata-sections -Ibuild/i386/sdk/include \
     -c hello.c -o hello.o
-ld -m elf_i386 -N -s --gc-sections -T build/x86_64/compat-i386/sdk/user.ld -o hello \
-    build/x86_64/compat-i386/sdk/crt0.o hello.o build/x86_64/compat-i386/sdk/libc.a
+ld -m elf_i386 -N -s --gc-sections -T build/i386/sdk/user.ld -o hello \
+    build/i386/sdk/crt0.o hello.o build/i386/sdk/libc.a
 ```
 
 `libc.a` includes the math routines for compatibility with the earlier
-SDK. You can also pass `build/x86_64/compat-i386/sdk/libm.a` before `build/x86_64/compat-i386/sdk/libc.a`.
+SDK. You can also pass `build/i386/sdk/libm.a` before `build/i386/sdk/libc.a`.
 Strip guest executables before staging them. An individual file in the
 legacy xv6 filesystem can hold up to 70 KiB. The ext2 profile supports
-much larger executables and uses a 64 MiB release limit per slice.
+much larger executables and uses a 64 MiB release limit per executable.
 
 ## Sources
 
@@ -76,8 +76,8 @@ On the host, run
 
 ```sh
 make SDK_TEST=1
-qemu-system-x86_64 -m 512 -serial mon:stdio \
-  -drive file=build/x86_64/compat-i386/libc-install.img,format=raw
+qemu-system-i386 -m 512 -serial mon:stdio \
+  -drive file=build/i386/libc-install.img,format=raw
 ```
 
 The test disk has its own root password. Set it on the first boot, sign
@@ -93,3 +93,25 @@ suite checks the existing kernel and libc interfaces, including the
 framebuffer. The second checks the imported routines, including regex
 captures, decimal rounding, leap dates and text formatting. Use the
 default QEMU display device for the framebuffer check.
+
+The SDK includes `statvfs` and `fstatvfs` for mounted ext2 volumes, and
+`getpwnam`, `getpwuid` and their reentrant variants. The account lookup
+returns public account fields only; password hashes and salts remain private.
+
+The Revision 10 socket ABI adds AF_INET SOCK_DGRAM with bind, connect,
+sendto, recvfrom, connected read/write, poll/select and SO_BROADCAST.
+UDP payloads are limited to 1472 bytes with eight simultaneous UDP
+sockets and two queued packets per socket. `inet_pton`, `inet_ntop`,
+`gethostbyname` and `getaddrinfo` support IPv4. The latter accepts
+numeric service ports; DNS uses UDP A lookups and CNAME following.
+External TCP, IPv6 and fragmented IP packets are not implemented.
+
+Revision 16 imports 35 additional routines from the supplied NetBSD
+source archive. The SDK includes wide string and memory operations,
+bounded substring searches, bsearch, div, ldiv and labs. Wide string
+comparisons use relational comparisons with the native wchar_t type to
+avoid integer overflow; ffs uses the i386 compiler bit scan operation.
+These additions do not implement multibyte locale support or replace
+Project9 kernel syscall wrappers. The upstream licenses remain in the
+SDK and base system. The actual oksh port still requires further kernel
+and POSIX interfaces.

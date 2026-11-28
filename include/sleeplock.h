@@ -5,8 +5,8 @@ struct sleeplock {
   uint locked;       // Is the lock held?
   struct spinlock lk; // spinlock protecting this sleep lock
   
-  // For debugging:
-  char *name;        // Name of lock.
+  // for debugging
+  char *name;        // name of lock
   int pid;           // process holding lock
 };
 

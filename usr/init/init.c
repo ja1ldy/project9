@@ -9,6 +9,30 @@
 
 char *argv[] = { "sh", 0 };
 
+int readlink(const char *, char *, int);
+
+// remove only the stale socket before any login can start a server
+static void
+clear_x11_socket(void)
+{
+  struct statx info;
+  char target[1];
+  const char *dir = "/tmp/.X11-unix";
+  const char *path = "/tmp/.X11-unix/X0";
+  if(readlink("/tmp", target, sizeof target) >= 0 ||
+     readlink(dir, target, sizeof target) >= 0 ||
+     statx(dir, &info) < 0 || info.st.type != T_DIR || info.uid || (info.mode & 022))
+    return;
+  if(readlink(path, target, sizeof target) >= 0 ||
+     statx(path, &info) < 0 || info.st.type != T_SOCKET)
+    return;
+  if(unlink(path) < 0)
+    printf(2, "init: cannot remove stale X11 socket %s\n", path);
+  else
+    printf(1, "init: removed stale X11 socket %s\n", path);
+}
+
+
 int
 main(void)
 {
@@ -21,6 +45,13 @@ main(void)
   }
   dup(0);
   dup(0);
+  clear_x11_socket();
+  if(fork()==0){
+    char *args[]={"randomseed","-b",0};
+    exec("/bin/randomseed",args);
+    exit();
+  }
+  wait();
 
   mknod("/dev/keyboard", DEV_KEYBOARD, 0);
   mknod("/dev/mouse", DEV_POINTER, POINTER_MOUSE);
@@ -34,7 +65,27 @@ main(void)
   }
   mknod("/dev/null", DEV_MEMORY, MEMORY_NULL);
   mknod("/dev/zero", DEV_MEMORY, MEMORY_ZERO);
+  mknod("/dev/random", DEV_MEMORY, MEMORY_RANDOM);
+  mknod("/dev/urandom", DEV_MEMORY, MEMORY_RANDOM);
+  chmod("/dev/random",0444);
+  chmod("/dev/urandom",0444);
   mknod("/dev/rtc", DEV_RTC, 0);
+  mknod("/dev/em0", DEV_NET, 0);
+  chmod("/dev/em0", 0600);
+  mknod("/dev/re0", DEV_NET, 1);
+  chmod("/dev/re0", 0600);
+  if(fork()==0){
+    char *rcargv[]={"sh","/etc/rc",0};
+    char *netargv[]={"netstart",0};
+    int fd = open("/etc/rc", O_RDONLY);
+    if(fd >= 0){
+      close(fd);
+      exec("/bin/sh",rcargv);
+      printf(2, "init: cannot start /etc/rc\n");
+    }
+    exec("/bin/netstart",netargv);
+    exit();
+  }
 
   if(usbquery(0) > 0){
     char path[] = "/dev/usb0";

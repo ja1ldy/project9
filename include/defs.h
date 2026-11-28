@@ -103,8 +103,12 @@ void            memorydevinit(void);
 void            rtcinit(void);
 void            fbdevinit(void);
 struct fbinfo;
+struct fbmode;
+int             fbgetmode(struct fbmode*);
 int             fbgetinfo(struct fbinfo*);
 void            fbtextsize(int*, int*);
+void            fblog(void);
+void            ioapiclog(void);
 int             fbpixels(char*, uint, uint);
 
 // lapic.c
@@ -132,6 +136,7 @@ void            irqeoi(int);
 
 // pipe.c
 int             pipealloc(struct file**, struct file**);
+int             socketpipealloc(struct file**, struct file**);
 void            pipeclose(struct pipe*, int);
 int             piperead(struct pipe*, char*, int, int);
 int             pipequeued(struct pipe*);
@@ -208,6 +213,7 @@ void            idtinit(void);
 extern uint     ticks;
 void            tvinit(void);
 extern struct spinlock tickslock;
+extern uint monotonic_seconds, monotonic_ticks;
 
 // uart.c
 void            uartinit(void);
@@ -231,7 +237,7 @@ int             copyout(pde_t*, uint, void*, uint);
 void            userreadonly(pde_t*, uint, uint);
 void            clearpteu(pde_t *pgdir, char *uva);
 
-// number of elements in fixed-size array
+// number of elements in fixed size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
 
 struct trapframe;
@@ -264,7 +270,8 @@ void            accountinit(void);
 int             remove_path(char*, int);
 
 int             procsetid(int, int);
-void            setprocname(const char *);
+void            setprocimage(const char *, char **);
+int             procargvsnapshot(int, char *, int);
 int             parentpid(void);
 int             procwait(int, int*, int);
 void            procexit(int) __attribute__((noreturn));
@@ -281,6 +288,9 @@ int             rtcgettime(struct timeval*);
 int             fileready(struct file*, int);
 int             pipeready(struct pipe*, int);
 int             newsession(void);
+int             pgroup(int, int, int);
+struct p9_sigstate;
+int             sigstate(int, int, struct p9_sigstate *);
 uint            signalmask(int, uint);
 
 void            fpuexec(void);
@@ -309,10 +319,15 @@ void localinit(void);
 int localalloc(struct file *, int);
 int localfamily(struct local *);
 int localport(struct local *, int);
+int localbindremote(struct local *, uint, uint);
+int localaddressquery(struct local *,int,uint *,uint *);
+int localsoerror(struct local *);
+void localpeer(struct local *, uint *, uint *);
 int localreserve(struct local *);
 void localname(struct local *, struct inode *);
 void localclose(struct local *);
 int locallisten(struct local *, int);
+int localremote(struct local *,uint,uint,int);
 int localconnect(struct local *, struct inode *, int);
 int localaccept(struct file *, struct file *);
 int localio(struct local *, char *, int, int, int);
@@ -339,3 +354,5 @@ int ptyevents(struct pty *, int);
 int filepoll(struct file *, int);
 int localshutdown(struct local *, int);
 int ptyreadcheck(struct pty *);
+
+int filelock(struct file *, int);

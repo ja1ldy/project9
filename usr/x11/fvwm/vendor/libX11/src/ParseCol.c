@@ -33,6 +33,7 @@ in this Software without prior written authorization from The Open Group.
 #include <stdio.h>
 #include "Xlibint.h"
 #include "Xcmsint.h"
+#include "p9-rgb.h"
 
 
 Status
@@ -45,10 +46,12 @@ XParseColor (
 	register int n, i;
 	int r, g, b;
 	char c;
-	XcmsCCC ccc;
-	XcmsColor cmsColor;
+	XcmsCCC ccc __attribute__((unused));
+	XcmsColor cmsColor __attribute__((unused));
 
-        if (!spec) return(0);
+        if (!spec || !def) return(0);
+        if (strncmp(spec, "rgb:", 4) == 0)
+            return p9_parse_rgb(spec, def);
 	n = strlen (spec);
 	if (*spec == '#') {
 	    /*

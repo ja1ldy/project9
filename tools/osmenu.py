@@ -10,7 +10,7 @@ try:
 except ImportError:
     curses = None
 
-from osimage import FILESYSTEMS, FORMATS, checked_root, image_kind
+from osimage import FILESYSTEMS, FORMATS, max_root_mib, checked_root, image_kind
 from installimage import partition
 from setup_accounts import password_digest, read_guest
 
@@ -173,7 +173,7 @@ class Menu:
                     self.option("Root filesystem", choice, FILESYSTEMS)
                     index = 0
                 elif choice == "size":
-                    self.number("New root disk size in MiB", choice, 8, 4096)
+                    self.number("New root disk size in MiB (includes journal)", choice, 12, max_root_mib(c["block"]))
                 elif choice == "block":
                     self.option("Ext2 block size in bytes", choice, FORMATS)
                 elif (value := self.edit("Secondary ext2 disk path", c["data"])) is not None:

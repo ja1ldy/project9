@@ -3,7 +3,7 @@
 #ifndef PROJECT9_KEYS_H
 #define PROJECT9_KEYS_H
 
-// Special keycodes
+// special keycodes
 #define KBD_SPECIAL     0x100
 #define KBD_NOCHAR      0x200
 #define KEY_HOME        0xE0

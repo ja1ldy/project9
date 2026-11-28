@@ -2,7 +2,7 @@
 
 #include "loader.h"
 #include "x86.h"
-#include "../../drivers/tty/gallant.h"
+#include "../../drivers/tty/spleen.h"
 
 #define WIDTH 640
 #define HEIGHT 480
@@ -216,8 +216,8 @@ label(uint x, uint y, const char *text, uchar color)
       c = (uchar)text[col];
       if(c < ' ' || c > '~')
         c = ' ';
-      top = gallant[c-' '][(row*4+1)*22 / (CELL_H*4)];
-      bottom = gallant[c-' '][(row*4+3)*22 / (CELL_H*4)];
+      top = spleen[c-' '][(row*4+1)*24 / (CELL_H*4)];
+      bottom = spleen[c-' '][(row*4+3)*24 / (CELL_H*4)];
       for(bit = 0; bit < CELL_W; bit++){
         left = 0x8000U >> ((bit*4+1)*12 / (CELL_W*4));
         right = 0x8000U >> ((bit*4+3)*12 / (CELL_W*4));

@@ -18,11 +18,11 @@
 
 #define min(a, b) ((a) < (b) ? (a) : (b))
 
-// Inodes.
+// inodes
 //
-// An inode describes a single unnamed file.
+// an inode describes a single unnamed file
 // The inode disk structure holds metadata: the file's type,
-// its size, the number of links referring to it, and the
+// its size the number of links referring to it and the
 // list of blocks holding the file's content.
 //
 // the inode cache gives processes a shared place to lock an inode
@@ -68,9 +68,9 @@ iupdate(struct inode *ip)
   return vfs_ops(ip->dev)->save(ip);
 }
 
-// Find the inode with number inum on device dev
-// and return the in-memory copy. Does not lock
-// the inode and does not read it from disk.
+// find the inode with number inum on device dev
+// and return the in memory copy does not lock
+// the inode and does not read it from disk
 struct inode*
 iget(uint dev, uint inum)
 {
@@ -86,11 +86,11 @@ iget(uint dev, uint inum)
       release(&icache.lock);
       return ip;
     }
-    if(empty == 0 && ip->ref == 0)    // Remember empty slot.
+    if(empty == 0 && ip->ref == 0)    // remember empty slot
       empty = ip;
   }
 
-  // Recycle an inode cache entry.
+  // recycle an inode cache entry
   if(empty == 0)
     panic("iget: no inodes");
 
@@ -104,7 +104,7 @@ iget(uint dev, uint inum)
   return ip;
 }
 
-// Increment reference count for ip.
+// increment reference count for ip
 // Returns ip to enable ip = idup(ip1) idiom.
 struct inode*
 idup(struct inode *ip)
@@ -115,8 +115,8 @@ idup(struct inode *ip)
   return ip;
 }
 
-// Lock the given inode.
-// Reads the inode from disk if necessary.
+// lock the given inode
+// reads the inode from disk if necessary
 void
 ilock(struct inode *ip)
 {
@@ -134,7 +134,7 @@ ilock(struct inode *ip)
   }
 }
 
-// Unlock the given inode.
+// unlock the given inode
 void
 iunlock(struct inode *ip)
 {
@@ -144,13 +144,13 @@ iunlock(struct inode *ip)
   releasesleep(&ip->lock);
 }
 
-// Drop a reference to an in-memory inode.
-// If that was the last reference, the inode cache entry can
-// be recycled.
-// If that was the last reference and the inode has no links
+// drop a reference to an in memory inode
+// if that was the last reference the inode cache entry can
+// be recycled
+// if that was the last reference and the inode has no links
 // to it, free the inode (and its content) on disk.
 // All calls to iput() must be inside a transaction in
-// case it has to free the inode.
+// case it has to free the inode
 void
 iput(struct inode *ip)
 {
@@ -172,7 +172,7 @@ iput(struct inode *ip)
   release(&icache.lock);
 }
 
-// Common idiom: unlock, then put.
+// common idiom unlock then put
 void
 iunlockput(struct inode *ip)
 {
@@ -180,7 +180,7 @@ iunlockput(struct inode *ip)
   iput(ip);
 }
 
-// Copy stat information from inode.
+// copy stat information from inode
 // caller must hold ip to lock
 void
 stati(struct inode *ip, struct stat *st)
@@ -193,7 +193,7 @@ stati(struct inode *ip, struct stat *st)
 }
 
 //PAGEBREAK!
-// Read data from inode.
+// read data from inode
 // caller must hold ip to lock
 int
 readi(struct inode *ip, char *dst, uint off, uint n)
@@ -216,7 +216,7 @@ writei(struct inode *ip, char *src, uint off, uint n)
 }
 
 //PAGEBREAK!
-// Directories
+// directories
 
 int
 namecmp(const char *s, const char *t)
@@ -224,7 +224,7 @@ namecmp(const char *s, const char *t)
   return strncmp(s, t, P9_NAME_BUFSIZE);
 }
 
-// Look for a directory entry in a directory.
+// look for a directory entry in a directory
 // If found, set *poff to byte offset of entry.
 struct inode*
 dirlookup(struct inode *dp, char *name, uint *poff)
@@ -278,15 +278,15 @@ isroot(struct inode *ip)
 }
 
 //PAGEBREAK!
-// Paths
+// paths
 
-// Copy the next path element from path into name.
-// Return a pointer to the element following the copied one.
-// The returned path has no leading slashes,
+// copy the next path element from path into name
+// return a pointer to the element following the copied one
+// the returned path has no leading slashes
 // so the caller can check *path=='\0' to see if the name is the last one.
 // If no name to remove, return 0.
 //
-// Examples:
+// examples
 //   skipelem("a/bb/c", name) = "bb/c", setting name = "a"
 //   skipelem("///a//bb", name) = "bb", setting name = "a"
 //   skipelem("a", name) = "", setting name = "a"
@@ -313,7 +313,7 @@ skipelem(char *path, char *name)
   return path;
 }
 
-// Look up and return the inode for a path name.
+// look up and return the inode for a path name
 // If parent != 0, return the inode for the parent and copy the final
 // path element into name which must have room for p9 name bufsize bytes
 // Must be called inside a transaction since it calls iput().

@@ -8,6 +8,7 @@
 #define USB_IN 0
 #define USB_OUT 1
 #define USB_SETUP 2
+#define USB_STALL (-2)
 
 struct pci_device;
 
@@ -19,7 +20,7 @@ struct usbhost {
   unsigned char present[USB_PORT_COUNT];
   void *dma;
   unsigned int pci_address;
-  unsigned int legacy, companion, highspeed;
+  unsigned int legacy, companion, highspeed, timeout_ticks;
   int (*start)(struct usbhost *);
   int (*status)(struct usbhost *, unsigned int);
   int (*reset)(struct usbhost *, unsigned int);
@@ -34,5 +35,8 @@ void ehcifound(const struct pci_device *);
 void usbinit(void);
 int usbscan(void);
 int usbdisks(void);
+unsigned int usbcapacity(unsigned int);
+int usbtransfer(unsigned int, unsigned int, unsigned int, void *, int);
+int usbflush(unsigned int);
 
 #endif

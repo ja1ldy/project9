@@ -14,7 +14,11 @@ XCOMM
 XCOMM $XFree86: xc/programs/xinit/startx.cpp,v 3.16tsi Exp $
 
 #ifdef PROJECT9
-XCOMM xinit handles the argument split and rc file lookup on project9
+if [ "$1" = "--help" ]; then
+    echo 'usage: startx [client [args]] [-- [server] [:display] [args]]'
+    echo 'edit ~/.xinitrc to choose the desktop session'
+    exit 0
+fi
 exec /usr/X11/bin/xinit "$@"
 #else
 

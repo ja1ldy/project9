@@ -133,15 +133,16 @@ epochseconds(struct rtcdate *r)
 int
 rtcgettime(struct timeval *out)
 {
-  uint elapsed;
+  uint elapsed, fraction;
 
   acquire(&tickslock);
-  elapsed = ticks;
+  elapsed = monotonic_seconds;
+  fraction = monotonic_ticks;
   release(&tickslock);
-  if(!epoch || epoch > 0x7fffffffU - elapsed / P9_HZ)
+  if(!epoch || elapsed > 0x7fffffffU || epoch > 0x7fffffffU - elapsed)
     return -1;
-  out->tv_sec = epoch + elapsed / P9_HZ;
-  out->tv_usec = (elapsed % P9_HZ) * (1000000 / P9_HZ);
+  out->tv_sec = epoch + elapsed;
+  out->tv_usec = fraction * (1000000 / P9_HZ);
   return 0;
 }
 
@@ -151,7 +152,10 @@ rtcinit(void)
   struct rtcdate now;
 
   initlock(&rtclock, "rtc");
-  if(time_read(&now) == 0)
+  if(time_read(&now) == 0){
     epoch = epochseconds(&now);
+    cprintf("rtc: CMOS clock, %d-%d-%d UTC\n", now.year, now.month, now.day);
+  } else
+    cprintf("rtc: unable to read a consistent CMOS time\n");
   devsw[DEV_RTC].read = rtc_read;
 }

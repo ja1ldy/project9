@@ -9,9 +9,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <project9/netdev.h>
 #include <sys/mman.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -23,6 +25,8 @@ RAW(int, open, (const char *, int));
 RAW(int, close, (int));
 RAW(int, read, (int, void *, int));
 RAW(int, write, (int, const void *, int));
+RAW(int, pread, (int, void *, int, long));
+RAW(int, pwrite, (int, const void *, int, long));
 RAW(int, lseek, (int, long, int));
 RAW(int, unlink, (const char *));
 RAW(int, link, (const char *, const char *));
@@ -51,11 +55,16 @@ RAW(int, select, (int, fd_set *, fd_set *, fd_set *, struct timeval *));
 RAW(int, mmap, (void *, size_t, int, int, int, off_t));
 RAW(int, munmap, (void *, size_t));
 RAW(int, gettimeofday, (struct timeval *, void *));
+RAW(int, clock_gettime, (clockid_t, struct timespec *));
 RAW(int, isatty, (int));
 
 #include <project9/p9records.h>
+RAW(int, lstatx, (const char *, struct p9_statx_record *));
 RAW(int, statx, (const char *, struct p9_statx_record *));
 RAW(int, fstatx, (int, struct p9_statx_record *));
+RAW(int, statx2, (const char *, struct p9_statx2_record *));
+RAW(int, lstatx2, (const char *, struct p9_statx2_record *));
+RAW(int, fstatx2, (int, struct p9_statx2_record *));
 
 int errno;
 
@@ -84,7 +93,7 @@ open(const char *path, int flags, ...)
   raw_umask(mask | (0777 & ~mode));
   fd = raw_open(path, flags);
   raw_umask(mask);
-  if(fd < 0 && (flags & O_EXCL) && raw_access(path, F_OK) == 0)
+  if(fd == -1 && (flags & O_EXCL) && raw_access(path, F_OK) == 0)
     return p9_result(-1, EEXIST);
   return p9_result(fd, EIO);
 }
@@ -119,6 +128,8 @@ write(int fd, const void *buf, size_t size)
   return p9_result(rc, EIO);
 }
 
+ssize_t pread(int fd, void *buf, size_t n, off_t off) { if(n>INT_MAX)return p9_result(-1,EINVAL); return p9_result(raw_pread(fd,buf,n,off),EIO); }
+ssize_t pwrite(int fd, const void *buf, size_t n, off_t off) { if(n>INT_MAX)return p9_result(-1,EINVAL); return p9_result(raw_pwrite(fd,buf,n,off),EIO); }
 off_t lseek(int fd, off_t off, int how) { return p9_result(raw_lseek(fd, off, how), EINVAL); }
 int link(const char *a, const char *b) { return p9_result(raw_link(a, b), EACCES); }
 int rmdir(const char *path) { return p9_result(raw_unlinkdir(path), EACCES); }
@@ -177,7 +188,7 @@ statresult(int code, struct stat *st, struct p9_statx_record *i, int error)
     .st_dev = i->st.dev, .st_ino = i->st.ino, .st_nlink = i->st.nlink,
     .st_size = i->st.size, .st_blksize = 512, .st_uid = i->uid, .st_gid = i->gid,
     .st_mode = i->mode | (i->st.type == P9_T_DIR ? S_IFDIR : i->st.type == P9_T_FILE ? S_IFREG :
-      i->st.type == P9_T_SOCKET ? S_IFSOCK : S_IFCHR)
+      i->st.type == P9_T_SOCKET ? S_IFSOCK : i->st.type == P9_T_SYMLINK ? S_IFLNK : S_IFCHR)
   };
   return 0;
 }
@@ -185,19 +196,49 @@ statresult(int code, struct stat *st, struct p9_statx_record *i, int error)
 int
 stat(const char *path, struct stat *st)
 {
-  struct p9_statx_record i;
+  struct p9_statx2_record i;
   if(!st)
     return p9_result(-1, EFAULT);
-  return statresult(raw_statx(path, &i), st, &i, ENOENT);
+  int code = raw_statx2(path, &i);
+  if(code == -ENOSYS){
+    i.mtime = 0;
+    code = raw_statx(path, &i.info);
+  }
+  int result = statresult(code, st, &i.info, ENOENT);
+  if(result == 0) st->st_mtime = i.mtime;
+  return result;
+}
+
+int
+lstat(const char *path, struct stat *st)
+{
+  struct p9_statx2_record i;
+  if(!st)
+    return p9_result(-1, EFAULT);
+  int code = raw_lstatx2(path, &i);
+  if(code == -ENOSYS){
+    i.mtime = 0;
+    code = raw_lstatx(path, &i.info);
+  }
+  int result = statresult(code, st, &i.info, ENOENT);
+  if(result == 0) st->st_mtime = i.mtime;
+  return result;
 }
 
 int
 fstat(int fd, struct stat *st)
 {
-  struct p9_statx_record i;
+  struct p9_statx2_record i;
   if(!st)
     return p9_result(-1, EFAULT);
-  return statresult(raw_fstatx(fd, &i), st, &i, EBADF);
+  int code = raw_fstatx2(fd, &i);
+  if(code == -ENOSYS){
+    i.mtime = 0;
+    code = raw_fstatx(fd, &i.info);
+  }
+  int result = statresult(code, st, &i.info, EBADF);
+  if(result == 0) st->st_mtime = i.mtime;
+  return result;
 }
 
 int
@@ -206,7 +247,7 @@ fcntl(int fd, int request, ...)
   va_list ap;
   int flags = 0;
 
-  if(request == F_SETFL || request == F_SETFD){
+  if(request == F_SETFL || request == F_SETFD || request == F_DUPFD || request == F_DUPFD_CLOEXEC){
     va_start(ap, request);
     flags = va_arg(ap, int);
     va_end(ap);
@@ -224,7 +265,7 @@ ioctl(int fd, unsigned long request, ...)
   case TIOCSCTTY: return p9_result(raw_ioctl(fd, request, NULL), ENOTTY);
   case KBDIOGETMODE: case FBIOGETINFO: case TIOCGETA: case TIOCSETA:
   case TIOCSETAW: case TIOCSETAF: case TIOCGWINSZ: case TIOCSWINSZ: case TIOCGPTY:
-  case FIONREAD:
+  case FIONREAD: case NETIOINFO:
     va_start(ap, request);
     arg = va_arg(ap, void *);
     va_end(ap);
@@ -274,6 +315,17 @@ select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv)
 }
 
 int gettimeofday(struct timeval *t, void *z) { return p9_result(raw_gettimeofday(t, z), EIO); }
+
+int clock_gettime(clockid_t id, struct timespec *out)
+{
+  return p9_result(raw_clock_gettime(id, out), EINVAL);
+}
+int clock_getres(clockid_t id, struct timespec *out)
+{
+  if(id != CLOCK_REALTIME && id != CLOCK_MONOTONIC){ errno = EINVAL; return -1; }
+  if(out) *out = (struct timespec){0, 1000000000 / P9_HZ};
+  return 0;
+}
 
 time_t
 time(time_t *p)
@@ -439,3 +491,55 @@ execvp(const char *name, char *const argv[])
   errno = found ? EACCES : ENOENT;
   return -1;
 }
+
+RAW(int, statvfs, (const char *, struct p9_fsstat *));
+RAW(int, fstatvfs, (int, struct p9_fsstat *));
+
+static int
+vfsresult(int code, const struct p9_fsstat *i, struct statvfs *out)
+{
+  if(code < 0)
+    return p9_result(code, EIO);
+  *out = (struct statvfs){ i->bsize, i->bsize, i->blocks, i->bfree,
+    i->bavail, i->files, i->ffree, i->favail, i->fsid, i->flags, i->namemax };
+  return 0;
+}
+
+int
+statvfs(const char *path, struct statvfs *out)
+{
+  struct p9_fsstat i;
+  if(!out) return p9_result(-1, EFAULT);
+  return vfsresult(raw_statvfs(path, &i), &i, out);
+}
+
+int
+fstatvfs(int fd, struct statvfs *out)
+{
+  struct p9_fsstat i;
+  if(!out) return p9_result(-1, EFAULT);
+  return vfsresult(raw_fstatvfs(fd, &i), &i, out);
+}
+
+#include <project9/ip4.h>
+RAW(int,ip4config,(int,struct ip4config *));
+RAW(int,ip4echo,(struct ip4echo *));
+RAW(int,ip4trace,(struct ip4trace *));
+RAW(int,sendto,(int,const void *,size_t,int,const struct sockaddr *,socklen_t));
+RAW(int,recvfrom,(int,void *,size_t,int,struct sockaddr *,socklen_t *));
+RAW(int,setsockopt,(int,int,int,const void *,socklen_t));
+int p9_ip4config(int cmd,struct ip4config *cfg) { return p9_result(raw_ip4config(cmd,cfg),EINVAL); }
+int p9_ip4echo(struct ip4echo *e) { return p9_result(raw_ip4echo(e),EINVAL); }
+int p9_ip4trace(struct ip4trace *t) { return p9_result(raw_ip4trace(t),EINVAL); }
+ssize_t sendto(int f,const void *b,size_t n,int flags,const struct sockaddr *a,socklen_t l) { return p9_result(raw_sendto(f,b,n,flags,a,l),EINVAL); }
+ssize_t recvfrom(int f,void *b,size_t n,int flags,struct sockaddr *a,socklen_t *l) { return p9_result(raw_recvfrom(f,b,n,flags,a,l),EINVAL); }
+ssize_t send(int f,const void *b,size_t n,int flags) { return sendto(f,b,n,flags,0,0); }
+ssize_t recv(int f,void *b,size_t n,int flags) { return recvfrom(f,b,n,flags,0,0); }
+int setsockopt(int f,int level,int opt,const void *b,socklen_t n) { return p9_result(raw_setsockopt(f,level,opt,b,n),EINVAL); }
+
+RAW(int, getsockname, (int,struct sockaddr *,socklen_t *));
+RAW(int, getpeername, (int,struct sockaddr *,socklen_t *));
+RAW(int, getsockopt, (int,int,int,void *,socklen_t *));
+int getsockname(int f,struct sockaddr *a,socklen_t *n){return p9_result(raw_getsockname(f,a,n),EINVAL);}
+int getpeername(int f,struct sockaddr *a,socklen_t *n){return p9_result(raw_getpeername(f,a,n),EINVAL);}
+int getsockopt(int f,int level,int opt,void *b,socklen_t *n){return p9_result(raw_getsockopt(f,level,opt,b,n),EINVAL);}

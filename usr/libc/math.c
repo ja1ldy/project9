@@ -44,3 +44,7 @@ scalbn(double x, int n)
 
   return _scalbln(x, n);
 }
+
+float expf(float x) { return (float)exp(x); }
+float sqrtf(float x) { return (float)sqrt(x); }
+float logf(float x) { return (float)log(x); }

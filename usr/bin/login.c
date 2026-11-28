@@ -6,6 +6,7 @@
 #include "fcntl.h"
 #include "account.h"
 #include "tty.h"
+#include "p9hostio.h"
 
 static void
 motd(void)
@@ -20,12 +21,20 @@ motd(void)
   close(fd);
 }
 
+static void
+login_prompt(void)
+{
+  char host[P9_HOSTNAME_MAX+1];
+  p9_read_hostname(host);
+  printf(1, "%s login: ", host);
+}
+
 int
 main(void)
 {
   struct account_info info;
   char user[ACCOUNT_NAME], password[ACCOUNT_PASSWORD] = {0};
-  char *shell[] = {"/bin/sh", 0};
+  char *shell[] = {"-pksh", 0};
   int failures = 0, uid, gid;
   const struct termios defaults = TTY_DEFAULTS;
 
@@ -52,7 +61,7 @@ main(void)
   }
 
   for(;;){
-    printf(1, "project9 login: ");
+    login_prompt();
     if(readline(user, sizeof(user)) <= 0)
       continue;
     uid = -1;
@@ -66,8 +75,8 @@ main(void)
         exit();
       }
       motd();
-      exec(shell[0], shell);
-      printf(2, "login: cannot start /bin/sh\n");
+      exec("/bin/pksh", shell);
+      printf(2, "login: cannot start /bin/pksh\n");
       exit();
     }
     printf(2, "Login incorrect\n");

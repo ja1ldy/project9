@@ -72,18 +72,6 @@ fetchstr(uint addr, char **pp)
 int
 fetchaddr(uint address, uint *result)
 {
-#ifdef P9_KERNEL64
-  if(USER_NATIVE(myproc()->tf)){
-    uptr value;
-    if(!user_range(myproc(), address, sizeof(value), 0))
-      return -1;
-    memmove(&value, (const void*)(uptr)address, sizeof(value));
-    if(value >= KERNBASE)
-      return -1;
-    *result = value;
-    return 0;
-  }
-#endif
   return fetchint(address, (int*)result);
 }
 
@@ -95,17 +83,6 @@ argint(int n, int *ip)
 
   if(n < 0 || n >= 6)
     return -1;
-#ifdef P9_KERNEL64
-  if(USER_NATIVE(tf)){
-    const uptr regs[] = { tf->edi, tf->esi, tf->edx, tf->ecx, tf->r8, tf->r9 };
-    uptr raw = regs[n];
-    int value = raw;
-    if(raw != (uint)value && raw != (uptr)(long)value)
-      return -1;
-    *ip = value;
-    return 0;
-  }
-#endif
   if(sp >= KERNBASE - (1+n)*sizeof(uint))
     return -1;
   return fetchint(sp + (1+n)*sizeof(uint), ip);
@@ -185,13 +162,20 @@ extern int sys_jobctl(void);
 extern int sys_sigaction(void);
 extern int sys_sigreturn(void);
 extern int sys_lseek(void);
+extern int sys_pread(void), sys_pwrite(void);
 extern int sys_account(void);
 extern int sys_accountinfo(void);
 extern int sys_getcwd(void);
 extern int sys_unlinkdir(void);
 
 extern int sys_statx(void);
+extern int sys_lstatx(void);
 extern int sys_fstatx(void);
+extern int sys_fstatx2(void);
+extern int sys_statx2(void);
+extern int sys_lstatx2(void);
+extern int sys_filetruncate(void);
+extern int sys_filelock(void);
 extern int sys_chmod(void);
 extern int sys_chown(void);
 extern int sys_getgid(void);
@@ -209,6 +193,7 @@ extern int sys_jobctlx(void);
 extern int sys_ttyctl(void);
 extern int sys_ioctl(void);
 extern int sys_getprocs(void);
+extern int sys_getprocargv(void);
 extern int sys_memlimit(void);
 
 extern int sys_fcntl(void);
@@ -216,6 +201,9 @@ extern int sys_select(void);
 extern int sys_mmap(void);
 extern int sys_munmap(void);
 extern int sys_gettimeofday(void);
+extern int sys_clock_gettime(void);
+extern int sys_rlimit(void);
+extern int sys_randomctl(void);
 extern int sys_fchmod(void);
 extern int sys_access(void);
 extern int sys_setsid(void);
@@ -240,8 +228,26 @@ extern int sys_openpty(void);
 extern int sys_poll(void);
 extern int sys_shutdown(void);
 extern int sys_filemtime(void);
+extern int sys_statvfs(void);
+extern int sys_fstatvfs(void);
+extern int sys_pwlookup(void);
+extern int sys_pgroup(void);
+extern int sys_sigstate(void);
+
+extern int sys_getsockname(void), sys_getpeername(void), sys_getsockopt(void);
+extern int sys_sendto(void), sys_recvfrom(void), sys_setsockopt(void);
+extern int sys_ip4config(void), sys_ip4echo(void), sys_ip4trace(void);
 
 static int (*syscalls[])(void) = {
+[SYS_sendto] sys_sendto,
+[SYS_recvfrom] sys_recvfrom,
+[SYS_setsockopt] sys_setsockopt,
+[SYS_getsockname] sys_getsockname,
+[SYS_getpeername] sys_getpeername,
+[SYS_getsockopt] sys_getsockopt,
+[SYS_ip4config] sys_ip4config,
+[SYS_ip4echo] sys_ip4echo,
+[SYS_ip4trace] sys_ip4trace,
 [SYS_socket] sys_socket,
 [SYS_bind] sys_bind,
 [SYS_listen] sys_listen,
@@ -251,6 +257,11 @@ static int (*syscalls[])(void) = {
 [SYS_poll] sys_poll,
 [SYS_shutdown] sys_shutdown,
 [SYS_filemtime] sys_filemtime,
+[SYS_statvfs] sys_statvfs,
+[SYS_fstatvfs] sys_fstatvfs,
+[SYS_pwlookup] sys_pwlookup,
+[SYS_pgroup] sys_pgroup,
+[SYS_sigstate] sys_sigstate,
 [SYS_rename] sys_rename,
 [SYS_reboot] sys_reboot,
 [SYS_diskctl] sys_diskctl,
@@ -264,6 +275,9 @@ static int (*syscalls[])(void) = {
 [SYS_mmap] sys_mmap,
 [SYS_munmap] sys_munmap,
 [SYS_gettimeofday] sys_gettimeofday,
+[SYS_clock_gettime] sys_clock_gettime,
+[SYS_rlimit] sys_rlimit,
+[SYS_randomctl] sys_randomctl,
 [SYS_fchmod] sys_fchmod,
 [SYS_access] sys_access,
 [SYS_setsid] sys_setsid,
@@ -302,10 +316,18 @@ static int (*syscalls[])(void) = {
 [SYS_sigaction] sys_sigaction,
 [SYS_sigreturn] sys_sigreturn,
 [SYS_lseek] sys_lseek,
+[SYS_pread] sys_pread,
+[SYS_pwrite] sys_pwrite,
 [SYS_account] sys_account,
 [SYS_accountinfo] sys_accountinfo,
 [SYS_statx] sys_statx,
+[SYS_lstatx] sys_lstatx,
 [SYS_fstatx] sys_fstatx,
+[SYS_fstatx2] sys_fstatx2,
+[SYS_statx2] sys_statx2,
+[SYS_lstatx2] sys_lstatx2,
+[SYS_filetruncate] sys_filetruncate,
+[SYS_filelock] sys_filelock,
 [SYS_chmod] sys_chmod,
 [SYS_chown] sys_chown,
 [SYS_getgid] sys_getgid,
@@ -322,6 +344,7 @@ static int (*syscalls[])(void) = {
 [SYS_ttyctl] sys_ttyctl,
 [SYS_ioctl] sys_ioctl,
 [SYS_getprocs] sys_getprocs,
+[SYS_getprocargv] sys_getprocargv,
 [SYS_memlimit] sys_memlimit,
 [SYS_getcwd] sys_getcwd,
 [SYS_unlinkdir] sys_unlinkdir,

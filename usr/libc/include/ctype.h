@@ -8,4 +8,7 @@ int isdigit(int), isalpha(int), isspace(int), isalnum(int);
 int isblank(int), iscntrl(int), isgraph(int), ispunct(int);
 int isupper(int), islower(int), isprint(int), isxdigit(int);
 int tolower(int), toupper(int);
+#ifndef isascii
+int isascii(int);
+#endif
 #endif

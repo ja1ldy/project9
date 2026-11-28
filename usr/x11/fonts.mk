@@ -4,7 +4,7 @@ ifneq ($(X11_APPS),)
 FT_DIR := usr/x11/vendor/freetype
 FT_CFLAGS := -I$(FT_DIR)/include -Iusr/x11/include
 FT_SOURCES := base/ftbase.c base/ftinit.c base/ftsystem.c base/ftdebug.c \
-  base/ftbitmap.c base/ftmm.c truetype/truetype.c sfnt/sfnt.c smooth/smooth.c gzip/ftgzip.c
+  base/ftbitmap.c base/ftsynth.c base/ftmm.c truetype/truetype.c sfnt/sfnt.c smooth/smooth.c gzip/ftgzip.c
 FT_OBJECTS := $(patsubst %.c,$(BUILD)/ft/%.o,$(FT_SOURCES))
 FT_LIBRARY := $(BUILD)/x11/libfreetype.a
 

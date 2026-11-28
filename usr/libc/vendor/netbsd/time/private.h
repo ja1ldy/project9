@@ -954,7 +954,7 @@ time_t posix2time(time_t);
 # ifdef _NETBSD_SOURCE
 #  define state __state
 # else
-typedef struct state *timezone_t;
+typedef struct p9_timezone_state *timezone_t;
 # endif
 #endif
 struct tm *localtime_rz(timezone_t restrict, time_t const *restrict,

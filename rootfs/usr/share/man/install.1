@@ -1,0 +1,20 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+install - install Project9 from live release media
+
+SYNOPSIS
+    install
+
+DESCRIPTION
+    Run the terminal installer as root on live release media. Verify
+    release checksums, choose an inactive target with the arrow keys
+    or type its name, select the ext2 layout and
+    enter a hostname (default my.domain). Dotted names are supported. Choose the optional development SDK or install
+    the base system only. The exact erase confirmation must name the target.
+    Existing data on the selected disk is destroyed. Boot and active disks
+    cannot be written. Choose a full disk layout or a 2 GiB system
+    partition on larger disks; remaining space is left unallocated.
+    Both layouts erase the existing partition table. The bootloader
+    is committed last after synchronization and filesystem checks.
+    Configure the installed root password at the first boot.
+    A marker is not required. Secondary USB installation is experimental.
+    Legacy BIOS MBR and 512-byte logical sectors are required.

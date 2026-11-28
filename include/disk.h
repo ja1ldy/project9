@@ -3,8 +3,10 @@
 #ifndef PROJECT9_DISK_H
 #define PROJECT9_DISK_H
 
-#define DISK_BATCH 8
-#define AHCI_BATCH 4
+#define DISK_BATCH 128
+#define AHCI_BATCH 128
+#define ATA_BATCH 128
+#define USB_BATCH 8
 
 int ataexttransfer(unsigned int, unsigned int, unsigned int, void *, int);
 int ataextflush(unsigned int);
@@ -15,6 +17,7 @@ unsigned int diskprobe(unsigned int);
 int diskrw(unsigned int, unsigned int, unsigned int, void *, int);
 int diskflush(unsigned int);
 int diskislive(void);
+int diskisram(void);
 void diskdiscover(void);
 int diskcommand(int, unsigned int, unsigned int, unsigned int, void *);
 int diskselect(unsigned int);

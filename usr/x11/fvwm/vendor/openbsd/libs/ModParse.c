@@ -85,7 +85,7 @@ char *DoPeekArgument(const char *pstr, char **pret)
   }
 
   if (!isspace(*p)) p++;
-  if (pret) *pret = p;
+  if (pret) *pret = (char *)p;
   return tok;
 }
 

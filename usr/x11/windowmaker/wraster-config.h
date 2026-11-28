@@ -1,0 +1,6 @@
+#ifndef P9_WRASTER_CONFIG_H
+#define P9_WRASTER_CONFIG_H
+#define USE_PNG 1
+#define USE_JPEG 1
+#define WM_PI 3.14159265358979323846
+#endif

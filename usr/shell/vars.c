@@ -4,6 +4,9 @@
 #include "user.h"
 #include "stat.h"
 #include "account.h"
+#include "p9records.h"
+
+extern int pwlookup(int, const char *, struct p9_pwrecord *);
 
 struct variable {
   struct variable *next;
@@ -175,7 +178,7 @@ initvars(void)
   if(getcwd(pwd, sizeof(pwd)) < 0)
     strcpy(pwd, "/");
   if(defaultvar("HOME", info.home) < 0 || defaultvar("USER", info.name) < 0 ||
-     defaultvar("PATH", "/bin:/usr/bin:/usr/X11/bin") < 0 || defaultvar("TERM", "project9") < 0 ||
+     defaultvar("PATH", "/bin:/usr/bin:/usr/X11/bin") < 0 || defaultvar("SHELL", "/bin/pksh") < 0 || defaultvar("TERM", "project9") < 0 ||
      setvar("PWD", pwd, 1) < 0)
     return -1;
   return 0;
@@ -311,6 +314,25 @@ expand(const char *raw)
   if(!e)
     return 0;
   e->used = e->quoted = 0;
+  if(*p == '~'){
+    const char *end = p+1, *home = 0;
+    struct p9_pwrecord pw;
+    char name[P9_PW_NAME];
+    while(*end && *end != '/' && !strchr("\\'\"$", *end)) end++;
+    if(!*end || *end == '/'){
+      if(end == p+1) home = lookvar("HOME");
+      else if(end-p-1 < sizeof(name)){
+        memmove(name, p+1, end-p-1);
+        name[end-p-1] = 0;
+        if(pwlookup(-1, name, &pw) == 0) home = pw.home;
+      }
+      if(home){
+        if(emitstr(e, home, 0) < 0) goto bad;
+        e->quoted = 1;
+        p = end;
+      }
+    }
+  }
   while((c = *p++) != 0){
     if(c == q){
       q = 0;

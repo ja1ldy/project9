@@ -10,6 +10,9 @@ struct procinfo {
   char name[16];
 };
 
+#define PROCARGV_MAX 4096
+
 int getprocs(struct procinfo *, int);
+int getprocargv(int, char *, int);
 
 #endif

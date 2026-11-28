@@ -76,6 +76,13 @@ video_mode(struct boothw *hw)
   if(version < 0x0200 || modes < 0x400 || modes >= 0x100000)
     return;
 
+  hw->vbe_version = version;
+  uint oem = (word(info+8) << 4) + word(info+6);
+  for(i = 0; oem >= 0x400 && oem < 0x100000 && i+1 < sizeof(hw->vbe_oem); i++, oem++){
+    uchar c = *(uchar*)physical(oem);
+    if(c < 32 || c > 126) break;
+    hw->vbe_oem[i] = c;
+  }
   // keep the controller block intact in case the mode list lives inside it
   info = physical(BIOS_BUFFER + 512);
   for(i = 0; i < 256 && modes < 0xfffff; i++, modes += 2){
@@ -119,7 +126,8 @@ video_mode(struct boothw *hw)
   if((__v86.eax & 0xffff) != 0x004f){
     hw->fbaddr = 0;
     text_mode();
-  }
+  } else
+    hw->vbe_mode = best;
 }
 
 int
@@ -131,27 +139,17 @@ boot_hardware(void)
   hw->memend = memory_end();
   if(hw->memend < 8 * 1024 * 1024)
     return -1;
-  video_mode(hw);
+  if(boot_text_mode)
+    hw->text_boot = BOOTHW_TEXT_MAGIC;
   hw->magic = BOOTHW_MAGIC;
   return 0;
 }
 
-int
-long_mode_available(void)
+void
+boot_graphics(void)
 {
-  uint original, changed, a, b, c, d;
+  struct boothw *hw = physical(BOOTHW_ADDR);
 
-  // older x86 processors cannot toggle the cpuid flag
-  asm volatile("pushfl; popl %0" : "=r"(original));
-  changed = original ^ (1U << 21);
-  asm volatile("pushl %0; popfl" : : "r"(changed) : "cc", "memory");
-  asm volatile("pushfl; popl %0" : "=r"(changed));
-  asm volatile("pushl %0; popfl" : : "r"(original) : "cc", "memory");
-  if(!((original ^ changed) & (1U << 21)))
-    return 0;
-  asm volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "0"(0x80000000U));
-  if(a < 0x80000001U)
-    return 0;
-  asm volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "0"(0x80000001U));
-  return !!(d & (1U << 29));
+  if(!boot_text_mode)
+    video_mode(hw);
 }

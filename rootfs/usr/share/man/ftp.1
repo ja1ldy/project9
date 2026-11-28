@@ -1,0 +1,21 @@
+FTP(1)                     Project9                     FTP(1)
+
+NAME
+     ftp - anonymous passive binary file download
+
+SYNOPSIS
+     ftp [-p port] host remote-file local-file
+
+DESCRIPTION
+     ftp retrieves a file from an IPv4 FTP server using anonymous login
+     and binary transfer mode. It uses EPSV or falls back to PASV, always
+     connecting the data socket to the control connection peer.
+     Use a local-file of - to write to standard output. Existing files
+     are not overwritten. Failed downloads to files are removed.
+     The default control port is 21.
+
+     FTP is unencrypted. This client does not accept private credentials,
+     upload files, or implement FTPS or active mode.
+
+EXIT STATUS
+     0 on success, 1 on transfer failure, 2 on invalid arguments.

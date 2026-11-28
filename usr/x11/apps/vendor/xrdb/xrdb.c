@@ -1080,7 +1080,7 @@ Process(int scrno, Bool doScreen, Bool execute)
     Window root;
     Atom res_prop;
     FILE *input, *output;
-    char *cmd;
+    char *cmd __attribute__((unused));
 
     defines.val[defines_base] = '\0';
     defines.used = defines_base;

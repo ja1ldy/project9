@@ -5,7 +5,7 @@
 #include "user.h"
 #include "param.h"
 
-// Memory allocator by Kernighan and Ritchie,
+// memory allocator by kernighan and ritchie
 // The C programming Language, 2nd ed.  Section 8.7.
 
 typedef long double Align;

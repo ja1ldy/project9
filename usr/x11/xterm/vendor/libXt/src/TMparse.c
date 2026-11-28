@@ -2162,7 +2162,7 @@ XtParseAcceleratorTable(_Xconst char *source)
 {
     Boolean error = FALSE;
     XtAccelerators ret =
-        (XtAccelerators) ParseTranslationTable(source, TRUE, XtTableAugment,
+        (XtAccelerators) ParseTranslationTable((String)source, TRUE, XtTableAugment,
                                                &error);
 
     if (error == TRUE)
@@ -2178,7 +2178,7 @@ XtParseTranslationTable(_Xconst char *source)
 {
     Boolean error = FALSE;
     XtTranslations ret =
-        ParseTranslationTable(source, FALSE, XtTableReplace, &error);
+        ParseTranslationTable((String)source, FALSE, XtTableReplace, &error);
     if (error == TRUE)
         XtWarningMsg("parseError",
                      "cvtStringToTranslationTable", XtCXtToolkitError,

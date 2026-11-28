@@ -17,7 +17,29 @@ struct huffman {
 };
 
 static struct huffman literal, distance;
-static uchar input[4096], output[4096], window[HISTORY], record[RECORD];
+static uchar input[16384], output[65536], window[HISTORY], record[RECORD];
+static uint crc_table[256], extracted, members, next_report = 1024*1024;
+
+static void
+crc_init(void)
+{
+  for(uint n = 0; n < 256; n++){
+    uint c = n;
+    for(int i = 0; i < 8; i++)
+      c = (c >> 1) ^ (0xedb88320U & -(c & 1));
+    crc_table[n] = c;
+  }
+}
+
+static void
+progress(void)
+{
+  if(extracted >= next_report){
+    printf(1, "pax: %u MiB extracted (%u entries completed)\n", extracted/(1024*1024), members);
+    next_report = (extracted/(1024*1024)+1)*1024*1024;
+  }
+}
+
 static uint hold, total, crc = ~0U;
 static int fd, pos, end, available, failed, state, final, remaining, back;
 
@@ -253,9 +275,7 @@ emit:
   if(failed || total == MAXOUTPUT)
     goto invalid;
   window[total++ & (HISTORY-1)] = c;
-  crc ^= c;
-  for(int i = 0; i < 8; i++)
-    crc = (crc >> 1) ^ (0xedb88320U & -(crc & 1));
+  crc = (crc >> 8) ^ crc_table[(crc ^ c) & 255];
   return c;
 }
 
@@ -352,54 +372,75 @@ path(char *name, const char *base)
 }
 
 static int
+member_error(const char *name, const char *reason)
+{
+  printf(2, "pax: %s: %s\n", name, reason);
+  return -1;
+}
+
+static int
 extract(const char *base)
 {
   char name[PATHLEN], link[101];
   uint mode, uid, gid, size, check, sum;
   int out, c, type;
 
-  if(!directory("/mnt") || !directory(base) || gzip_header() < 0)
-    return -1;
+  if(!directory("/mnt") || !directory(base))
+    return member_error(base, "not a directory on the installation volume");
+  if(gzip_header() < 0)
+    return member_error(base, "invalid gzip header");
   while(tar_record() == 0){
     if(zero(record, sizeof record)){
       if(tar_record() < 0 || !zero(record, sizeof record))
-        return -1;
+        return member_error(base, "invalid tar end record");
       while((c = next()) == 0)
         ;
-      return c < 0 && !failed && state == 3 ? 0 : -1;
+      if(c < 0 && !failed && state == 3){
+        printf(1, "pax: %u entries extracted (%u KiB)\n", members, extracted/1024);
+        return 0;
+      }
+      return member_error(base, "invalid gzip trailer or tar padding");
     }
-    if(dcompare(record+257, "ustar", 5) || path(name, base) < 0 ||
-       octal(record+100, 8, &mode) || octal(record+108, 8, &uid) ||
+    if(dcompare(record+257, "ustar", 5) || path(name, base) < 0)
+      return member_error(base, "invalid tar member name or parent directory");
+    if(octal(record+100, 8, &mode) || octal(record+108, 8, &uid) ||
        octal(record+116, 8, &gid) || octal(record+124, 12, &size) ||
        octal(record+148, 8, &check) || uid || gid || (mode & ~01777U) ||
        size > MAXOUTPUT)
-      return -1;
+      return member_error(name, "invalid tar metadata");
     sum = 0;
     for(int i = 0; i < RECORD; i++)
       sum += i >= 148 && i < 156 ? ' ' : record[i];
     if(sum != check)
-      return -1;
+      return member_error(name, "invalid tar checksum");
     type = record[156];
     if(type == '5'){
       if(size || (!directory(name) && mkdir(name) < 0) || !directory(name) ||
          chmod(name, mode) < 0)
-        return -1;
+        return member_error(name, "cannot create directory or set mode");
+      members++;
       continue;
     }
     if(type == '2'){
       memmove(link, record+157, 100);
       link[100] = 0;
-      if(size || !((!strcmp(name, "/mnt/bin/tar") && !strcmp(link, "pax")) ||
-                   (!strcmp(name, "/mnt/bin/poweroff") && !strcmp(link, "halt"))) ||
-         symlink(link, name) < 0)
-        return -1;
+      if(size || !((!strcmp(name, "/mnt/bin/sh") && !strcmp(link, "pksh")) ||
+                   (!strcmp(name, "/mnt/bin/tar") && !strcmp(link, "pax")) ||
+                   (!strcmp(name, "/mnt/bin/poweroff") && !strcmp(link, "halt")) ||
+                   (!strcmp(name, "/mnt/usr/bin/vi") && !strcmp(link, "nvi")) ||
+                   (!strcmp(name, "/mnt/usr/bin/ex") && !strcmp(link, "nvi")) ||
+                   (!strcmp(name, "/mnt/usr/bin/view") && !strcmp(link, "nvi"))))
+        return member_error(name, "unsupported symbolic link");
+      if(symlink(link, name) < 0)
+        return member_error(name, "cannot create symbolic link");
+      members++;
       continue;
     }
     if(type && type != '0')
-      return -1;
+      return member_error(name, "unsupported tar member type");
     out = open(name, O_WRONLY | O_CREATE | O_EXCL);
     if(out < 0)
-      return -1;
+      return member_error(name, "cannot create file");
     int good = 1;
     while(size && good){
       uint used = 0;
@@ -413,15 +454,24 @@ extract(const char *base)
         used += n;
         size -= n;
       }
-      if(good && write(out, output, used) != used)
-        good = 0;
+      for(uint done = 0; good && done < used;){
+        int n = write(out, output+done, used-done);
+        if(n <= 0 || (uint)n > used-done){
+          good = 0;
+          break;
+        }
+        done += n;
+        extracted += n;
+      }
+      progress();
     }
     if(good && fchmod(out, mode) < 0)
       good = 0;
     if(close(out) < 0 || !good)
-      return -1;
+      return member_error(name, "cannot extract file or set mode");
+    members++;
   }
-  return -1;
+  return member_error(base, "truncated or invalid archive");
 }
 
 int
@@ -432,8 +482,14 @@ main(int argc, char **argv)
     printf(2, "usage: pax -rzf archive.tar.gz -C /mnt[/usr]\n");
     return 2;
   }
+  crc_init();
   fd = open(argv[2], O_RDONLY);
-  if(fd < 0 || extract(argv[4]) < 0){
+  if(fd < 0){
+    printf(2, "pax: cannot open %s\n", argv[2]);
+    return 1;
+  }
+  if(extract(argv[4]) < 0){
+    close(fd);
     printf(2, "pax: extraction failed for %s\n", argv[2]);
     return 1;
   }

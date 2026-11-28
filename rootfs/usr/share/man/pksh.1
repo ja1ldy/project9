@@ -1,0 +1,46 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+pksh - Project9 Korn Shell
+
+SYNOPSIS
+    pksh [-c command [name [argument ...]]]
+    pksh script [argument ...]
+
+DESCRIPTION
+    pksh reads commands from a file, standard input, or the terminal.
+    The default prompt uses the first hostname label followed by # for root
+    or $ for other users (my# or my$ with hostname my.domain).
+    Set PS1 and PS2 to customize the primary and continuation prompts.
+    Login shells read /etc/profile followed by ~/.profile; scripts do not.
+    Left and Right move the
+    cursor, Up and Down recall the last 64 nonempty input lines, including previous sessions,
+    and Home, End, Backspace and Delete edit the command line.
+    Ctrl+D on an empty line exits.
+    Interactive input is appended to ~/.pksh_history (private mode 0600).
+    This is plaintext; do not enter passwords as command arguments.
+    If the history file is unavailable, in-memory editing still works.
+
+    Separate commands with a newline or semicolon. Use | for a pipeline,
+    && for success, || for failure, and & for a background job.
+    Parentheses run a list in a child shell.
+
+    Single quotes preserve literal text. Double quotes preserve spaces
+    and allow variable expansion. Use NAME=value, export NAME, and unset
+    NAME to manage variables. The executable search uses PATH.
+
+    Scripts support if/elif/else/fi, while or until/do/done, and
+    for name in words/do/done. Use break or continue inside a loop.
+    $0 through $9 refer to arguments, $# is the argument count, $? is the
+    last result, and $$ is the shell PID. Use "$@" to pass arguments on.
+
+    Use <, >, >> and 2> for files, and 2>&1 to copy a descriptor.
+    Built-ins include cd, umask, set, export, unset, exec, exit, jobs, fg,
+    bg, break, continue, and :. Use exec program [argument ...] to replace
+    the current shell process. Use exec with only redirections to change
+    the shell's file descriptors.
+
+EXAMPLES
+    PS1='project9# '
+    for item in alpha beta; do echo "$item"; done
+
+SEE ALSO
+    env(1), test(1), execve(2), shell(5)

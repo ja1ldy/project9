@@ -8,11 +8,13 @@ struct pci_device {
 };
 
 void pciinit(void);
+void vrngfound(const struct pci_device *);
 unsigned int pciread(const struct pci_device *, unsigned int);
 void pci_write16(const struct pci_device *, unsigned int, unsigned short);
 void uhcifound(const struct pci_device *);
 void pci_enable(const struct pci_device *, unsigned short);
 int pci_present(unsigned int);
+void atafound(const struct pci_device *);
 void ahcifound(const struct pci_device *);
 unsigned int ahcidisks(void);
 unsigned int ahciprobe(unsigned int);

@@ -205,14 +205,14 @@ Bool hasargs = False;
 int miscpresent = 1;
 int major, minor;
 #else
-int miscpresent = 0;
+int miscpresent __attribute__((unused)) = 0;
 #endif
 #ifdef XKB
 int xkbpresent = 1;
 int xkbmajor = XkbMajorVersion, xkbminor = XkbMinorVersion;
 int xkbopcode, xkbevent, xkberror;
 #else
-int xkbpresent = 0;
+int xkbpresent __attribute__((unused)) = 0;
 #endif
 #ifdef FONTCACHE
 long himark, lowmark, balance;
@@ -1278,7 +1278,7 @@ int scr = DefaultScreen (dpy);
 XKeyboardState values;
 int acc_num, acc_denom, threshold;
 int timeout, interval, prefer_blank, allow_exp;
-int dummy;
+int dummy __attribute__((unused));
 #ifdef XF86MISC
 XF86MiscKbdSettings kbdinfo;
 #endif

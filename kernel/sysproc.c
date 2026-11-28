@@ -275,6 +275,17 @@ sys_getprocs(void)
 }
 
 int
+sys_getprocargv(void)
+{
+  int pid, size;
+  char *data;
+  if(argint(0, &pid) < 0 || pid <= 0 || argint(2, &size) < 0 ||
+     size < 1 || size > PROCARGV_MAX || argptrwrite(1, &data, size) < 0)
+    return -1;
+  return procargvsnapshot(pid, data, size);
+}
+
+int
 sys_memlimit(void)
 {
   extern uint physlimit;

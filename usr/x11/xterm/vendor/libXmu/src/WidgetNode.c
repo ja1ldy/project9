@@ -100,7 +100,7 @@ find_resource(XmuWidgetNode *node, _Xconst char *name, Bool cons)
 #define reslist ((char *) (cons ? sup->constraints : sup->resources))
 #define nreslist (int) (cons ? sup->nconstraints : sup->nresources)
 
-    res.resource_name = name;
+    res.resource_name = (String)name;
     for (sup = node->superclass;
 	 sup && (XtResourceList) binsearch ((char *) &res,
 					    reslist, nreslist,

@@ -1,0 +1,27 @@
+xinit - initialize an X11 server and client session
+
+SYNOPSIS
+    xinit [client [args]] [-- [server] [:display] [args]]
+
+DESCRIPTION
+    Start a local X server, wait for its display socket and run the
+    foreground session client. DISPLAY is set for the client. When the
+    client exits, xinit terminates the session and server.
+
+    Without an explicit client, xinit uses XINITRC or $HOME/.xinitrc,
+    then /etc/X11/xinit/xinitrc if present. The default client is xterm.
+    The default server is Tiny-X on :0. A readable XSERVERRC or
+    $HOME/.xserverrc can override it. With no server arguments, the
+    system fallback is /etc/X11/xinit/xserverrc.
+
+    Startup scripts need not be executable when readable by /bin/sh.
+    Use exec for the last foreground process in each script.
+
+FILES
+    $HOME/.xinitrc
+    $HOME/.xserverrc
+    /etc/X11/xinit/xinitrc
+    /etc/X11/xinit/xserverrc
+
+SEE ALSO
+    startx(1), tinyx(1)

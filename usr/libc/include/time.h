@@ -5,6 +5,11 @@
 #include <sys/types.h>
 #include <locale.h>
 #include <project9/p9abi.h>
+typedef int clockid_t;
+#define CLOCK_REALTIME P9_CLOCK_REALTIME
+#define CLOCK_MONOTONIC P9_CLOCK_MONOTONIC
+int clock_gettime(clockid_t, struct timespec *) __asm__("p9_clock_gettime");
+int clock_getres(clockid_t, struct timespec *);
 int nanosleep(const struct timespec *, struct timespec *);
 time_t time(time_t *);
 struct tm {
@@ -13,7 +18,7 @@ struct tm {
   long tm_gmtoff;
   const char *tm_zone;
 };
-typedef struct state *timezone_t;
+typedef struct p9_timezone_state *timezone_t;
 struct tm *gmtime_r(const time_t *, struct tm *);
 struct tm *localtime_r(const time_t *, struct tm *);
 struct tm *gmtime(const time_t *);

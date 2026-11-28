@@ -1,0 +1,22 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    df - report filesystem space and inode usage
+
+SYNOPSIS
+    df [-biklP] [path ...]
+
+DESCRIPTION
+    Report ext2 block counts from the mounted filesystem superblock.
+    With no operands list the root and any mounted secondary or install
+    volumes. Operands select the filesystem containing each path.
+    The default unit is 1024 bytes. -b selects 512-byte blocks, -k selects
+    1024-byte blocks, -i reports inode counts, and -P selects portable
+    512-byte units unless overridden by -b or -k.
+    -l restricts output to local filesystems (all current filesystems are local).
+    Counts exclude the private undo journal outside the filesystem.
+    Capacity is rounded up from used space divided by used plus available.
+    Legacy xv6 filesystem statistics are not supported.
+
+EXIT STATUS
+    0 on success, 1 if a requested filesystem cannot be queried,
+    2 for invalid options.

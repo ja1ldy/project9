@@ -44,6 +44,18 @@ fbSolid(FbBits * dst,
         fbSolid24(dst, dstStride, dstX, width, height, and, xor);
         return;
     }
+#if FB_SHIFT == 5 && (defined(__i386__) || defined(__x86_64__))
+    if (and == 0 && !(dstX & 31) && !(width & 31) && width > 0 && height > 0) {
+        dst += dstX >> 5;
+        for (int y = 0; y < height; y++) {
+            FbBits *line = dst;
+            size_t count = (unsigned)width >> 5;
+            asm volatile("cld; rep stosl" : "+D"(line), "+c"(count) : "a"(xor) : "memory");
+            dst += dstStride;
+        }
+        return;
+    }
+#endif
     dst += dstX >> FB_SHIFT;
     dstX &= FB_MASK;
     FbMaskBitsBytes(dstX, width, and == 0, startmask, startbyte,

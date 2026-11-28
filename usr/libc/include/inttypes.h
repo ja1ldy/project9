@@ -10,4 +10,6 @@ typedef __UINTMAX_TYPE__ uintmax_t;
 #define PRId32 "d"
 #define PRIu32 "u"
 #define PRIx32 "x"
+#define SCNx32 "x"
+#define PRIX32 "X"
 #endif

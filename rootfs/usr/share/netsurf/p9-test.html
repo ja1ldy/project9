@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Project9 NetSurf test</title>
+<style>body{font-family:sans-serif;color:#202b38;background:#f4f6fa;margin:25px}h1{color:#274e75}.pass{color:#176d37;background:#d8f0dd;padding:8px;border:1px solid #176d37}img{display:block;margin:12px 0}a{color:#144b9b}</style></head>
+<body><h1>NetSurf 3.11 on Project9</h1><p>HTML and CSS rendering test</p>
+<img src="netsurf.png" alt="NetSurf logo"><p id="result">JavaScript has not run</p>
+<script>var e=document.getElementById('result');e.textContent='Duktape and DOM: PASS';e.className='pass';</script>
+<p><a href="https://example.com/">HTTPS navigation test</a></p>
+<p><a href="https://wrong.host.badssl.com/">Invalid certificate test (must not load normally)</a></p>
+<form action="https://example.com/" method="get"><label>Text input: <input name="q"></label> <input type="submit" value="Submit"></form></body></html>

@@ -43,6 +43,9 @@
 #include <wchar.h>
 #define EOF (-1)
 #define BUFSIZ 1024
+#define _IOFBF 0
+#define _IOLBF 1
+#define _IONBF 2
 #define FOPEN_MAX 8
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -156,6 +159,8 @@ static inline int __sputc(int c, FILE *p)
 
 FILE *fopen(const char *, const char *), *fdopen(int, const char *);
 int fclose(FILE *), fflush(FILE *), fseek(FILE *, long, int);
+int setvbuf(FILE *, char *, int, size_t);
+void setbuf(FILE *, char *);
 long ftell(FILE *);
 int fseeko(FILE *, off_t, int);
 off_t ftello(FILE *);
@@ -171,7 +176,9 @@ int printf(const char *, ...) __asm__("p9_printf");
 int fprintf(FILE *, const char *, ...), vfprintf(FILE *, const char *, va_list);
 int sprintf(char *, const char *, ...), snprintf(char *, size_t, const char *, ...);
 int vsprintf(char *, const char *, va_list), vsnprintf(char *, size_t, const char *, va_list);
+int vsscanf(const char *, const char *, va_list);
 int sscanf(const char *, const char *, ...);
 int rename(const char *, const char *) __asm__("p9_rename");
+int remove(const char *);
 void perror(const char *);
 #endif

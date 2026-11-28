@@ -714,7 +714,7 @@ void changeDesks(int desk)
 {
   int oldDesk;
   FvwmWindow *FocusWin = 0, *t, *t1;
-  static FvwmWindow *StickyWin = 0;
+  static FvwmWindow *StickyWin __attribute__((unused)) = 0;
 
   oldDesk = Scr.CurrentDesk;
   Scr.CurrentDesk = desk;
@@ -864,7 +864,7 @@ void scroll(XEvent *eventp,Window w,FvwmWindow *tmp_win,unsigned long context,
 	    char *action, int *Module)
 {
   int x,y;
-  int val1, val2, val1_unit,val2_unit,n;
+  int val1, val2, val1_unit,val2_unit,n __attribute__((unused));
 
   n = GetTwoArguments(action, &val1, &val2, &val1_unit, &val2_unit);
 

@@ -47,9 +47,9 @@ XColor *exact_def) /* RETURN */
     xAllocNamedColorReply rep;
     xAllocNamedColorReq *req;
 
-    XcmsCCC ccc;
-    XcmsColor cmsColor_exact;
-    Status ret;
+    XcmsCCC ccc __attribute__((unused));
+    XcmsColor cmsColor_exact __attribute__((unused));
+    Status ret __attribute__((unused));
 
 #ifdef XCMS
     /*

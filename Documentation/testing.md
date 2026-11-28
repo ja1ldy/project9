@@ -2,8 +2,8 @@
 
 # Validation
 
-Project9 was built from a clean source tree with GNU Make and GCC, and
-exercised under QEMU's x86 system emulator. The QEMU runs included the
+Earlier development revisions of Project9 were built with GNU Make and GCC
+and exercised under QEMU's x86 system emulator. Those runs included the
 inherited `usertests` suite, together with focused checks for
 the new userland, account handling, TTY editing, signals, core dumps
 and graphics. For v0.2, use `v02test` as root with the default mask
@@ -12,8 +12,8 @@ and signal delivery. A passing run prints `V0.2 TESTS PASSED`.
 
 Run `ttytest` from the console to check terminal attributes, invalid
 requests, and viewport changes. The expected result is `TTY TESTS PASSED`.
-The `forktest`, `stressfs`, and `zombie` sources are in the separate
-`Project9-test-backup.zip` archive.
+The inherited `forktest`, `stressfs` and `zombie` sources are not part of
+this distribution. Use the included `usertests` and focused regression suites.
 
 For the development stability suite, run `stability` in a quiet guest
 using a disposable disk. After shutting down, check that image offline.
@@ -42,7 +42,7 @@ results and crash diagnostics.
    Check that writing into `/bin`, reading `/etc/shadow` and entering
    `/root` fail for the unprivileged user.
 7. In the graphical QEMU console, run `clear` and `seq 80`. The lower
-   lines and the next shell prompt should appear in Gallant after
+   lines and the next shell prompt should appear in Spleen after
    scrolling past one full screen.
 8. Run `usertests` from the shell on a disposable image. The suite uses
    a private directory under `/tmp` and removes its test files when it
@@ -60,7 +60,7 @@ Boot with QEMU's graphical display. At the console, hold Enter through
 several screens of prompts, then release it and run `echo ready`. Repeat
 in the terminal opened by `startx` and in `startx xterm`.
 
-In FVWM, drag a terminal by its title bar, then release it and type a
+In Window Maker or FVWM, drag a terminal by its title bar, then release it and type a
 command. The move should finish at release, uncovered areas should
 redraw, and the terminal should accept input immediately.
 Run `stability desktop` from the console for the PTY and X11

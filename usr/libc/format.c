@@ -270,7 +270,11 @@ format(struct output *out, const char *fmt, va_list ap)
         precision = number(&fmt);
     }
     length = *fmt == 'l' ? 1 : *fmt == 'z' ? 2 : 0;
-    if(length)
+    if(*fmt == 'h'){
+      fmt++;
+      length = *fmt == 'h' ? 4 : 3;
+      if(length == 4) fmt++;
+    } else if(length)
       fmt++;
     c = *fmt++;
     if(c == '%')
@@ -293,12 +297,17 @@ format(struct output *out, const char *fmt, va_list ap)
       base = c == 'x' || c == 'X' || c == 'p' ? 16 : c == 'o' ? 8 : 10;
       if(c == 'd' || c == 'i'){
         signedval = length == 1 ? va_arg(ap, long) : va_arg(ap, int);
+        if(length == 3) signedval = (short)signedval;
+        if(length == 4) signedval = (signed char)signedval;
         sign = signedval < 0 ? '-' : flags & PLUS ? '+' : flags & SPACE ? ' ' : 0;
         value = signedval < 0 ? 0UL - (unsigned long)signedval : (unsigned long)signedval;
       } else if(c == 'p')
         value = (uintptr_t)va_arg(ap, void *);
-      else
-        value = length == 1 ? va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
+      else {
+        if(length == 3) value = (unsigned short)va_arg(ap, int);
+        else if(length == 4) value = (unsigned char)va_arg(ap, int);
+        else value = length == 1 ? va_arg(ap, unsigned long) : va_arg(ap, unsigned int);
+      }
       numeric(out, value, sign, base, c == 'X', precision, width, flags, c == 'p');
     } else {
       errno = EINVAL;
@@ -343,15 +352,13 @@ hex(int c)
 }
 
 int
-sscanf(const char *s, const char *f, ...)
+vsscanf(const char *s, const char *f, va_list ap)
 {
-  va_list ap;
   int matched = 0, converted = 0, width, c, suppress, length, n, base, negative, d;
   unsigned long value;
   const char *start;
   char *dest;
 
-  va_start(ap, f);
   while(*f){
     c = *f++;
     if(isspace(c)){
@@ -373,8 +380,13 @@ sscanf(const char *s, const char *f, ...)
     suppress = *f == '*';
     f += suppress;
     width = number(&f);
-    length = *f == 'l' || *f == 'z';
-    f += length;
+    length = *f == 'l' ? 1 : *f == 'z' ? 2 : 0;
+    if(*f == 'h'){
+      f++;
+      length = *f == 'h' ? 4 : 3;
+      if(length == 4) f++;
+    } else if(length)
+      f++;
     c = *f++;
     if(c != 'c')
       while(isspace(*s))
@@ -428,10 +440,14 @@ sscanf(const char *s, const char *f, ...)
         value = 0UL-value;
       if(!suppress){
         if(c == 'd' || c == 'i'){
-          if(length) *va_arg(ap, long *) = value;
+          if(length == 3) *va_arg(ap, short *) = (short)value;
+          else if(length == 4) *va_arg(ap, signed char *) = (signed char)value;
+          else if(length) *va_arg(ap, long *) = value;
           else *va_arg(ap, int *) = value;
         } else {
-          if(length) *va_arg(ap, unsigned long *) = value;
+          if(length == 3) *va_arg(ap, unsigned short *) = (unsigned short)value;
+          else if(length == 4) *va_arg(ap, unsigned char *) = (unsigned char)value;
+          else if(length) *va_arg(ap, unsigned long *) = value;
           else *va_arg(ap, unsigned int *) = value;
         }
       }
@@ -440,6 +456,15 @@ sscanf(const char *s, const char *f, ...)
     converted++;
     matched += !suppress;
   }
-  va_end(ap);
   return matched;
+}
+
+int
+sscanf(const char *s, const char *f, ...)
+{
+  va_list ap;
+  va_start(ap, f);
+  int n = vsscanf(s, f, ap);
+  va_end(ap);
+  return n;
 }

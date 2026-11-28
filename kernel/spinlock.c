@@ -1,6 +1,6 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-// Mutual exclusion spin locks.
+// mutual exclusion spin locks
 
 #include "types.h"
 #include "defs.h"
@@ -19,18 +19,18 @@ initlock(struct spinlock *lk, char *name)
   lk->cpu = 0;
 }
 
-// Acquire the lock.
+// acquire the lock
 // Loops (spins) until the lock is acquired.
-// Holding a lock for a long time may cause
-// other CPUs to waste time spinning to acquire it.
+// holding a lock for a long time may cause
+// other cpus to waste time spinning to acquire it
 void
 acquire(struct spinlock *lk)
 {
-  pushcli(); // disable interrupts to avoid deadlock.
+  pushcli(); // disable interrupts to avoid deadlock
   if(holding(lk))
     panic("acquire");
 
-  // The xchg is atomic.
+  // the xchg is atomic
   while(xchg(&lk->locked, 1) != 0)
     ;
 
@@ -39,12 +39,12 @@ acquire(struct spinlock *lk)
   // references happen after the lock is acquired
   __sync_synchronize();
 
-  // Record info about lock acquisition for debugging.
+  // record info about lock acquisition for debugging
   lk->cpu = mycpu();
   getcallerpcs(__builtin_frame_address(0), lk->pcs);
 }
 
-// Release the lock.
+// release the lock
 void
 release(struct spinlock *lk)
 {
@@ -93,7 +93,7 @@ getcallerpcs(void *v, uptr pcs[])
     pcs[i] = 0;
 }
 
-// Check whether this cpu is holding the lock.
+// check whether this cpu is holding the lock
 int
 holding(struct spinlock *lock)
 {
@@ -106,8 +106,8 @@ holding(struct spinlock *lock)
 
 
 // Pushcli/popcli are like cli/sti except that they are matched:
-// it takes two popcli to undo two pushcli.  Also, if interrupts
-// are off, then pushcli, popcli leaves them off.
+// it takes two popcli to undo two pushcli also if interrupts
+// are off then pushcli popcli leaves them off
 
 void
 pushcli(void)

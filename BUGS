@@ -31,16 +31,16 @@ fixed
   notify once per batch and before blocking on a full queue
 
 - release builds could publish separate architecture disks and raw components
-  ship one bios disk with both kernels and keep the installer payload inside it
+  ship one bios disk with the i386 kernel and keep the installer payload inside it
 
 - the boot menu mixed boot choices with loader controls and hid the default architecture
-  label disk and live entries with their bitness and default to x86_64 when available
+  label disk and live entries and default to disk boot
 
 - top did not recognize the project9 console and could exit after one snapshot
-  recognize the console terminal and enable interactive refresh on both kernels
+  recognize the console terminal and enable interactive refresh on i386
 
-- the base utilities under usr bin were built only for i386
-  build and validate both native slices of top and vi for the shared release
+- the base utilities under usr bin were missing native builds
+  build and validate top and vi for the i386 release
   keep native libc file offsets and time records at the syscall widths
 
 - top inherited a multi second refresh interval
@@ -68,20 +68,19 @@ fixed
 - switching the build architecture could reuse shared output paths
   keep kernel objects user objects staged roots disks and release sets
   in their architecture profile
-  verify by building both profiles from the same source tree
+  keep the supported build profile separate from generated output
 
-- the release checker rejected universal executables as invalid elf32
-  validate both slices inside their own bounds and check each elf class
-  keep the existing section and symbol table checks for both slices
+- the release checker must reject non-ELF32 user executables
+  validate executable headers, sections and symbol table absence
 
 - native shell and ed lacked a runtime for restoring a saved context
-  save the x86_64 callee saved registers along with the stack and return pc
+  save callee saved registers along with the stack and return pc
   use a native signal return stub with the stack aligned for calls
   verify shell syntax recovery ed error recovery and job control
 
 - the kernel tests used i386 syscall entry and pointer width assumptions
-  keep the stack probe on i386 and check wide pointer rejection on x86_64
-  read the complete flags register on each abi and compare sbrk errors
+  keep the i386 syscall stack probe
+  read the complete flags register and compare sbrk errors
   using a pointer sized sentinel
 
 - the tinyx host and server exceeded the project9 user stack together
@@ -92,12 +91,12 @@ fixed
   cap the descriptor limit at the fd set size before polling
 
 - the release check rejected ext2 executables above the old xv6 limit
-  use a per slice limit that fits the ext2 release profile
+  use a per executable limit that fits the ext2 release profile
   keep the legacy limit for images that still use the xv6 filesystem
 
 - freetype reached the guard page while loading a truetype font
   give user programs a larger guarded stack at exec
-  verify with the bundled font and p9font --check on both kernels
+  verify with the bundled font and p9font --check on i386
 
 - sleep took ticks as its default unit and the apic timer used a fixed count
   sleep now takes seconds and preserves tick input through the t option
@@ -142,8 +141,3 @@ open
   reusing a slot today would let an old open handle refer to a new disk
   give usb handles a device generation before allowing slot reuse
 
-- exiting fvwm with two terminal clients can fault the x86_64 console shell
-  qemu reproduced it after opening xterm from the fvwm menu and leaving x
-  the fault was in the native shell variable list lookup
-  reproduce with the sse only qemu cpu and trace writes to the shell list
-  standalone xterm sessions returned to the console in the same build

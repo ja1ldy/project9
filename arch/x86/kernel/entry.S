@@ -21,6 +21,7 @@
 # }
 
 #include "asm.h"
+#include "boothw.h"
 #include "memlayout.h"
 #include "mmu.h"
 #include "param.h"
@@ -45,6 +46,10 @@ _start = V2P_WO(entry)
 # Entering xv6 on boot processor, with paging off.
 .globl entry
 entry:
+  cmpl $BOOTHW_TEXT_MAGIC, BOOTHW_ADDR+BOOTHW_TEXT_OFFSET
+  jne 1f
+  movw $0x0f31, 0xb8f00
+1:
   # Turn on page size extension for 4Mbyte pages
   movl    %cr4, %eax
   orl     $(CR4_PSE), %eax
@@ -57,6 +62,10 @@ entry:
   orl     $(CR0_PG|CR0_WP), %eax
   movl    %eax, %cr0
 
+  cmpl $BOOTHW_TEXT_MAGIC, BOOTHW_ADDR+BOOTHW_TEXT_OFFSET
+  jne 2f
+  movw $0x0f32, 0xb8f02
+2:
   # Set up the stack pointer.
   movl $(stack + KSTACKSIZE), %esp
 

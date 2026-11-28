@@ -11,16 +11,21 @@
 #include "file.h"
 #include "p9abi.h"
 
-#define PIPESIZE 512
+#define PIPESIZE 2048
+#define SOCKET_PAGES 8
 
 struct pipe {
   struct spinlock lock;
   char data[PIPESIZE];
+  char *pages[SOCKET_PAGES];
+  uint capacity;
   uint nread;     // number of bytes read
   uint nwrite;    // number of bytes written
   int readopen;   // read fd is still open
   int writeopen;  // write fd is still open
 };
+
+_Static_assert(sizeof(struct pipe) <= PGSIZE, "pipe must fit in one page");
 
 int
 pipequeued(struct pipe *p)
@@ -31,8 +36,8 @@ pipequeued(struct pipe *p)
   return count;
 }
 
-int
-pipealloc(struct file **f0, struct file **f1)
+static int
+pipeallocx(struct file **f0, struct file **f1, int socket)
 {
   struct pipe *p;
 
@@ -42,6 +47,13 @@ pipealloc(struct file **f0, struct file **f1)
     goto bad;
   if((p = (struct pipe*)kalloc()) == 0)
     goto bad;
+  memset(p, 0, sizeof(*p));
+  p->capacity = socket ? SOCKET_PAGES * PGSIZE : PIPESIZE;
+  if(socket){
+    for(int i = 0; i < SOCKET_PAGES; i++)
+      if((p->pages[i] = kalloc()) == 0)
+        goto bad;
+  }
   p->readopen = 1;
   p->writeopen = 1;
   p->nwrite = 0;
@@ -59,13 +71,40 @@ pipealloc(struct file **f0, struct file **f1)
 
 //PAGEBREAK: 20
  bad:
-  if(p)
+  if(p){
+    for(int i = 0; i < SOCKET_PAGES; i++)
+      if(p->pages[i]) kfree(p->pages[i]);
     kfree((char*)p);
+  }
   if(*f0)
     fileclose(*f0);
   if(*f1)
     fileclose(*f1);
   return -1;
+}
+
+int
+pipealloc(struct file **f0, struct file **f1)
+{
+  return pipeallocx(f0, f1, 0);
+}
+
+int
+socketpipealloc(struct file **f0, struct file **f1)
+{
+  return pipeallocx(f0, f1, 1);
+}
+
+static char *
+pipechunk(struct pipe *p, uint pos, uint *length)
+{
+  uint offset = pos & (p->capacity - 1);
+  if(p->capacity == PIPESIZE){
+    *length = PIPESIZE - offset;
+    return p->data + offset;
+  }
+  *length = PGSIZE - (offset & (PGSIZE - 1));
+  return p->pages[offset / PGSIZE] + (offset & (PGSIZE - 1));
 }
 
 void
@@ -82,6 +121,8 @@ pipeclose(struct pipe *p, int writable)
   selectnotify();
   if(p->readopen == 0 && p->writeopen == 0){
     release(&p->lock);
+    for(int i = 0; i < SOCKET_PAGES; i++)
+      if(p->pages[i]) kfree(p->pages[i]);
     kfree((char*)p);
   } else
     release(&p->lock);
@@ -94,12 +135,12 @@ pipewrite(struct pipe *p, char *addr, int n, int nonblock)
   int i, error;
 
   acquire(&p->lock);
-  for(i = 0; i < n; i++){
+  for(i = 0; i < n; ){
     if(!p->readopen){
       release(&p->lock);
       return i ? i : -P9_EPIPE;
     }
-    while(p->nwrite == p->nread + PIPESIZE){  //DOC: pipewrite-full
+    while(p->nwrite == p->nread + p->capacity){  //DOC: pipewrite-full
       if(p->readopen == 0 || myproc()->killed){
         error = p->readopen ? P9_EINTR : P9_EPIPE;
         release(&p->lock);
@@ -113,14 +154,20 @@ pipewrite(struct pipe *p, char *addr, int n, int nonblock)
       }
       if(sleepintr(&p->nwrite, &p->lock) < 0){
         release(&p->lock);
-        return i ? i : -1;
+        return i ? i : -P9_EINTR;
       }
     }
     if(!p->readopen){
       release(&p->lock);
       return i ? i : -P9_EPIPE;
     }
-    p->data[p->nwrite++ % PIPESIZE] = addr[i];
+    uint count, freebytes = p->capacity - (p->nwrite - p->nread);
+    char *dst = pipechunk(p, p->nwrite, &count);
+    if(count > freebytes) count = freebytes;
+    if(count > (uint)(n-i)) count = n-i;
+    memmove(dst, addr+i, count);
+    p->nwrite += count;
+    i += count;
   }
   wakeup(&p->nread);
   selectnotify();
@@ -133,6 +180,7 @@ piperead(struct pipe *p, char *addr, int n, int nonblock)
 {
   int i;
 
+  if(n == 0) return 0;
   acquire(&p->lock);
   while(p->nread == p->nwrite && p->writeopen){  //DOC: pipe-empty
     if(nonblock){
@@ -148,10 +196,14 @@ piperead(struct pipe *p, char *addr, int n, int nonblock)
       return -1;
     }
   }
-  for(i = 0; i < n; i++){  //DOC: piperead-copy
-    if(p->nread == p->nwrite)
-      break;
-    addr[i] = p->data[p->nread++ % PIPESIZE];
+  for(i = 0; i < n && p->nread != p->nwrite; ){
+    uint count, available = p->nwrite - p->nread;
+    char *src = pipechunk(p, p->nread, &count);
+    if(count > available) count = available;
+    if(count > (uint)(n-i)) count = n-i;
+    memmove(addr+i, src, count);
+    p->nread += count;
+    i += count;
   }
   wakeup(&p->nwrite);
   if(i)
@@ -166,7 +218,7 @@ pipeready(struct pipe *p, int writing)
   int ready;
 
   acquire(&p->lock);
-  ready = writing ? !p->readopen || p->nwrite - p->nread < PIPESIZE :
+  ready = writing ? !p->readopen || p->nwrite - p->nread < p->capacity :
                     !p->writeopen || p->nread != p->nwrite;
   release(&p->lock);
   return ready;

@@ -9,8 +9,8 @@ the shell.
 
 ## Start a session
 
-Boot `release/dev/install.img` with a graphical display. Use option 4
-for an x86_64 RAM-live boot or option 2 for i386. Sign in as root and run
+Boot `release/dev/install.img` with a graphical display. Use option 2
+for direct Live disk boot or option 3 for RAM rescue. Sign in as root and run
 
 ```sh
 /usr/X11/bin/tinyx --check
@@ -50,9 +50,8 @@ and the set of bundled X11 clients.
 ## Build and source
 
 `make` builds the program with the Project9 SDK. `make release` includes
-it in the ext2 images and base set. `/bin` remains universal in the hybrid
-image. The graphics server is installed in `/usr/X11/bin` as a stripped
-i386 ELF and runs under the x86_64 kernel's IA32 compatibility layer.
+it in the ext2 images and base set. The graphics server is installed in `/usr/X11/bin` as a stripped
+i386 ELF executable.
 
 The server is the embeddable TinyX upstream at commit
 `db4a12b4d2ca65420432ad59f62200a42a4556e3`. Its source is under
@@ -63,3 +62,14 @@ embedded font data. The combined Tiny-X executable is GPL-3.0-only.
 
 - [TinyX upstream revision](https://github.com/pgavlin/tinyx/tree/db4a12b4d2ca65420432ad59f62200a42a4556e3)
 - [X.Org protocol releases](https://www.x.org/releases/individual/proto/)
+
+The native server reports its version, framebuffer backend, active geometry,
+BIOS VBE version and selected mode when available, and input device paths.
+The server uses the existing framebuffer rather than changing VESA modes.
+To retain the diagnostic stream, use `startx 2> /root/tinyx.log` when root
+(or use a writable path in your own home directory).
+
+## Performance and browser troubleshooting
+
+See [NetSurf and desktop performance](netsurf.md) for the shadow framebuffer,
+CPU optimizations, offline browser test, host regression checks and KVM options.

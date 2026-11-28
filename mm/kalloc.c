@@ -1,7 +1,7 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-// Physical memory allocator, intended to allocate
-// memory for user processes, kernel stacks, page table pages,
+// physical memory allocator intended to allocate
+// memory for user processes kernel stacks page table pages
 // and pipe buffers. Allocates 4096-byte pages.
 
 #include "types.h"
@@ -13,7 +13,7 @@
 #include "spinlock.h"
 
 void freerange(void *vstart, void *vend);
-extern char end[]; // first address after kernel loaded from ELF file
+extern char end[]; // first address after kernel loaded from elf file
                    // defined by the kernel linker script in kernel ld
 
 struct run {
@@ -28,11 +28,11 @@ struct {
   uchar freebits[PHYSTOP / PGSIZE / 8];
 } kmem;
 
-// Initialization happens in two phases.
+// initialization happens in two phases
 // 1. main() calls kinit1() while still using entrypgdir to place just
-// the pages mapped by entrypgdir on free list.
+// the pages mapped by entrypgdir on free list
 // 2. main() calls kinit2() with the rest of the physical pages
-// after installing a full page table that maps them on all cores.
+// after installing a full page table that maps them on all cores
 void
 kinit1(void *vstart, void *vend)
 {
@@ -57,7 +57,7 @@ freerange(void *vstart, void *vend)
     kfree(p);
 }
 //PAGEBREAK: 21
-// Free the page of physical memory pointed at by v,
+// free the page of physical memory pointed at by v
 // which normally should have been returned by a
 // call to kalloc().  (The exception is when
 // initializing the allocator; see kinit above.)
@@ -85,7 +85,7 @@ kfree(char *v)
 }
 
 // Allocate one 4096-byte page of physical memory.
-// Returns a pointer that the kernel can use.
+// returns a pointer that the kernel can use
 // Returns 0 if the memory cannot be allocated.
 char*
 kalloc(void)

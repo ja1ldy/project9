@@ -1,17 +1,17 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-// This file contains definitions for the
+// this file contains definitions for the
 // x86 memory management unit (MMU).
 
-// Eflags register
-#define FL_IF           0x00000200      // Interrupt Enable
+// eflags register
+#define FL_IF           0x00000200      // interrupt enable
 
-// Control Register flags
-#define CR0_PE          0x00000001      // Protection Enable
-#define CR0_WP          0x00010000      // Write Protect
-#define CR0_PG          0x80000000      // Paging
+// control register flags
+#define CR0_PE          0x00000001      // protection enable
+#define CR0_WP          0x00010000      // write protect
+#define CR0_PG          0x80000000      // paging
 
-#define CR4_PSE         0x00000010      // Page size extension
+#define CR4_PSE         0x00000010      // page size extension
 
 // various segment selectors
 #define SEG_KCODE 1  // kernel code
@@ -21,32 +21,27 @@
 #define SEG_TSS   5  // this process's task state
 
 // cpu to gdt nsegs holds the above segments
-#ifdef P9_KERNEL64
-#define SEG_UCODE64 7
-#define NSEGS     8
-#else
 #define NSEGS     6
-#endif
 
 #ifndef __ASSEMBLER__
-// Segment Descriptor
+// segment descriptor
 struct segdesc {
-  uint lim_15_0 : 16;  // Low bits of segment limit
-  uint base_15_0 : 16; // Low bits of segment base address
-  uint base_23_16 : 8; // Middle bits of segment base address
+  uint lim_15_0 : 16;  // low bits of segment limit
+  uint base_15_0 : 16; // low bits of segment base address
+  uint base_23_16 : 8; // middle bits of segment base address
   uint type : 4;       // Segment type (see STS_ constants)
   uint s : 1;          // 0 = system, 1 = application
-  uint dpl : 2;        // Descriptor Privilege Level
-  uint p : 1;          // Present
-  uint lim_19_16 : 4;  // High bits of segment limit
+  uint dpl : 2;        // descriptor privilege level
+  uint p : 1;          // present
+  uint lim_19_16 : 4;  // high bits of segment limit
   uint avl : 1;        // Unused (available for software use)
-  uint rsv1 : 1;       // Reserved
+  uint rsv1 : 1;       // reserved
   uint db : 1;         // 0 = 16-bit segment, 1 = 32-bit segment
   uint g : 1;          // Granularity: limit scaled by 4K when set
-  uint base_31_24 : 8; // High bits of segment base address
+  uint base_31_24 : 8; // high bits of segment base address
 };
 
-// Normal segment
+// normal segment
 #define SEG(type, base, lim, dpl) (struct segdesc)    \
 { ((lim) >> 12) & 0xffff, (uint)(base) & 0xffff,      \
   ((uint)(base) >> 16) & 0xff, type, 1, dpl, 1,       \
@@ -57,14 +52,14 @@ struct segdesc {
   (uint)(lim) >> 16, 0, 0, 1, 0, (uint)(base) >> 24 }
 #endif
 
-#define DPL_USER    0x3     // User DPL
+#define DPL_USER    0x3     // user dpl
 
-// Application segment type bits
-#define STA_X       0x8     // Executable segment
+// application segment type bits
+#define STA_X       0x8     // executable segment
 #define STA_W       0x2     // Writeable (non-executable segments)
 #define STA_R       0x2     // Readable (executable segments)
 
-// System segment type bits
+// system segment type bits
 #define STS_T32A    0x9     // Available 32-bit TSS
 #define STS_IG32    0xE     // 32-bit Interrupt Gate
 #define STS_TG32    0xF     // 32-bit Trap Gate
@@ -86,62 +81,39 @@ struct segdesc {
 // construct virtual address from indexes and offset
 #define PGADDR(d, t, o) ((uint)((d) << PDXSHIFT | (t) << PTXSHIFT | (o)))
 
-// Page directory and page table constants.
+// page directory and page table constants
 #define NPDENTRIES      1024    // # directory entries per page directory
 #define NPTENTRIES      1024    // # PTEs per page table
 #define PGSIZE          4096    // bytes mapped by a page
 
-#define PTXSHIFT        12      // offset of PTX in a linear address
-#define PDXSHIFT        22      // offset of PDX in a linear address
+#define PTXSHIFT        12      // offset of ptx in a linear address
+#define PDXSHIFT        22      // offset of pdx in a linear address
 
 #define PGROUNDUP(sz)  (((sz)+PGSIZE-1) & ~(PGSIZE-1))
 #define PGROUNDDOWN(a) (((a)) & ~(PGSIZE-1))
 
 // Page table/directory entry flags.
 #define PTE_DEVICE     0x200
-#define PTE_P           0x001   // Present
-#define PTE_W           0x002   // Writeable
-#define PTE_U           0x004   // User
+#define PTE_P           0x001   // present
+#define PTE_W           0x002   // writeable
+#define PTE_U           0x004   // user
 #define PTE_PWT         0x008   // write through
 #define PTE_PCD         0x010   // cache disabled
-#define PTE_PS          0x080   // Page Size
+#define PTE_PS          0x080   // page size
 
-// Address in page table or page directory entry
+// address in page table or page directory entry
 #define PTE_ADDR(pte)   ((uint)(pte) & ~0xFFF)
 #define PTE_FLAGS(pte)  ((uint)(pte) &  0xFFF)
 
 #ifndef __ASSEMBLER__
 typedef pde_t pte_t;
 
-#ifdef P9_KERNEL64
+
+// task state segment format
 struct taskstate {
-  uint reserved;
-  uptr rsp[3];
-  uptr reserved2;
-  uptr ist[7];
-  uptr reserved3;
-  ushort reserved4;
-  ushort iomb;
-} __attribute__((packed));
-
-struct gatedesc {
-  ushort offlo, cs;
-  uchar ist, flags;
-  ushort offmid;
-  uint offhi, reserved;
-};
-
-#define SETGATE(gate, istrap, sel, off, d) \
-  ((gate) = (struct gatedesc){ (ushort)(off), (sel), 0, \
-    0x80 | ((d) << 5) | ((istrap) ? STS_TG32 : STS_IG32), \
-    (ushort)((off) >> 16), (uint)((off) >> 32), 0 })
-#else
-
-// Task state segment format
-struct taskstate {
-  uint link;         // Old ts selector
-  uint esp0;         // Stack pointers and segment selectors
-  ushort ss0;        //   after an increase in privilege level
+  uint link;         // old ts selector
+  uint esp0;         // stack pointers and segment selectors
+  ushort ss0;        // after an increase in privilege level
   ushort padding1;
   uint *esp1;
   ushort ss1;
@@ -149,8 +121,8 @@ struct taskstate {
   uint *esp2;
   ushort ss2;
   ushort padding3;
-  void *cr3;         // Page directory base
-  uint *eip;         // Saved state from last task switch
+  void *cr3;         // page directory base
+  uint *eip;         // saved state from last task switch
   uint eflags;
   uint eax;          // More saved state (registers)
   uint ecx;
@@ -174,11 +146,11 @@ struct taskstate {
   ushort padding9;
   ushort ldt;
   ushort padding10;
-  ushort t;          // Trap on task switch
+  ushort t;          // trap on task switch
   ushort iomb;       // I/O map base address
 };
 
-// Gate descriptors for interrupts and traps
+// gate descriptors for interrupts and traps
 struct gatedesc {
   uint off_15_0 : 16;   // low 16 bits of offset in segment
   uint cs : 16;         // code segment selector
@@ -187,7 +159,7 @@ struct gatedesc {
   uint type : 4;        // type sts ig32 tg32
   uint s : 1;           // must be 0 (system)
   uint dpl : 2;         // descriptor(meaning new) privilege level
-  uint p : 1;           // Present
+  uint p : 1;           // present
   uint off_31_16 : 16;  // high bits of offset in segment
 };
 
@@ -197,7 +169,7 @@ struct gatedesc {
 // - sel: Code segment selector for interrupt/trap handler
 // - off: Offset in code segment for interrupt/trap handler
 // - dpl: Descriptor Privilege Level -
-//        the privilege level required for software to invoke
+// the privilege level required for software to invoke
 //        this interrupt/trap gate explicitly using an int instruction.
 #define SETGATE(gate, istrap, sel, off, d)                \
 {                                                         \
@@ -211,6 +183,5 @@ struct gatedesc {
   (gate).p = 1;                                           \
   (gate).off_31_16 = (uint)(off) >> 16;                  \
 }
-#endif
 
 #endif

@@ -1,0 +1,5 @@
+PATH=/bin:/usr/bin:/usr/X11/bin
+EDITOR=vi
+VISUAL=vi
+PAGER=less
+export PATH EDITOR VISUAL PAGER

@@ -98,7 +98,7 @@ void SetBorder (FvwmWindow *t, Bool onoroff,Bool force,Bool Mapped,
   XSetWindowAttributes attributes;
   unsigned long valuemask;
   static unsigned int corners[4];
-  Window w;
+  Window w __attribute__((unused));
 
   corners[0] = TOP_HILITE | LEFT_HILITE;
   corners[1] = TOP_HILITE | RIGHT_HILITE;

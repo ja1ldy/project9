@@ -2,16 +2,24 @@
 chmod - change file permissions
 
 SYNOPSIS
-    chmod octal-mode file ...
+    chmod [--] mode file ...
 
 DESCRIPTION
     Use the three low digits for owner, group and other. Add 4 for read,
     2 for write and 1 for execute or search. Only the owner and root
     can change modes. On directories 1000 is sticky and 2000 inherits
-    group ownership for new entries.
+    group ownership for new entries. Symbolic modes use u, g, o or a
+    for owner, group, other or all, followed by +, - or = and r, w, x
+    or X (execute on directories or files already executable). A missing
+    class uses the current umask. Permissions may also be copied with u,
+    g or o. Separate clauses with commas. Setgid (g+s) and sticky (o+t)
+    are supported on directories only; setuid is not supported.
 
 EXAMPLES
     chmod 750 /tmp/program
+    chmod +x /root/.xinitrc
+    chmod u=rw,go=r /tmp/file
+    chmod go-w /tmp/file
 
 SEE ALSO
     chown(1), umask(1), statx(2)

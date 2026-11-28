@@ -24,20 +24,22 @@ uartinit(void)
 {
   char *p;
 
-  // Turn off the FIFO
+  // turn off the fifo
   outb(COM1+2, 0);
 
   // 9600 baud, 8 data bits, 1 stop bit, parity off.
-  outb(COM1+3, 0x80);    // Unlock divisor
+  outb(COM1+3, 0x80);    // unlock divisor
   outb(COM1+0, 115200/9600);
   outb(COM1+1, 0);
   outb(COM1+3, 0x03);    // Lock divisor, 8 data bits.
   outb(COM1+4, 0);
-  outb(COM1+1, 0x01);    // Enable receive interrupts.
+  outb(COM1+1, 0x01);    // enable receive interrupts
 
   // an absent serial port returns all ones
-  if(inb(COM1+5) == 0xFF)
+  if(inb(COM1+5) == 0xFF){
+    cprintf("com0: no UART at I/O 0x%x\n", COM1);
     return;
+  }
   uart = 1;
 
   // clear any pending interrupts before enabling the serial irq
@@ -48,6 +50,7 @@ uartinit(void)
   // send the boot banner to the serial console
   for(p=PROJECT9_RELEASE "\n"; *p; p++)
     uartputc(*p);
+  cprintf("com0: I/O 0x%x, IRQ %d, 9600 baud, 8N1\n", COM1, IRQ_COM1);
 }
 
 void

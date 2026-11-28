@@ -5,21 +5,18 @@
 
 #include "trapframe.h"
 #include "signal.h"
+#include "procinfo.h"
 
-#ifdef P9_KERNEL64
-#define USER_NATIVE(tf) ((tf)->cs == ((SEG_UCODE64 << 3) | DPL_USER))
-#else
 #define USER_NATIVE(tf) 0
-#endif
 
-// Per-CPU state
+// per cpu state
 struct cpu {
-  uchar apicid;                // Local APIC ID
+  uchar apicid;                // local apic id
   struct context *scheduler;   // swtch() here to enter scheduler
   struct taskstate ts;         // Used by x86 to find stack for interrupt
   struct segdesc gdt[NSEGS];   // x86 global descriptor table
   volatile uint started;       // set by the cpu when it is ready to run
-  int ncli;                    // Depth of pushcli nesting.
+  int ncli;                    // depth of pushcli nesting
   int intena;                  // interrupt state before the first pushcli
   struct proc *proc;           // current process if this cpu is running one
 };
@@ -32,20 +29,16 @@ extern int ncpu;
 // the segment registers stay the same and the caller saves eax ecx
 // and edx the call to swtch put eip on the stack already
 struct context {
-#ifdef P9_KERNEL64
-  uptr r15, r14, r13, r12, ebx, ebp, eip;
-#else
   uint edi;
   uint esi;
   uint ebx;
   uint ebp;
   uint eip;
-#endif
 };
 
 enum procstate { UNUSED, EMBRYO, SLEEPING, STOPPED, RUNNABLE, RUNNING, ZOMBIE };
 
-// Per-process state
+// per process state
 struct proc {
   uint fbmaplen;
   struct filemap map[FILEMAP_COUNT];
@@ -57,13 +50,14 @@ struct proc {
   char fpsignal[XSTATE_BYTES] __attribute__((aligned(XSTATE_ALIGN)));
   uint heapbase;
   uint sz;                     // Size of process memory (bytes)
-  pde_t* pgdir;                // Page table
-  char *kstack;                // Bottom of kernel stack for this process
-  enum procstate state;        // Process state
+  pde_t* pgdir;                // page table
+  char *kstack;                // bottom of kernel stack for this process
+  enum procstate state;        // process state
   int pid;
   int uid, gid;
   uint umask;
   int sid;
+  int execed;
   int pgid;                    // terminal process group
   int tty_cbreak;
   struct file *ctty;
@@ -74,19 +68,22 @@ struct proc {
   uint sigtramp;
   int insignal;
   struct trapframe sigframe;
-  struct proc *parent;         // Parent process
-  struct trapframe *tf;        // Trap frame for current syscall
+  struct proc *parent;         // parent process
+  struct trapframe *tf;        // trap frame for current syscall
   struct context *context;     // swtch() here to run process
-  void *chan;                  // If non-zero, sleeping on chan
+  void *chan;                  // if non zero sleeping on chan
   int killed;                  // signal forcing exit even during a handler
   uint closeexec;
-  struct file *ofile[NOFILE];  // Open files
-  struct inode *cwd;           // Current directory
+  uint fdsoft, fdhard;
+  struct file *ofile[NOFILE];  // open files
+  struct inode *cwd;           // current directory
+  int argvlen;
+  char argvdata[PROCARGV_MAX];
   char name[16];               // Process name (debugging)
 };
 
-// Process memory is laid out contiguously, low addresses first:
-//   text
-//   original data and bss
-//   fixed-size stack
-//   expandable heap
+// process memory is laid out contiguously low addresses first
+// text
+// original data and bss
+// fixed size stack
+// expandable heap

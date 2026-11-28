@@ -8,7 +8,9 @@
 #define S_IFREG 0100000
 #define S_IFDIR 0040000
 #define S_IFCHR 0020000
+#define S_IFLNK 0120000
 #define S_IFSOCK 0140000
+#define S_ISLNK(m) (((m)&S_IFMT)==S_IFLNK)
 #define S_ISSOCK(m) (((m)&S_IFMT)==S_IFSOCK)
 #define S_ISREG(m) (((m)&S_IFMT)==S_IFREG)
 #define S_ISDIR(m) (((m)&S_IFMT)==S_IFDIR)
@@ -23,6 +25,9 @@
 #define S_IROTH 0004
 #define S_IWOTH 0002
 #define S_IXOTH 0001
+#define S_IRWXU (S_IRUSR | S_IWUSR | S_IXUSR)
+#define S_IRWXG (S_IRGRP | S_IWGRP | S_IXGRP)
+#define S_IRWXO (S_IROTH | S_IWOTH | S_IXOTH)
 struct stat {
   dev_t st_dev, st_rdev;
   ino_t st_ino;
@@ -32,8 +37,10 @@ struct stat {
   gid_t st_gid;
   off_t st_size;
   long st_blksize;
+  time_t st_mtime;
 };
 int stat(const char *, struct stat *) __asm__("p9_stat");
+int lstat(const char *, struct stat *) __asm__("p9_lstat");
 int fstat(int, struct stat *) __asm__("p9_fstat");
 int mkdir(const char *, mode_t) __asm__("p9_mkdir");
 int chmod(const char *, mode_t) __asm__("p9_chmod");

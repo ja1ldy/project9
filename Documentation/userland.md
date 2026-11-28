@@ -6,7 +6,11 @@ The default `PATH` is `/bin`. Add directories to `PATH` or use a command
 name with a slash, such as `./name`. The shell supports quotes, variables,
 pipelines, file and descriptor redirection, conditional lists, scripts,
 and background jobs. See the [v0.3 shell notes](history/v0.3.md#use-the-shell) or
-run `man sh` in the guest.
+run `man pksh` in the guest. pksh is the default login shell; `/bin/sh`
+is a compatibility link. The interactive prompt is `#` (root) or `$`.
+Use Left/Right for cursor movement, Up/Down for the last 64 nonempty input lines,
+Home/End to move to the ends, and Backspace/Delete to edit. History retains the last 64 commands across sessions when the private
+history file is available. Ctrl+D on an empty line exits.
 
 | Added command | Usage |
 | --- | --- |
@@ -35,3 +39,14 @@ Existing utility families remain available, including `cat`, `echo`,
 `grep`, `head`, `tail`, `wc`, `ls`, `mkdir`, `rm`, `ln`, `mv`, `cp`,
 `touch`, `clear`, `free`, `ps`, `kill`, `uptime`, `hostname` and the
 account commands.
+
+The native `pfetch` adaptation uses the exact supplied ASCII logo and
+reports live system data with no external programs. `pfetch -l` writes the
+original logo bytes. The upstream script uses shell constructs not yet
+supported by the native pksh parser; this adaptation does not claim full
+upstream configuration compatibility. The original pfetch license is
+installed with the logo.
+
+Additional tools: `rev`, `expand`, `fold`, `comm`, `which`, and `tty`.
+The text tools operate on bytes in the base system's single-byte locale.
+See their manual pages for supported options.

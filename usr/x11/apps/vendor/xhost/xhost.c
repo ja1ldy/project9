@@ -736,7 +736,7 @@ get_hostname(XHostAddress *ha)
     static char kname_out[255];
 #endif
 #ifndef X_NOT_POSIX
-    struct sigaction sa;
+    struct sigaction sa __attribute__((unused));
 #endif
 
 #if defined(TCPCONN) || defined(STREAMSCONN)
@@ -920,7 +920,7 @@ get_hostname(XHostAddress *ha)
 
 /*ARGUSED*/
 static signal_t 
-nameserver_lost(int sig)
+__attribute__((unused)) nameserver_lost(int sig)
 {
     nameserver_timedout = 1;
 #ifdef X_NOT_POSIX

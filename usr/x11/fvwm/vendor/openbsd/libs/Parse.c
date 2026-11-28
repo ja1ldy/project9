@@ -412,7 +412,7 @@ char *GetModuleResource(char *indata, char **resource, char *module_name)
 int GetIntegerArguments(char *action, char **ret_action, int retvals[],int num)
 {
   int i;
-  char *token;
+  char *token = NULL;
 
   for (i = 0; i < num && action; i++)
   {

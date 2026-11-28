@@ -14,10 +14,11 @@ import sys
 import tempfile
 import time
 
-from installimage import extract, partition, recover
+from installimage import check, extract, partition, recover
+from p9journal import RESERVED, header, record, clean_super, state as journal_state
 
 PASSWORD = b"project9-storage-check"
-PROMPT = rb"root@[^:]+:[^\n]*# "
+PROMPT = rb"\n[a-zA-Z0-9-]+# "
 
 
 def progress(message):
@@ -32,11 +33,8 @@ class Guest:
         self.timeout = args.timeout
         self.serial = args.serial
         self.second_cpu = False
-        self.x86_64 = getattr(args, "x86_64", False)
         command = [args.qemu, "-display", "none", "-serial", "stdio", "-monitor", "none",
-                   "-net", "none", "-m", "128", "-smp", "2", "-M", machine]
-        if self.x86_64:
-            command += ["-cpu", "qemu64"]
+                   "-net", "none", "-m", "256", "-smp", "2", "-M", machine]
         for index, drive in enumerate(drives):
             command += ["-drive", f"index={index},format=raw,file={drive}"]
         command.extend(extra)
@@ -57,7 +55,7 @@ class Guest:
         next_report = started + 10
         while True:
             if found := re.search(pattern, self.buffer):
-                self.second_cpu |= b"cpu1: starting" in self.buffer[:found.end()]
+                self.second_cpu |= b"cpu1: APIC id" in self.buffer[:found.end()]
                 self.buffer = self.buffer[found.end():]
                 return found
             if re.search(rb"(?m)^[^\r\n]*panic:[^\r\n]*\r?\n", self.buffer):
@@ -94,19 +92,9 @@ class Guest:
 
     def boot(self, live=False):
         self.say("waiting for the boot menu")
-        menu = self.see(rb"(?s)(1: boot|1\. x86 \(32-bit\) - Disk).*?Autoboot in 3 seconds")
-        old_keys = menu.group(1) == b"1: boot"
+        self.see(rb"(?s)1\. i386 - Disk.*?Autoboot in 3 seconds")
         self.say("starting the RAM-live guest" if live else "booting the test disk")
-        if self.x86_64:
-            disk_key, live_key = (b"6", b"7") if old_keys else (b"3", b"4")
-            self.send(live_key if live else disk_key)
-            # verify the selected kernel before checking the guest
-            result = self.see(rb"Project9 x86_64 kernel|booting i386")
-            if result.group() == b"booting i386":
-                raise RuntimeError(f"{self.label}: x86_64 boot fell back to i386")
-        else:
-            live_key = b"5" if old_keys else b"2"
-            self.send(live_key if live else b"1")
+        self.send(b"3" if live else b"1")
         if live:
             root = self.see(rb"ext2: / read-write [^\r\n]+\r?\n")
             if not root.group().strip().endswith(b" in memory"):
@@ -119,7 +107,7 @@ class Guest:
             self.send(PASSWORD+b"\n")
             self.see(b"Retype new password:")
             self.send(PASSWORD+b"\n")
-        self.see(b"project9 login:")
+        self.see(rb"my\.domain login:")
         self.send(b"root\n")
         self.see(b"Password:")
         self.send(PASSWORD+b"\n")
@@ -201,10 +189,14 @@ def unchanged_except_sector(original, updated, sector):
             return False
         before.seek(512, os.SEEK_CUR)
         after.seek(512, os.SEEK_CUR)
-        while data := before.read(1024*1024):
+        first, size = partition(original)
+        journal_start = first + size - RESERVED*512
+        # the private undo tail may change even if no home data was written
+        while before.tell() < journal_start:
+            data = before.read(min(1024*1024, journal_start-before.tell()))
             if data != after.read(len(data)):
                 return False
-        return not after.read(1)
+        return True
 
 
 def install(args, work, guest, bus):
@@ -212,7 +204,7 @@ def install(args, work, guest, bus):
     image, protected, media = (work / (bus+"-"+name+".img")
                                for name in ("installed", "protected", "media"))
     subprocess.run([args.python, Path(__file__).with_name("install-target.py"), image], check=True)
-    # a tag on a disk with unrelated boot code must never make it eligible
+    # an unrelated disk must remain unchanged unless explicitly selected
     subprocess.run([args.python, Path(__file__).with_name("install-target.py"), protected], check=True)
     with protected.open("r+b") as file:
         file.write(b"unrelated boot data")
@@ -221,9 +213,8 @@ def install(args, work, guest, bus):
     with guest(bus+"-install", [media, image, protected], bus) as vm:
         vm.boot(live=True)
         vm.login(first=True)
-        vm.run("sysctl hw.disknames", fr"hw.disknames={prefix}0:boot,{prefix}1:test-target,{prefix}2\r?\n".encode())
-        for index in (0, 2):
-            vm.run(f"fdisk -iy {prefix}{index}", b"target is protected")
+        vm.run("sysctl hw.disknames", fr"hw.disknames={prefix}0:boot,{prefix}1,{prefix}2\r?\n".encode())
+        vm.run(f"fdisk -iy {prefix}0", b"target is protected")
         vm.run(f"fdisk -iy {prefix}1", b"partition 1 starts")
         before = digest(image)
         vm.run(f"stability storage-guard {prefix}1p1", b"partition boundaries passed")
@@ -231,13 +222,19 @@ def install(args, work, guest, bus):
             raise RuntimeError("an out of bounds command changed the test disk")
         vm.say("installing Project9 onto the disposable disk")
         vm.send(b"/install\n")
-        vm.see(b"Type the name")
+        vm.see(b"disk:")
         vm.send(f"{prefix}1\n".encode())
-        vm.see(b"Type yes")
-        vm.send(b"yes\n")
-        vm.see(b"successfully completed")
-        vm.see(b"Exit to ")
-        vm.send(b"h\n")
+        vm.see(b"filesystem:")
+        vm.send(b"ext2\n")
+        vm.see(b"hostname:")
+        vm.send(b"\n")
+        vm.see(b"sdk:")
+        vm.send(b"\n")
+        vm.see(b"confirmation:")
+        vm.send(f"erase {prefix}1\n".encode())
+        vm.see(b"Installation completed")
+        vm.see(PROMPT)
+        vm.send(b"halt\n")
         vm.see(b"filesystems synchronized")
         vm.process.wait(15)
     if hashes != (digest(protected), digest(media)):
@@ -316,7 +313,10 @@ def failures(args, work, guest, bus, image):
                 raise RuntimeError(f"{bus}: a write reached the filesystem past a rejected dirty marker")
             progress(f"{bus}: injected flush failure passed at the dirty marker")
         elif operation != "read" and metadata(test)[58:60] != b"\0\0":
-            raise RuntimeError(f"{bus}: failed update did not leave a dirty filesystem")
+            with test.open("rb") as source:
+                pending = journal_state(source, *partition(test))
+            if not (pending and pending[1]) and not unchanged_except_sector(image, test, offset//512+2):
+                raise RuntimeError(f"{bus}: failed update modified home data without a dirty marker or journal")
         else:
             progress(f"{bus}: injected {operation} failure passed"
                      + (" at sync" if operation == "flush" else ""))
@@ -331,10 +331,15 @@ def crash_and_recover(args, work, guest, image):
         vm.send(b"mkdir /tmp/interrupted; echo CUT-READY; while true; do touch /tmp/interrupted/a; rm /tmp/interrupted/a; done\n")
         vm.see(rb"\nCUT-READY\r?\n")
         vm.cut_power()
-    with guest("dirty-root", [interrupted], "ata") as vm:
+    # no host preen repair or image replacement before the second raw boot
+    with guest("native-recovery", [interrupted], "ata") as vm:
         vm.boot()
-        vm.see(b"root ext2 needs an offline check")
-    print("unclean root rejected after interrupted writes", flush=True)
+        vm.login()
+        vm.run("cat /root/reliability", rb"\npersisted\r?\n")
+        vm.run("echo recovered > /root/recovery-marker")
+        vm.poweroff()
+    check(interrupted, args.e2fsck)
+    print("interrupted root booted using native journal protection", flush=True)
 
     # check the repair path with known damage which preen can safely repair
     recoverable = work / "repairable.img"
@@ -383,6 +388,91 @@ def crash_and_recover(args, work, guest, image):
         vm.boot()
         vm.see(b"more than one disk matches the boot partition")
     print("verified recovery copy booted and malformed or ambiguous roots were rejected", flush=True)
+
+
+def boot_smoke(args, work):
+    """Use pristine media, test RAM isolation and persistent clean second boot."""
+    media = Path(args.media)
+    _, size = partition(media)
+    if size > 128 * 1024 * 1024:
+        raise ValueError("boot smoke needs a fresh RAM-capable universal install.img")
+    check(media, args.e2fsck)
+    live, disk = work / "live.img", work / "disk.img"
+    shutil.copyfile(media, live)
+    shutil.copyfile(media, disk)
+    before = digest(live)
+    machine = b"i386"
+
+    @contextmanager
+    def guest(label, image):
+        vm = Guest(args, label, work / (label+".log"), [image], args.ata_machine)
+        try:
+            yield vm
+        finally:
+            vm.close()
+
+    with guest("live", live) as vm:
+        vm.boot(live=True)
+        vm.login(first=True)
+        vm.run("sysctl hw.machine", rb"hw.machine=" + machine + rb"\r?\n")
+        vm.run("echo live > /root/boot-smoke")
+        vm.cut_power()
+    if digest(live) != before:
+        raise RuntimeError("RAM-live boot modified its source disk")
+
+    with guest("disk-first", disk) as vm:
+        vm.boot()
+        vm.login(first=True)
+        vm.run("sysctl hw.machine", rb"hw.machine=" + machine + rb"\r?\n")
+        vm.run("echo persisted > /root/boot-smoke")
+        # no explicit sync checkpoint at the operation boundary must be clean
+        vm.cut_power()
+    check(disk, args.e2fsck)
+    with guest("disk-second", disk) as vm:
+        vm.boot()
+        vm.login()
+        vm.run("sysctl hw.machine", rb"hw.machine=" + machine + rb"\r?\n")
+        vm.run("cat /root/boot-smoke", rb"\npersisted\r?\n")
+        vm.poweroff()
+    check(disk, args.e2fsck)
+    # deterministically exercise the native replay before mounting simulate a
+    # durable before image followed by an interrupted home superblock write
+    # this copy is deliberately made invalid no host repair before boot
+    pending = work / "native-pending.img"
+    shutil.copyfile(disk, pending)
+    first, size = partition(pending)
+    limit = size//512 - RESERVED
+    with pending.open("r+b") as f:
+        f.seek(first+1024)
+        old = f.read(512)
+        if not clean_super(old, limit):
+            raise RuntimeError("boot smoke requires a native-journal-enabled image")
+        f.seek(first+(limit+1)*512)
+        f.write(record(0, 2, old))
+        f.flush(); os.fsync(f.fileno())
+        f.seek(first+limit*512)
+        f.write(header(limit, 1))
+        f.flush(); os.fsync(f.fileno())
+        f.seek(first+1024+56)
+        f.write(b"\0\0\0\0")
+        f.flush(); os.fsync(f.fileno())
+    # ram replay must leave the source byte for byte unchanged
+    before = digest(pending)
+    with guest("native-replay-live", pending) as vm:
+        vm.boot(live=True)
+        vm.login()
+        vm.run("cat /root/boot-smoke", rb"\npersisted\r?\n")
+        vm.cut_power()
+    if digest(pending) != before:
+        raise RuntimeError("live replay changed its disk source")
+    with guest("native-replay-disk", pending) as vm:
+        vm.boot()
+        vm.see(b"rolled back interrupted native transaction")
+        vm.login()
+        vm.run("cat /root/boot-smoke", rb"\npersisted\r?\n")
+        vm.poweroff()
+    check(pending, args.e2fsck)
+    print("PROJECT9 BOOT SMOKE TESTS PASSED", flush=True)
 
 
 def run(args, work):
@@ -480,6 +570,8 @@ def run_with_logs(args, work, keep_images):
     try:
         if args.usb:
             usbtests(args, work)
+        elif args.boot_smoke:
+            boot_smoke(args, work)
         else:
             run(args, work)
         return 0
@@ -506,15 +598,16 @@ if __name__ == "__main__":
     parser.add_argument("--ata-machine", default="pc")
     parser.add_argument("--sata-machine", default="q35")
     parser.add_argument("--python", default=sys.executable)
-    parser.add_argument("--x86-64", dest="x86_64", action="store_true", help="boot the x86_64 kernel")
-    parser.add_argument("--usb", action="store_true", help="test the native OHCI and EHCI USB paths")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--usb", action="store_true", help="test the native OHCI and EHCI USB paths")
+    mode.add_argument("--boot-smoke", action="store_true", help="test live and two clean disk boots using fresh media")
     parser.add_argument("--require-smp", action="store_true", help="require execution on at least two guest CPUs")
     parser.add_argument("--serial", action="store_true", help="show the guest serial console live")
     parser.add_argument("--timeout", type=int, default=300, help="seconds to wait for each guest response")
     parser.add_argument("--workdir", type=Path, help="retain logs and test images in this directory")
     args = parser.parse_args()
     if args.qemu is None:
-        args.qemu = "qemu-system-x86_64" if args.x86_64 else "qemu-system-i386"
+        args.qemu = "qemu-system-i386"
     if args.timeout < 1:
         parser.error("--timeout must be at least 1 second")
     media = Path(args.media)
@@ -523,7 +616,8 @@ if __name__ == "__main__":
             parser.error("--media must be a Project9 release disk image")
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    executables = (args.qemu,) if args.usb else (args.qemu, args.e2fsck, args.debugfs, args.python)
+    executables = ((args.qemu,) if args.usb else (args.qemu, args.e2fsck) if args.boot_smoke
+                   else (args.qemu, args.e2fsck, args.debugfs, args.python))
     for executable in executables:
         if not shutil.which(executable):
             parser.error(f"required executable not found: {executable}")

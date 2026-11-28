@@ -161,7 +161,7 @@ lcr3(uptr val)
 }
 
 //PAGEBREAK: 36
-// Layout of the trap frame built on the stack by the
+// layout of the trap frame built on the stack by the
 // hardware and by trapasm.S, and passed to trap().
 #include "trapframe.h"
 

@@ -59,17 +59,7 @@ coredump(struct trapframe *tf)
   header.saved_size = 64 * 1024 - sizeof(header);
   if(header.saved_size > p->sz)
     header.saved_size = p->sz;
-#ifdef P9_KERNEL64
-  header.registers = (struct trapframe32){
-    .edi = tf->edi, .esi = tf->esi, .ebp = tf->ebp, .ebx = tf->ebx,
-    .eax = tf->eax, .ecx = tf->ecx, .edx = tf->edx,
-    .gs = tf->gs, .fs = tf->fs, .es = tf->es, .ds = tf->ds,
-    .eip = tf->eip, .cs = tf->cs, .eflags = tf->eflags,
-    .esp = tf->esp, .ss = tf->ss, .trapno = tf->trapno, .err = tf->err
-  };
-#else
   header.registers = *tf;
-#endif
   if(filewrite(&out, (char*)&header, sizeof(header)) != sizeof(header))
     goto done;
 

@@ -12,6 +12,11 @@ main(int argc, char **argv)
     printf(2, "usage: halt\n");
     return 2;
   }
+  if(getuid()==0){
+    int pid=fork();
+    if(pid==0){char *args[]={"randomseed","-s",0};exec("/bin/randomseed",args);exit();}
+    if(pid>0)wait();
+  }
   int error = reboot(RB_POWEROFF);
   printf(2, "halt: %s\n", error == -P9_EIO ?
          "disk I/O failed while synchronizing" : error == -P9_EBUSY ?

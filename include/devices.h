@@ -12,6 +12,7 @@
 #define DEV_USB 7
 #define DEV_PTY_MASTER 8
 #define DEV_PTY_SLAVE 9
+#define DEV_NET 10
 #define P9_NPTY 8
 #define USB_DISK_COUNT 8
 
@@ -19,6 +20,7 @@
 #define POINTER_TOUCHPAD 1
 #define MEMORY_NULL 0
 #define MEMORY_ZERO 1
+#define MEMORY_RANDOM 2
 
 #define INPUT_KEY 1
 #define INPUT_RELATIVE 2
@@ -35,6 +37,14 @@ struct input_event {
 #define KBD_MODE_SET1 1
 
 #define FBIOGETINFO 0x6601
+#define FBIOGETMODE 0x6602
+#define FB_MODE_BOCHS 1
+#define FB_MODE_VBE 2
+
+struct fbmode {
+  unsigned int backend, version, mode;
+  char oem[80];
+};
 
 struct fbinfo {
   unsigned int width, height, stride, bits_per_pixel;

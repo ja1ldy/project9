@@ -1,14 +1,16 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 struct file {
-  enum { FD_NONE, FD_PIPE, FD_INODE, FD_LOCAL, FD_PTY } type;
+  enum { FD_NONE, FD_PIPE, FD_INODE, FD_LOCAL, FD_PTY, FD_UDP } type;
   int ref; // reference count
   char readable;
   char writable;
   char append;
   int nonblock;
+  int editlock;
   struct pipe *pipe;
   struct local *local;
+  struct udp *udp;
   struct pty *pty;
   int ptymaster;
   struct inode *ip;
@@ -16,11 +18,11 @@ struct file {
 };
 
 
-// in-memory copy of an inode
+// in memory copy of an inode
 struct inode {
-  uint dev;           // Device number
-  uint inum;          // Inode number
-  int ref;            // Reference count
+  uint dev;           // device number
+  uint inum;          // inode number
+  int ref;            // reference count
   struct sleeplock lock; // protects everything below here
   int valid;          // inode has been read from disk
 

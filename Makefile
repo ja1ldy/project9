@@ -1,39 +1,28 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
 MAKEFLAGS += --no-builtin-rules
 PYTHON ?= python3
-ARCH ?= x86_64
+ARCH ?= i386
 ifneq ($(ARCH),i386)
-ifneq ($(ARCH),x86_64)
-$(error ARCH must be i386 or x86_64)
-endif
+$(error Project9 supports only ARCH=i386)
 endif
 FILESYSTEM ?= ext2
 PROFILE := build/$(ARCH)$(if $(filter xv6-fs,$(FILESYSTEM)),/legacy)
-BUILD := $(PROFILE)$(if $(filter x86_64,$(ARCH)),/compat-i386)
+BUILD := $(PROFILE)
 BOOT_IMAGE := $(PROFILE)/$(if $(filter xv6-fs,$(FILESYSTEM)),xv6-legacy.img,xv6.img)
 DEFAULT_FS := $(PROFILE)/$(if $(filter xv6-fs,$(FILESYSTEM)),fs.xv6.img,install.img)
 .DEFAULT_GOAL := .build
 
-# cross compiling e g on mac os x
-# toolprefix i386 jos elf
-
-# using native tools e g on x86 linux
-#TOOLPREFIX = 
-
-# try to infer the correct toolprefix if not set
-ifndef TOOLPREFIX
-TOOLPREFIX := $(shell if i386-jos-elf-objdump -i 2>&1 | grep '^elf32-i386$$' >/dev/null 2>&1; \
-	then echo 'i386-jos-elf-'; \
-	elif objdump -i 2>&1 | grep 'elf32-i386' >/dev/null 2>&1; \
-	then echo ''; \
-	else echo "***" 1>&2; \
-	echo "*** Error: Couldn't find an i386-*-elf version of GCC/binutils." 1>&2; \
-	echo "*** Is the directory with i386-jos-elf-gcc in your PATH?" 1>&2; \
-	echo "*** If your i386-*-elf toolchain is installed with a command" 1>&2; \
-	echo "*** prefix other than 'i386-jos-elf-', set your TOOLPREFIX" 1>&2; \
-	echo "*** environment variable to that prefix and run 'make' again." 1>&2; \
-	echo "*** To turn off this error, run 'gmake TOOLPREFIX= ...'." 1>&2; \
-	echo "***" 1>&2; exit 1; fi)
+# probe complete toolchains including cross compilers
+# honor an explicitly supplied toolchain prefix
+ifeq ($(origin TOOLPREFIX),undefined)
+TOOLPREFIX := $(shell for p in i386-jos-elf- i386-elf- i686-elf- i686-linux-gnu- i386-linux-gnu- ''; do \
+    for t in gcc ld objdump objcopy ar; do command -v "$${p}$$t" >/dev/null 2>&1 || continue 2; done; \
+    printf '' | "$${p}gcc" -m32 -march=i486 -mgeneral-regs-only -x c -c -o /dev/null - >/dev/null 2>&1 || continue; \
+    "$${p}ld" -V 2>/dev/null | grep -q 'elf_i386' || continue; \
+    printf '%s' "$$p"; exit 0; done; printf '%s' NOT_FOUND)
+ifeq ($(TOOLPREFIX),NOT_FOUND)
+$(error No i386 GCC/binutils toolchain found. Install gcc-i686-linux-gnu and binutils-i686-linux-gnu on Debian, or set TOOLPREFIX explicitly)
+endif
 endif
 
 CCACHE ?= $(shell command -v ccache 2>/dev/null)
@@ -57,7 +46,7 @@ ifneq ($(shell $(CC) -dumpspecs 2>/dev/null | grep -e '[^f]nopie'),)
 CFLAGS += -fno-pie -nopie
 endif
 
-KSRCS := $(wildcard arch/x86/kernel/*.c arch/x86/kernel/*.S drivers/tty/*.c drivers/input/*.c drivers/block/*.c drivers/pci/*.c drivers/usb/*.c fs/*.c fs/ext2/*.c kernel/*.c mm/*.c)
+KSRCS := $(wildcard arch/x86/kernel/*.c arch/x86/kernel/*.S drivers/tty/*.c drivers/input/*.c drivers/block/*.c drivers/pci/*.c drivers/net/*.c drivers/usb/*.c fs/*.c fs/ext2/*.c kernel/*.c mm/*.c)
 ifeq ($(FILESYSTEM),xv6-fs)
 CFLAGS += -DP9_LEGACY_ROOT
 KSRCS := $(filter-out fs/fs.c fs/operations.c,$(KSRCS)) $(wildcard fs/legacy/*.c)
@@ -67,19 +56,27 @@ PAGER := $(BUILD)/usr/lib/pager.o
 ULIB := $(filter-out $(PAGER),$(patsubst %,$(BUILD)/%.o,$(basename $(wildcard usr/lib/*.c usr/lib/*.S))))
 USRC := $(wildcard usr/bin/*.c usr/tests/*.c usr/init/*.c)
 USER_PROGRAMS := $(basename $(notdir $(USRC)))
+ifeq ($(FILESYSTEM),xv6-fs)
+USER_PROGRAMS := $(filter-out nsfbtest,$(USER_PROGRAMS))
+endif
 UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[
 ROOTFS := $(BUILD)/rootfs
 ifeq ($(FILESYSTEM),ext2)
+UPROGS += $(BUILD)/bin/install $(BUILD)/bin/netsurf
 X11_SERVER := $(BUILD)/x11/tinyx
 VI32 := $(BUILD)/vi/vi
 TOP32 := $(BUILD)/top/top
-VI_PROGRAM = $(if $(KERNEL64),$(PROFILE)/fat/vi,$(VI32))
-TOP_PROGRAM = $(if $(KERNEL64),$(PROFILE)/fat/top,$(TOP32))
-X11_APPS := $(addprefix $(BUILD)/x11/,p9term xdpyinfo xprop xwininfo xkill xrandr p9font)
-X11_UPSTREAM := $(addprefix $(BUILD)/x11-upstream/bin/,xsetroot xset xmodmap xhost xrdb xeyes xclock xinit)
+VI_PROGRAM = $(VI32)
+NVI_PROGRAM = $(BUILD)/nvi/nvi
+TOP_PROGRAM = $(TOP32)
+X11_APPS := $(addprefix $(BUILD)/x11/,xdpyinfo xprop xwininfo xkill xrandr p9font)
+X11_UPSTREAM := $(addprefix $(BUILD)/x11-upstream/bin/,xsetroot xset xmodmap xhost xrdb xeyes xclock xinit xlogo xmessage xev)
 X11_STARTX := $(BUILD)/x11-upstream/bin/startx
 X11_XINITRC := usr/x11/apps/.xinitrc
+X11_XSERVERRC := usr/x11/apps/.xserverrc
 FVWM_PROGRAM := $(BUILD)/x11/fvwm
+WM_RELEASE_PROGRAMS := $(addprefix $(BUILD)/windowmaker/,wmaker WPrefs wmaker.inst wmsetbg wdread wdwrite geticonset seticons wxcopy wxpaste wmagnify getstyle setstyle)
+WM_RELEASE_DATA := $(shell find usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WindowMaker usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WINGs/Resources usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WPrefs.app/xpm usr/x11/windowmaker/vendor/WindowMaker-0.96.0/doc -type f) $(wildcard usr/x11/windowmaker/*.conf usr/x11/windowmaker/plmenu usr/x11/windowmaker/*.1) usr/x11/windowmaker/stage.py $(wildcard usr/x11/windowmaker/vendor/WindowMaker-0.96.0/COPYING* usr/x11/windowmaker/vendor/WindowMaker-0.96.0/AUTHORS usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WPrefs.app/WPrefs.xpm usr/x11/windowmaker/fontdeps/vendor/*/COPYING)
 XTERM_PROGRAM := $(BUILD)/x11/xterm
 X11_LOCALE := usr/x11/fvwm/locale
 X11_LOCALE_FILES := $(X11_LOCALE)/locale.dir $(X11_LOCALE)/C/XLC_LOCALE
@@ -116,17 +113,6 @@ $(BUILD)/%.o: %.S
 BOOT := $(BUILD)/boot/pc
 BTX := $(BOOT)/btx
 BOOT_STAGE_ADDR := 0x20000
-BOOT64 ?= $(if $(filter x86_64,$(ARCH)),1,0)
-CC64 ?= $(CC)
-LD64 ?= $(LD)
-OBJCOPY64 ?= $(OBJCOPY)
-BOOT64_FLAGS := -Iinclude -DP9_KERNEL64 -fno-omit-frame-pointer -fno-strict-aliasing -m64 -march=x86-64 -mcmodel=kernel -mno-red-zone \
-	-mgeneral-regs-only -O2 -Wall -ffreestanding -fno-pic -fno-pie \
-	-fno-stack-protector -fcf-protection=none -fno-asynchronous-unwind-tables -MMD
-ifeq ($(BOOT64),1)
-KERNEL64 := $(PROFILE)/native/kernel.elf
-FAT_BINS := $(addprefix $(PROFILE)/fat/,$(USER_PROGRAMS)) $(PROFILE)/fat/[
-endif
 BOOT_CLIENT := $(BTX)/btxcsu.o $(BTX)/btxsys.o $(BTX)/btxv86.o \
 	$(BOOT)/main.o $(BOOT)/console.o $(BOOT)/kernel.o $(BOOT)/handoff.o $(BOOT)/video.o $(BOOT)/hardware.o $(BOOT)/artwork.o
 
@@ -208,109 +194,9 @@ $(BUILD)/kernel.elf: $(KERNEL_OBJS) arch/x86/kernel/kernel.ld
 	$(call quiet,LD,$@)
 	$(Q)$(LINK) -T arch/x86/kernel/kernel.ld -o $@ $(KERNEL_OBJS)
 
-WIDE := $(PROFILE)/native
-WIDE_SRCS := $(filter-out %.S,$(KSRCS)) $(filter-out %/entryother.S,$(wildcard arch/x86_64/*.S))
-WIDE_OBJS := $(patsubst %,$(WIDE)/%.o,$(basename $(WIDE_SRCS))) \
-  $(WIDE)/vectors.o $(WIDE)/initcode_bin.o $(WIDE)/entryother_bin.o
-
-$(WIDE)/%.o: %.c Makefile
-	$(Q)mkdir -p $(@D)
-	$(call quiet,CC,$@)
-	$(Q)$(CC64) $(BOOT64_FLAGS) $(if $(filter xv6-fs,$(FILESYSTEM)),-DP9_LEGACY_ROOT) -c -o $@ $<
-
-$(WIDE)/%.o: %.S Makefile
-	$(Q)mkdir -p $(@D)
-	$(call quiet,AS,$@)
-	$(Q)$(CC64) $(BOOT64_FLAGS) -c -o $@ $<
-
-$(WIDE)/vectors.S: tools/vectors.pl
-	$(Q)mkdir -p $(@D)
-	$(call quiet,GEN,$@)
-	$(Q)perl $< 64 > $@
-
-$(WIDE)/vectors.o: $(WIDE)/vectors.S
-	$(call quiet,AS,$@)
-	$(Q)$(CC64) $(BOOT64_FLAGS) -c -o $@ $<
-
-$(WIDE)/initcode: $(BUILD)/initcode
-	$(Q)mkdir -p $(@D)
-	$(Q)cp $< $@
-
-$(WIDE)/entryother: $(WIDE)/arch/x86_64/entryother.o
-	$(call quiet,LD,$@.elf)
-	$(Q)$(LD64) -m elf_x86_64 -e start -Ttext 0x7000 -o $@.elf $<
-	$(call quiet,OBJCOPY,$@)
-	$(Q)$(OBJCOPY64) -O binary -j .text $@.elf $@
-
-$(WIDE)/%_bin.o: $(WIDE)/%
-	$(call quiet,OBJCOPY,$@)
-	$(Q)cd $(WIDE) && $(OBJCOPY64) -I binary -O elf64-x86-64 -B i386:x86-64 $* $*_bin.o
-
-$(WIDE)/kernel.elf: $(WIDE_OBJS) arch/x86_64/kernel.ld
-	$(Q)mkdir -p $(@D)
-	$(call quiet,LD,$@)
-	$(Q)$(LD64) -m elf_x86_64 -z max-page-size=4096 --build-id=none -z noexecstack -T arch/x86_64/kernel.ld -o $@ $(filter %.o,$^)
-
-USER64_FLAGS := -Iinclude -DP9_USER64 -m64 -O2 -Wall -ffreestanding \
-  -fno-pic -fno-pie -fno-stack-protector -fno-strict-aliasing -fcf-protection=none \
-  -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -MMD
-PAGER64 := $(WIDE)/usr/lib/pager.o
-ULIB64 := $(filter-out $(PAGER64),$(patsubst %.c,$(WIDE)/%.o,$(wildcard usr/lib/*.c))) \
-  $(WIDE)/usr/lib/usys.o $(WIDE)/usr/arch/x86_64/start.o $(WIDE)/usr/arch/x86_64/setjmp.o
-SHELL64 := $(patsubst %.c,$(WIDE)/%.o,$(wildcard usr/shell/*.c))
-USER64_OBJECTS := $(addprefix $(WIDE)/user/,$(addsuffix .o,$(USER_PROGRAMS)))
-
-$(WIDE)/usr/%.o: usr/%.c Makefile
-	$(Q)mkdir -p $(@D)
-	$(call quiet,CC,$@)
-	$(Q)$(CC64) $(USER64_FLAGS) -c -o $@ $<
-
-$(WIDE)/usr/%.o: usr/%.S Makefile
-	$(Q)mkdir -p $(@D)
-	$(call quiet,AS,$@)
-	$(Q)$(CC64) $(USER64_FLAGS) -c -o $@ $<
-
-$(WIDE)/user/%.o: %.c Makefile
-	$(Q)mkdir -p $(@D)
-	$(call quiet,CC,$@)
-	$(Q)$(CC64) $(USER64_FLAGS) -c -o $@ $<
-
-$(WIDE)/userhash.o: kernel/sha256.c Makefile
-	$(Q)mkdir -p $(@D)
-	$(call quiet,CC,$@)
-	$(Q)$(CC64) $(USER64_FLAGS) -c -o $@ $<
-
-$(WIDE)/bin/man $(WIDE)/bin/less: $(PAGER64)
-$(WIDE)/bin/sh: $(SHELL64)
-$(WIDE)/bin/sha256: $(WIDE)/userhash.o
-
-USER64_LINK = $(LD64) -m elf_x86_64 -z max-page-size=4096 --build-id=none -z noexecstack --gc-sections -s
-
-$(WIDE)/bin/%: $(WIDE)/user/%.o $(ULIB64) usr/arch/x86_64/user.ld
-	$(Q)mkdir -p $(@D)
-	$(call quiet,LD,$@)
-	$(Q)$(USER64_LINK) -T usr/arch/x86_64/user.ld -o $@ $(filter %.o,$^)
-
-$(PROFILE)/fat/%: $(BUILD)/bin/% $(WIDE)/bin/% tools/fatpack.py
-	$(Q)mkdir -p $(@D)
-	$(call quiet,PACK,$@)
-	$(Q)$(PYTHON) tools/fatpack.py $@ $< $(word 2,$^)
-
-$(PROFILE)/fat/[: $(PROFILE)/fat/test
-	$(call quiet,COPY,$@)
-	$(Q)cp $< '$@'
-
-.SECONDARY: $(ULIB64) $(USER64_OBJECTS) $(addprefix $(WIDE)/bin/,$(USER_PROGRAMS))
-
-$(BUILD)/boot-options: .force
-	$(Q)mkdir -p $(@D)
-	$(Q)printf '%s\n' '$(BOOT64)' > $@.tmp
-	$(Q)cmp -s $@.tmp $@ || cp $@.tmp $@
-	$(Q)rm -f $@.tmp
-
-$(BOOT_IMAGE): $(BUILD)/kernel.elf $(BOOT)/mbr $(BOOT)/stage $(BUILD)/mkboot $(KERNEL64) $(BUILD)/boot-options
+$(BOOT_IMAGE): $(BUILD)/kernel.elf $(BOOT)/mbr $(BOOT)/stage $(BUILD)/mkboot
 	$(call quiet,IMAGE,$@)
-	$(Q)$(BUILD)/mkboot $@.tmp $(BOOT)/mbr $(BOOT)/stage $< $(KERNEL64)
+	$(Q)$(BUILD)/mkboot $@.tmp $(BOOT)/mbr $(BOOT)/stage $<
 	$(Q)mv $@.tmp $@
 
 $(BUILD)/user/%.o: %.c
@@ -330,10 +216,14 @@ MKE2FS ?= mke2fs
 E2FSCK ?= e2fsck
 DEBUGFS ?= debugfs
 
-ROOT_MIB ?= 512
+ROOT_MIB ?= 128
 ROOT_BLOCK ?= 1024
 ROOT_IMAGE = $(PYTHON) tools/osimage.py --size $(ROOT_MIB) --block $(ROOT_BLOCK) \
              --mke2fs "$(MKE2FS)" --e2fsck "$(E2FSCK)" --debugfs "$(DEBUGFS)" --filesystem $(FILESYSTEM)
+
+ifeq ($(FILESYSTEM),ext2)
+ROOT_IMAGE += --journal
+endif
 
 ifeq ($(FILESYSTEM),xv6-fs)
 LEGACY_CHECK := $(BUILD)/legacy-fsck
@@ -359,7 +249,7 @@ $(BUILD)/x11/NOTICES: $(X11_LICENSES)
 	$(Q)mv $@.tmp $@
 endif
 
-$(ROOTFS): $(ROOTFS_INPUTS) usr/bin usr/tests usr/init $(UPROGS) $(FAT_BINS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) $(X11_LOCALE_FILES) $(VI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/boot-options $(BUILD)/LICENSE Makefile
+$(ROOTFS): $(ROOTFS_INPUTS) usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) $(WM_RELEASE_PROGRAMS) $(WM_RELEASE_DATA) $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
 	$(call quiet,ROOTFS,$@)
 	$(Q)set -e; \
 	test -z "$$(find rootfs ! -type d ! -type f -print)" || { \
@@ -373,20 +263,23 @@ $(ROOTFS): $(ROOTFS_INPUTS) usr/bin usr/tests usr/init $(UPROGS) $(FAT_BINS) $(i
 		sed '1{/^# Project9 contributions are under ISC/d;}' "$$file" > "$@.tmp/$${file#rootfs/}"; \
 	done; \
 	cp $(UPROGS) '$@.tmp/bin/'; \
-	$(if $(FAT_BINS),cp $(FAT_BINS) '$@.tmp/bin/',:); \
+	ln -s pksh '$@.tmp/bin/sh'; \
 	ln -s pax '$@.tmp/bin/tar'; \
 	ln -s halt '$@.tmp/bin/poweroff'; \
 	$(if $(X11_SERVER),mkdir -p '$@.tmp/usr/X11/bin' && cp '$(X11_SERVER)' $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(FVWM_PROGRAM) $(XTERM_PROGRAM) '$@.tmp/usr/X11/bin/' && mkdir -p '$@.tmp/usr/X11/share' && cp -R '$(X11_LOCALE)' '$@.tmp/usr/X11/share/locale' && cp usr/x11/vendor/tinyx/COPYING '$(BUILD)/x11/NOTICES' '$@.tmp/usr/X11/' && mkdir -p '$@.tmp/usr/share/fonts/truetype' && cp usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE '$@.tmp/usr/share/fonts/truetype/',:); \
+	$(if $(WM_RELEASE_PROGRAMS),$(PYTHON) usr/x11/windowmaker/stage.py '$@.tmp' '$(BUILD)/windowmaker',:); \
 	$(if $(X11_XINITRC),mkdir -p '$@.tmp/etc/X11/xinit' && \
 	  cp '$(X11_XINITRC)' '$@.tmp/etc/X11/xinit/xinitrc' && \
-	  cp '$(X11_XINITRC)' '$@.tmp/root/.xinitrc',:); \
-	$(if $(VI_PROGRAM),mkdir -p '$@.tmp/usr/bin' '$@.tmp/usr/share/doc/neatvi' && cp '$(VI_PROGRAM)' '$@.tmp/usr/bin/vi' && cp usr/editors/neatvi/LICENSE '$@.tmp/usr/share/doc/neatvi/',:); \
+	  cp '$(X11_XINITRC)' '$@.tmp/root/.xinitrc' && \
+	  cp '$(X11_XSERVERRC)' '$@.tmp/etc/X11/xinit/xserverrc',:); \
+	$(if $(VI_PROGRAM),mkdir -p '$@.tmp/usr/bin' '$@.tmp/usr/share/doc/neatvi' && cp '$(VI_PROGRAM)' '$@.tmp/usr/bin/neatvi' && cp usr/editors/neatvi/LICENSE '$@.tmp/usr/share/doc/neatvi/',:); \
+	$(if $(NVI_PROGRAM),cp '$(NVI_PROGRAM)' '$@.tmp/usr/bin/nvi' && ln -s nvi '$@.tmp/usr/bin/vi' && ln -s nvi '$@.tmp/usr/bin/ex' && ln -s nvi '$@.tmp/usr/bin/view' && mkdir -p '$@.tmp/usr/share/doc/nvi' && cp usr/editors/nvi/vendor/nvi2-2.2.2/LICENSE usr/editors/nvi/DB-LICENSES '$@.tmp/usr/share/doc/nvi/' && cp usr/editors/nvi/vendor/nvi2-2.2.2/man/vi.1 '$@.tmp/usr/share/man/nvi.1' && cp usr/editors/nvi/vendor/nvi2-2.2.2/man/vi.1 '$@.tmp/usr/share/man/vi.1' && cp usr/editors/nvi/vendor/nvi2-2.2.2/man/vi.1 '$@.tmp/usr/share/man/ex.1' && cp usr/editors/nvi/vendor/nvi2-2.2.2/man/vi.1 '$@.tmp/usr/share/man/view.1',:); \
 	$(if $(TOP_PROGRAM),mkdir -p '$@.tmp/usr/bin' '$@.tmp/usr/share/doc/top' && cp '$(TOP_PROGRAM)' '$@.tmp/usr/bin/top' && cp usr/top/COPYING '$@.tmp/usr/share/doc/top/',:); \
 	cp '$(BUILD)/LICENSE' '$@.tmp/LICENSE'; \
 	rm -rf '$@'; \
 	mv '$@.tmp' '$@'
 
-$(BUILD)/LICENSE: LICENSE Documentation/V6-license.txt Documentation/Gallant-license.txt Documentation/FreeBSD-BTX-license.txt Documentation/NetBSD-LICENSES.txt Documentation/xv6-x86_64-LICENSE.txt
+$(BUILD)/LICENSE: LICENSE Documentation/V6-license.txt Documentation/Spleen-license.txt Documentation/FreeBSD-BTX-license.txt Documentation/NetBSD-LICENSES.txt Documentation/Realtek-LICENSE.txt usr/crypto/jitterentropy/NOTICE.bsd
 	$(Q)mkdir -p $(@D)
 	$(call quiet,TEXT,$@)
 	$(Q)cat $^ > $@
@@ -394,10 +287,10 @@ $(BUILD)/LICENSE: LICENSE Documentation/V6-license.txt Documentation/Gallant-lic
 # rebuild the factory when its geometry changes
 $(BUILD)/root-options: .force
 	$(Q)mkdir -p $(@D)
-	$(Q)printf '%s %s\n' '$(ROOT_MIB)' '$(ROOT_BLOCK)' > "$@.tmp"
+	$(Q)printf '%s %s\n' '$(ROOT_MIB)' '$(ROOT_BLOCK)$(if $(filter ext2,$(FILESYSTEM)),+journal)' > "$@.tmp"
 	$(Q)if cmp -s "$@" "$@.tmp"; then rm "$@.tmp"; else mv "$@.tmp" "$@"; fi
 
-$(BUILD)/fs.factory.img: $(ROOTFS) tools/osimage.py tools/legacyimage.py $(BUILD)/root-options $(LEGACY_CHECK)
+$(BUILD)/fs.factory.img: $(ROOTFS) tools/osimage.py tools/legacyimage.py tools/p9journal.py $(BUILD)/root-options $(LEGACY_CHECK)
 	$(call quiet,MKFS,$@)
 	$(Q)$(ROOT_IMAGE) --stage "$(ROOTFS)" "$@"
 
@@ -406,12 +299,45 @@ $(DEFAULT_FS): | $(BUILD)/fs.factory.img
 	$(call quiet,COPY,$@)
 	$(Q)cp "$(BUILD)/fs.factory.img" "$@"
 else
-$(DEFAULT_FS): $(BOOT_IMAGE) tools/installimage.py | $(BUILD)/fs.factory.img
+$(DEFAULT_FS): $(BOOT_IMAGE) tools/installimage.py tools/p9journal.py | $(BUILD)/fs.factory.img
 	$(call quiet,IMAGE,$@)
 	$(Q)if [ -f "$@" ]; then \
-	  $(PYTHON) tools/installimage.py --refresh "$@" "$(BOOT_IMAGE)"; \
+	  $(PYTHON) tools/installimage.py --require-journal --refresh "$@" "$(BOOT_IMAGE)"; \
 	else $(PYTHON) tools/installimage.py "$@" "$(BOOT_IMAGE)" "$(BUILD)/fs.factory.img"; fi
 endif
+
+# the universal image also supports ram rescue
+.PHONY: live-image
+ifeq ($(FILESYSTEM),ext2)
+live-image: $(DEFAULT_FS)
+	@echo "Use $(DEFAULT_FS) for disk and direct live boot or RAM rescue (128 MiB image limit)."
+else
+live-image:
+	@echo "live-image requires FILESYSTEM=ext2" >&2; exit 1
+endif
+
+.PHONY: check-native-journal
+check-native-journal:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -idirafter include tools/journal-test.c fs/ext2/journal.c -o $(BUILD)/journal-test
+	$(Q)$(BUILD)/journal-test
+	$(Q)$(PYTHON) tools/journal-test.py
+
+.PHONY: check-boot-root
+check-boot-root:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -Iinclude -Iboot/pc \
+	  tools/boot-root-test.c boot/pc/kernel.c -o $(BUILD)/boot-root-test
+	$(Q)$(BUILD)/boot-root-test
+	$(Q)$(PYTHON) tools/installimage-test.py
+
+.PHONY: check-usb-storage
+check-usb-storage:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/usb-storage-test.c -Wl,--gc-sections -o $(BUILD)/usb-storage-test
+	$(Q)$(BUILD)/usb-storage-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/root-storage-test.c -Wl,--gc-sections -o $(BUILD)/root-storage-test
+	$(Q)$(BUILD)/root-storage-test
 
 .PRECIOUS: $(BUILD)/%.o $(BUILD)/user/%.o
 .SECONDARY: $(ULIB)
@@ -432,7 +358,7 @@ $(BUILD)/bin/[: $(BUILD)/bin/test
 	$(Q)cp $< '$@'
 
 SHOBJ := $(patsubst %.c,$(BUILD)/%.o,$(wildcard usr/shell/*.c))
-$(BUILD)/bin/sh: $(BUILD)/user/sh.o $(SHOBJ) $(ULIB) usr/lib/user.ld
+$(BUILD)/bin/pksh: $(BUILD)/user/pksh.o $(SHOBJ) $(ULIB) usr/lib/user.ld
 	$(Q)mkdir -p $(@D)
 	$(call quiet,LD,$@)
 	$(Q)$(SMALL_LINK) -s -T usr/lib/user.ld -o $@ $(filter %.o,$^)
@@ -445,10 +371,10 @@ $(BUILD)/bin/forktest: $(BUILD)/user/forktest.o $(filter-out %/printf.o %/umallo
 
 
 SDK := $(BUILD)/sdk
-SDK_PUBLIC := $(shell find usr/libc/include -type f)
-SDK_NATIVE := local.h reboot.h cpufeatures.h param.h p9records.h syscall.h fcntl.h devices.h ioctl.h p9abi.h signal.h wait.h
+SDK_PUBLIC := $(shell find usr/libc/include -type f) $(addprefix usr/curses/openbsd/,curses.h term.h ncurses_dll.h unctrl.h termcap.h)
+SDK_NATIVE := procinfo.h random.h ip4.h ip4wire.h dnswire.h dhcpwire.h netdev.h local.h reboot.h cpufeatures.h param.h p9records.h syscall.h fcntl.h devices.h ioctl.h p9abi.h signal.h wait.h
 SDK_INPUT := $(wildcard usr/libc/*.c)
-SDK_OBJECTS := $(patsubst usr/libc/%.c,$(BUILD)/usr/libc/%.o,$(SDK_INPUT))
+SDK_OBJECTS := $(patsubst usr/libc/%.c,$(BUILD)/usr/libc/%.o,$(SDK_INPUT)) $(BUILD)/usr/libc/sigjmp.o
 SDK_LEGACY := $(addprefix $(BUILD)/usr/lib/,env.o termios.o umalloc.o setjmp.o usys.o)
 SDK_VENDOR := usr/libc/vendor/netbsd
 SDK_NETBSD_C := $(filter-out %/bcopy.c %/memcpy.c,$(wildcard $(SDK_VENDOR)/string/*.c $(SDK_VENDOR)/stdlib/*.c)) \
@@ -466,6 +392,7 @@ SDK_FILES := $(SDK)/libc.a $(SDK)/libm.a $(SDK)/crt0.o $(SDK)/user.ld $(SDK)/Net
 $(SDK)/include/.ready: $(SDK_PUBLIC) $(addprefix include/,$(SDK_NATIVE)) include/termios.h include/setjmp.h
 	$(Q)mkdir -p $(SDK)/include/project9
 	$(Q)cp -R usr/libc/include/. $(SDK)/include/
+	$(Q)cp $(addprefix usr/curses/openbsd/,curses.h term.h ncurses_dll.h unctrl.h termcap.h) $(SDK)/include/
 	$(Q)cp $(addprefix include/,$(SDK_NATIVE)) $(SDK)/include/project9/
 	$(Q)cp include/termios.h include/setjmp.h $(SDK)/include/
 	$(Q)touch $@
@@ -476,6 +403,10 @@ $(BUILD)/usr/libc/%.o: usr/libc/%.c $(SDK)/include/.ready
 	$(call quiet,CC,$@)
 	$(Q)$(CC) $(SDK_CFLAGS) -c -o $@ $<
 
+$(BUILD)/usr/libc/sigjmp.o: usr/libc/sigjmp.S
+	$(Q)mkdir -p $(@D)
+	$(Q)$(CC) $(CFLAGS) -c -o $@ $<
+
 $(SDK)/crt0.o: usr/libc/crt0.S
 	$(Q)mkdir -p $(@D)
 	$(call quiet,AS,$@)
@@ -485,12 +416,12 @@ $(SDK)/user.ld: usr/lib/user.ld
 	$(Q)mkdir -p $(@D)
 	$(Q)cp $< $@
 
-$(SDK)/NetBSD-LICENSES.txt: Documentation/NetBSD-LICENSES.txt Documentation/xv6-x86_64-LICENSE.txt
+$(SDK)/NetBSD-LICENSES.txt: Documentation/NetBSD-LICENSES.txt
 	$(Q)mkdir -p $(@D)
 	$(Q)cp $< $@
 
 $(SDK)/libc.a: $(SDK_OBJECTS) $(SDK_NETBSD) $(SDK_LEGACY)
-$(SDK)/libm.a: $(BUILD)/usr/libc/math.o $(filter $(BUILD)/usr/libc/vendor/netbsd/libm/%,$(SDK_NETBSD))
+$(SDK)/libm.a: $(BUILD)/usr/libc/math.o $(BUILD)/usr/libc/fp_decomp.o $(filter $(BUILD)/usr/libc/vendor/netbsd/libm/%,$(SDK_NETBSD))
 
 $(SDK)/libc.a $(SDK)/libm.a:
 	$(Q)mkdir -p $(@D)
@@ -528,11 +459,12 @@ $(BUILD)/libc-install.img: $(BOOT_IMAGE) $(BUILD)/libc-test.img tools/installima
 	$(Q)$(PYTHON) tools/installimage.py "$@" "$(BOOT_IMAGE)" "$(BUILD)/libc-test.img"
 endif
 
-NETBSD_TESTS := $(addprefix $(BUILD)/,bsdregex bsdnumber bsdtime)
-SDK_TESTS := $(BUILD)/libctest $(NETBSD_TESTS)
+NETBSD_TESTS := $(addprefix $(BUILD)/,bsdregex bsdnumber bsdtime bsdextra)
+SDK_TESTS := $(BUILD)/libctest $(BUILD)/netcheck $(NETBSD_TESTS)
 
 $(addsuffix .o,$(NETBSD_TESTS)): $(BUILD)/%.o: usr/libc/tests/%.c usr/libc/tests/netbsdtest.h
 $(BUILD)/libctest.o: usr/libc/tests/smoke.c
+$(BUILD)/netcheck.o: usr/libc/tests/netcheck.c
 
 $(addsuffix .o,$(SDK_TESTS)): $(SDK)/include/.ready
 	$(call quiet,CC,$@)
@@ -544,7 +476,7 @@ $(SDK_TESTS): %: %.o $(SDK)/crt0.o $(SDK)/libc.a $(SDK)/user.ld
 	$(call quiet,LD,$@)
 	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(SDK)/crt0.o $< $(filter $(SDK)/libm.a,$^) $(SDK)/libc.a
 
-$(BUILD)/libc-test.img: $(ROOTFS) tools/osimage.py tools/legacyimage.py $(BUILD)/root-options $(LEGACY_CHECK) $(SDK_TESTS) usr/libc/tests/netbsdtest
+$(BUILD)/libc-test.img: $(ROOTFS) tools/osimage.py tools/legacyimage.py tools/p9journal.py $(BUILD)/root-options $(LEGACY_CHECK) $(SDK_TESTS) usr/libc/tests/netbsdtest
 	$(call quiet,MKFS,$@)
 	$(Q)rm -rf $(BUILD)/libc-test-root
 	$(Q)cp -R $(ROOTFS) $(BUILD)/libc-test-root
@@ -562,8 +494,29 @@ include usr/x11/build.mk
 include usr/x11/fvwm/build.mk
 include usr/x11/xterm/build.mk
 include usr/x11/apps/build.mk
-include usr/curses/build.mk
-include usr/libc/native.mk
+include usr/x11/windowmaker/build.mk
+include usr/curses/openbsd-build.mk
+include usr/crypto/build.mk
+include usr/crypto/jitterentropy/build.mk
+include usr/duktape/build.mk
+include usr/netsurf/build.mk
+include usr/netsurf/deps/build.mk
+include usr/netsurf/core/build.mk
+include usr/netsurf/deps/openssl.mk
+include usr/netsurf/deps/curl.mk
+include usr/netsurf/browser/p9-build.mk
+
+ifeq ($(FILESYSTEM),ext2)
+$(BUILD)/usr/install/main.o: usr/install/main.c include/diskctl.h include/p9hostname.h $(SDK)/include/.ready $(wildcard usr/curses/openbsd/*.h)
+	$(Q)mkdir -p $(@D)
+	$(call quiet,CC,$@)
+	$(Q)$(CC) $(SDK_CFLAGS) -Os -c -o $@ $<
+
+$(BUILD)/bin/install: $(BUILD)/usr/install/main.o $(SDK)/crt0.o $(SDK)/libcurses.a $(SDK)/libc.a $(SDK)/user.ld
+	$(Q)mkdir -p $(@D)
+	$(call quiet,LD,$@)
+	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(SDK)/crt0.o $< $(SDK)/libcurses.a $(SDK)/libc.a
+endif
 include usr/top/build.mk
 
 include usr/editors/build.mk
@@ -572,11 +525,177 @@ include usr/editors/build.mk
 .build: $(BOOT_IMAGE) $(DEFAULT_FS) $(SDK_FILES) $(if $(filter 1,$(SDK_TEST)),$(SDK_TEST_DISK))
 
 RELEASEDIR ?= release/dev
-ifeq ($(ARCH)/$(FILESYSTEM)/$(BOOT64),x86_64/ext2/1)
+ifeq ($(FILESYSTEM),ext2)
 release: $(SDK_FILES) $(BOOT_IMAGE) $(ROOTFS)
 	$(call quiet,RELEASE,$(RELEASEDIR))
-	$(Q)$(PYTHON) tools/release.py "$(RELEASEDIR)" --stage "$(BUILD)" --boot "$(BOOT_IMAGE)" --mke2fs "$(MKE2FS)" --debugfs "$(DEBUGFS)" --e2fsck "$(E2FSCK)"
+	$(Q)$(PYTHON) tools/release.py "$(RELEASEDIR)" --stage "$(BUILD)" --boot "$(BOOT_IMAGE)" --size "$(ROOT_MIB)" --block "$(ROOT_BLOCK)" --mke2fs "$(MKE2FS)" --debugfs "$(DEBUGFS)" --e2fsck "$(E2FSCK)"
 else
 release:
-	$(Q)$(MAKE) ARCH=x86_64 FILESYSTEM=ext2 BOOT64=1 RELEASEDIR="$(RELEASEDIR)" release
+	$(Q)$(MAKE) ARCH=i386 FILESYSTEM=ext2 RELEASEDIR="$(RELEASEDIR)" release
 endif
+
+.PHONY: check-pksh
+check-pksh:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -Iinclude -Iusr/shell \
+	  -Dread=p9_test_read -Dwrite=p9_test_write -Dprintf=p9_test_printf \
+	  -Dgetuid=p9_test_getuid -Dioctl=p9_test_ioctl \
+	  -Dtcgetattr=p9_test_tcgetattr -Dtcsetattr=p9_test_tcsetattr \
+	  tools/pksh-edit-test.c usr/shell/edit.c -o $(BUILD)/pksh-edit-test
+	$(Q)$(BUILD)/pksh-edit-test
+	@echo 'PKSH EDITOR HOST TESTS PASSED'
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -Iinclude -Iusr/shell \
+	  -Dopen=p9_test_open -Dclose=p9_test_close -Dread=p9_test_read -Dgetuid=p9_test_getuid \
+	  tools/pksh-prompt-test.c usr/shell/prompt.c -o $(BUILD)/pksh-prompt-test
+	$(Q)$(BUILD)/pksh-prompt-test
+	@echo 'PKSH HOSTNAME AND CUSTOM PROMPT TESTS PASSED'
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -Iinclude -Iusr/shell \
+	  -Dopen=p9_test_open -Dclose=p9_test_close -Dread=p9_test_read -Dwrite=p9_test_write \
+	  -Dgetuid=p9_test_getuid -Dumask=p9_test_umask -Dlseek=p9_test_lseek \
+	  tools/pksh-history-test.c usr/shell/history.c -o $(BUILD)/pksh-history-test
+	$(Q)$(BUILD)/pksh-history-test
+	@echo 'PKSH HISTORY HOST TESTS PASSED'
+
+.PHONY: check-new-userland
+check-new-userland:
+	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/new-userland-test.py
+
+.PHONY: check-pax check-pksh-tilde
+check-pax: $(SDK_FILES) $(BOOT_IMAGE) $(ROOTFS)
+	$(Q)$(HOSTCC) -O2 -fno-builtin -Iinclude -Dstat=p9_test_stat \
+	  -Dreadlink=p9_test_readlink -Dmkdir=p9_test_mkdir -Dchmod=p9_test_chmod \
+	  -Dsymlink=p9_test_symlink -Dopen=p9_test_open -Dprintf=p9_test_printf \
+	  -Dwrite=p9_test_write -c usr/bin/pax.c -o $(BUILD)/pax-host.o
+	$(Q)$(HOSTCC) -O2 -idirafter include tools/pax-test.c $(BUILD)/pax-host.o -o $(BUILD)/pax-test
+	$(Q)$(PYTHON) tools/pax-links-test.py $(BUILD)/pax-test
+	$(Q)$(PYTHON) tools/pax-test.py $(BUILD) $(BUILD)/pax-test
+
+check-pksh-tilde:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -fno-builtin -Iinclude -Iusr/shell -Dprintf=p9_test_printf \
+	  -c usr/shell/vars.c -o $(BUILD)/pksh-vars-host.o
+	$(Q)$(HOSTCC) -O2 -idirafter include tools/pksh-tilde-test.c $(BUILD)/pksh-vars-host.o -o $(BUILD)/pksh-tilde-test
+	$(Q)$(BUILD)/pksh-tilde-test
+
+.PHONY: check-large-storage
+check-large-storage:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/install-auth-test.c -Wl,--gc-sections -o $(BUILD)/install-auth-test
+	$(Q)$(BUILD)/install-auth-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -idirafter include tools/journal-high-test.c fs/ext2/journal.c -o $(BUILD)/journal-high-test
+	$(Q)$(BUILD)/journal-high-test
+	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/large-storage-test.py
+
+.PHONY: check-ahci-dma
+check-ahci-dma:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/ahci-dma-test.c -Wl,--gc-sections -o $(BUILD)/ahci-dma-test
+	$(Q)$(BUILD)/ahci-dma-test
+
+.PHONY: check-ext2-buffer
+check-ext2-buffer:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -idirafter include tools/ext2-buffer-test.c fs/ext2/journal.c -Wl,--gc-sections -o $(BUILD)/ext2-buffer-test
+	$(Q)$(BUILD)/ext2-buffer-test
+
+.PHONY: check-x11-cleanup check-netping
+check-x11-cleanup:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/x11-cleanup-test.c -Wl,--gc-sections -o $(BUILD)/x11-cleanup-test
+	$(Q)$(BUILD)/x11-cleanup-test
+
+check-netping:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/netping-test.c -Wl,--gc-sections -o $(BUILD)/netping-test
+	$(Q)$(BUILD)/netping-test
+
+# network utilities use the public socket and resolver interfaces
+NET_PROGS := $(addprefix $(BUILD)/bin/,dhclient ifconfig route ping host nc httpget netstart netstat wget traceroute ftp)
+$(NET_PROGS): $(BUILD)/bin/%: $(BUILD)/netuser/%.o $(SDK)/crt0.o $(SDK)/libc.a $(SDK)/user.ld
+	$(call quiet,LD,$@)
+	$(Q)mkdir -p $(@D)
+	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(SDK)/crt0.o $< $(SDK)/libc.a
+$(BUILD)/netuser/%.o: usr/bin/%.c $(SDK)/include/.ready
+	$(Q)mkdir -p $(@D)
+	$(call quiet,CC,$@)
+	$(Q)$(CC) $(SDK_CFLAGS) -c -o $@ $<
+-include $(patsubst $(BUILD)/bin/%,$(BUILD)/netuser/%.d,$(NET_PROGS))
+
+.PHONY: check-ipv4
+check-ipv4:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -Iinclude tools/ip4-test.c -o $(BUILD)/ip4-test
+	$(Q)$(BUILD)/ip4-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra tools/network-wire-test.c -o $(BUILD)/network-wire-test
+	$(Q)$(BUILD)/network-wire-test
+
+.PHONY: check-netclient
+check-netclient:
+	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/netclient-test.py
+
+.PHONY: check-clock
+check-clock:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/clock-test.c -Wl,--gc-sections -o $(BUILD)/clock-test
+	$(Q)$(BUILD)/clock-test
+
+.PHONY: check-console-escape check-neatvi-terminal check-resource
+check-console-escape:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare tools/console-escape-test.c -o $(BUILD)/console-escape-test
+	$(Q)$(BUILD)/console-escape-test
+
+check-neatvi-terminal: check-console-escape
+	$(Q)$(HOSTCC) -O2 -include tools/neatvi-host-compat.h usr/editors/neatvi/*.c -o $(BUILD)/vi-host
+	$(Q)$(PYTHON) tools/neatvi-terminal-test.py $(BUILD)/console-escape-test $(BUILD)/vi-host
+
+check-resource:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/resource-test.c -Wl,--gc-sections -o $(BUILD)/resource-test
+	$(Q)$(BUILD)/resource-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/fddup-test.c -Wl,--gc-sections -o $(BUILD)/fddup-test
+	$(Q)$(BUILD)/fddup-test
+
+.PHONY: check-libc-string
+check-libc-string:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -fno-builtin -D_DEFAULT_SOURCE -Dstrlcat=p9_strlcat -Dstrnlen=p9_strnlen -Dstrndup=p9_strndup -Dstrsep=p9_strsep -Dstrcasecmp=p9_strcasecmp -Dstrncasecmp=p9_strncasecmp tools/libc-string-test.c usr/libc/strlcat.c usr/libc/strnlen.c usr/libc/strndup.c usr/libc/strsep.c usr/libc/strcasecmp.c usr/libc/strncasecmp.c -o $(BUILD)/libc-string-test
+	$(Q)$(BUILD)/libc-string-test
+
+.PHONY: check-re check-netbsd-extra
+check-re:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror tools/re-ring-test.c -o $(BUILD)/re-ring-test
+	$(Q)$(BUILD)/re-ring-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -Iinclude tools/re-driver-test.c -o $(BUILD)/re-driver-test
+	$(Q)$(BUILD)/re-driver-test
+
+check-netbsd-extra: $(BUILD)/bsdextra
+	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/netbsd-extra-test.py
+
+.PHONY: check-random
+check-random:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/random-test.c kernel/sha256.c -Wl,--gc-sections -o $(BUILD)/random-test
+	$(Q)$(BUILD)/random-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/virtio-rng-test.c -Wl,--gc-sections -o $(BUILD)/virtio-rng-test
+	$(Q)$(BUILD)/virtio-rng-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/randomseed-test.c -Wl,--gc-sections -o $(BUILD)/randomseed-test
+	$(Q)$(BUILD)/randomseed-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -I$(BEARSSL)/inc -I$(BEARSSL)/src -DBR_USE_GETENTROPY=1 -DBR_USE_URANDOM=0 -DBR_USE_WIN32_RAND=0 -DBR_RDRAND=0 tools/bearssl-entropy-test.c $(BEARSSL)/src/rand/sysrng.c -o $(BUILD)/bearssl-entropy-test
+	$(Q)$(BUILD)/bearssl-entropy-test
+
+.PHONY: check-jitterentropy
+check-jitterentropy:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O0 -std=gnu11 -DJENT_BAREMETAL -DJENT_CONF_ENABLE_MOCK_TIMER -I$(JENT) -I$(JENT)/src tools/jitterentropy-test.c $(JENT_SRC) -o $(BUILD)/jitterentropy-test
+	$(Q)$(BUILD)/jitterentropy-test fixed
+	$(Q)$(BUILD)/jitterentropy-test
+
+.PHONY: check-chmod
+check-chmod:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -idirafter include tools/chmod-mode-test.c -o $(BUILD)/chmod-mode-test
+	$(Q)$(BUILD)/chmod-mode-test
+
+$(BUILD)/user/chmod.o: usr/bin/chmod-mode.h

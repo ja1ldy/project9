@@ -334,7 +334,7 @@ storage_guard(const char *partition)
   static uchar data[2*DC_SECTOR];
 
   require(disk >= 0 && diskctl(DC_INFO, disk, 0, 1, &info) == 0 &&
-          (info.flags & DC_TEST) && info.first && info.count, "requires a partitioned test disk");
+          (info.flags & DC_AUTHORIZED) && info.first && info.count, "requires an authorized partition");
   require(diskctl(DC_WRITE_PART, disk, info.count-1, 2, data) == -P9_EINVAL &&
           diskctl(DC_WRITE_PART, disk, info.count, 1, data) == -P9_EINVAL &&
           diskctl(DC_BOOTBLOCK, disk, info.first-1, 2, data) == -P9_EINVAL,
@@ -553,13 +553,29 @@ loop(int domain, const void *addr, uint size)
   require(another >= 0 && bind(another, addr, size) == -P9_EADDRINUSE,
           "duplicate bind succeeded");
   close(another);
-  int client = socket(domain, SOCK_STREAM, 0);
+  int client = socket(domain, SOCK_STREAM | (domain == AF_UNIX ? SOCK_NONBLOCK : 0), 0);
   require(client >= 0 && connect(client, addr, size) == 0, "cannot connect stream");
   struct pollfd waiting = { server, POLLIN, 0 };
   require(poll(&waiting, 1, 0) == 1 && waiting.revents == POLLIN, "listener is not pollable");
   int peer = accept(server, 0, 0);
   char data = 0;
   int queued;
+  if(domain == AF_UNIX){
+    static char sent[32768], received[32768];
+    for(int i = 0; i < sizeof(sent); i++) sent[i] = i ^ (i >> 8);
+    require(peer >= 0 && write(client, sent, sizeof(sent)) == sizeof(sent) &&
+            ioctl(peer, FIONREAD, &queued) == 0 && queued == sizeof(sent) &&
+            write(client, "x", 1) == -P9_EAGAIN,
+            "local socket capacity failed");
+    require(read(peer, received, 16003) == 16003, "local socket short read");
+    for(int i = 0; i < 16003; i++)
+      require(received[i] == sent[i], "local socket first transfer corrupted");
+    require(write(client, sent, 16003) == 16003 &&
+            read(peer, received, sizeof(received)) == sizeof(received),
+            "local socket wrap failed");
+    for(int i = 0; i < sizeof(received); i++)
+      require(received[i] == sent[(i + 16003) % sizeof(sent)], "local socket wrap corrupted");
+  }
   require(peer >= 0 && ioctl(peer, FIONREAD, &queued) == 0 && queued == 0 &&
           write(client, "a", 1) == 1 && shutdown(client, SHUT_WR) == 0 &&
           ioctl(peer, FIONREAD, &queued) == 0 && queued == 1 &&
@@ -660,6 +676,7 @@ desktop(void)
   require(unlink(path) == 0, "cannot remove large file");
   printf(1, "DESKTOP INFRASTRUCTURE TESTS PASSED\n");
 }
+
 
 int
 main(int argc, char **argv)

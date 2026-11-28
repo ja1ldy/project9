@@ -6,11 +6,11 @@ IconFont fixed
 Style "*" ClickToFocus, BorderWidth 4, HandleWidth 5
 
 AddToFunc "InitFunction" "I" Exec exec xsetroot -solid '#253041'
-+ "I" Exec exec p9term
++ "I" Exec exec xterm
 
 AddToMenu "Project9" "Project9" Title
-+ "&Terminal" Exec exec p9term
-+ "&XTerm" Exec exec xterm
++ "&Terminal" Exec exec xterm
++ "&Web Browser" Exec exec netsurf -f x
 + "" Nop
 + "&End X session" Quit
 

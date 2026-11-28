@@ -126,7 +126,7 @@ Bool AnyClientsWriteBlocked;	/* true if some client blocked on write */
 
 Bool RunFromSmartParent;	/* send SIGUSR1 to parent process */
 Bool PartialNetwork;		/* continue even if unable to bind all addrs */
-static Pid_t ParentProcess;
+static Pid_t ParentProcess __attribute__((unused));
 
 static Bool debug_conns = FALSE;
 

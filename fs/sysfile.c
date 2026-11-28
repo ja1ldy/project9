@@ -18,6 +18,8 @@
 #include "fcntl.h"
 #include "tty.h"
 #include "ioctl.h"
+#include "netdev.h"
+#include "ip4kern.h"
 #include "p9abi.h"
 #include "p9records.h"
 #include "ext2.h"
@@ -60,12 +62,12 @@ argfd(int n, int *pfd, struct file **pf)
 
 // install the file in a free descriptor slot and take over its reference
 static int
-fdalloc(struct file *f)
+fdallocfrom(struct file *f, int start)
 {
   int fd;
   struct proc *curproc = myproc();
 
-  for(fd = 0; fd < NOFILE; fd++){
+  for(fd = start; fd < (int)curproc->fdsoft; fd++){
     if(curproc->ofile[fd] == 0){
       curproc->closeexec &= ~(1U << fd);
       curproc->ofile[fd] = f;
@@ -75,6 +77,12 @@ fdalloc(struct file *f)
   return -1;
 }
 
+static int
+fdalloc(struct file *f)
+{
+  return fdallocfrom(f, 0);
+}
+
 int
 sys_dup(void)
 {
@@ -82,9 +90,9 @@ sys_dup(void)
   int fd;
 
   if(argfd(0, 0, &f) < 0)
-    return -1;
+    return -P9_EBADF;
   if((fd=fdalloc(f)) < 0)
-    return -1;
+    return -P9_EMFILE;
   filedup(f);
   return fd;
 }
@@ -141,6 +149,16 @@ sys_ioctl(void)
     *(int*)data = count;
     return 0;
   }
+  if(request == NETIOINFO){
+    if(f->type != FD_INODE || myproc()->uid != 0 ||
+       argptrwrite(2, &data, sizeof(struct netinfo)) < 0)
+      return -P9_EACCES;
+    ilock(f->ip);
+    int net = f->ip->type == T_DEV && f->ip->major == DEV_NET;
+    int minor=f->ip->minor;
+    iunlock(f->ip);
+    return net ? netminorinfo(minor,(struct netinfo*)data) : -P9_ENOTTY;
+  }
   if(request == KBDIOGETMODE){
     if(f->type != FD_INODE || argptrwrite(2, &data, sizeof(int)) < 0)
       return -1;
@@ -152,14 +170,15 @@ sys_ioctl(void)
     *(int*)data = KBD_MODE_SET1;
     return 0;
   }
-  if(request == FBIOGETINFO){
+  if(request == FBIOGETINFO || request == FBIOGETMODE){
     if(f->type != FD_INODE || !f->readable ||
-       argptrwrite(2, &data, sizeof(struct fbinfo)) < 0)
+       argptrwrite(2, &data, request == FBIOGETINFO ? sizeof(struct fbinfo) : sizeof(struct fbmode)) < 0)
       return -1;
     ilock(f->ip);
     framebuffer = f->ip->type == T_DEV && f->ip->major == DEV_FB && f->ip->minor == 0;
     iunlock(f->ip);
-    return framebuffer ? fbgetinfo((struct fbinfo*)data) : -1;
+    if(!framebuffer) return -1;
+    return request == FBIOGETINFO ? fbgetinfo((struct fbinfo*)data) : fbgetmode((struct fbmode*)data);
   }
   if(f->type == FD_PTY && request == TIOCSCTTY)
     return ptyioctl(f, request, 0);
@@ -209,6 +228,50 @@ sys_write(void)
     return -1;
   return filewrite(f, p, n);
 }
+
+// positioned io does not change the shared open file offset
+static int
+positioned_io(int writing)
+{
+  struct file *f;
+  int n, off, r, done=0;
+  char *p;
+  if(argfd(0, 0, &f)<0 || (writing?!f->writable:!f->readable))
+    return -P9_EBADF;
+  if(argint(2,&n)<0 || argint(3,&off)<0 || n<0 || off<0)
+    return -P9_EINVAL;
+  if(writing && n>0x7fffffff-off)return -P9_EOVERFLOW;
+  if(f->type!=FD_INODE)return -P9_ESPIPE;
+  if(n && (writing?argptr(1,&p,n):argptrwrite(1,&p,n))<0)
+    return -P9_EFAULT;
+  ilock(f->ip);
+  if(f->ip->type!=T_FILE){iunlock(f->ip);return -P9_ESPIPE;}
+  if(!n){iunlock(f->ip);return 0;}
+  if(!writing){
+    r=readi(f->ip,p,off,n);
+    iunlock(f->ip);
+    return r<0?-P9_EIO:r;
+  }
+  iunlock(f->ip);
+  int max=f->ip->dev==INSTALLDEV?65536:8192;
+#ifdef P9_LEGACY_ROOT
+  if(f->ip->dev==ROOTDEV)max=1536;
+#endif
+  while(done<n){
+    int chunk=n-done;
+    if(chunk>max)chunk=max;
+    begin_op();
+    ilock(f->ip);
+    r=writei(f->ip,p+done,off+done,chunk);
+    iunlock(f->ip);
+    end_op();
+    if(r>0)done+=r;
+    if(r!=chunk)break;
+  }
+  return done?done:-P9_EIO;
+}
+int sys_pread(void){return positioned_io(0);}
+int sys_pwrite(void){return positioned_io(1);}
 
 int
 sys_close(void)
@@ -420,7 +483,7 @@ create_locked(char *path, short type, uint owner, uint group, uint mode,
   if((ip = dirlookup(dp, name, 0)) != 0){
     iunlockput(dp);
     ilock(ip);
-    if(!exclusive && type == T_FILE && ip->type == T_FILE){
+    if(!exclusive && type == T_FILE && (ip->type == T_FILE || ip->type == T_DEV)){
       if(!(ip->flags & I_SYMLINK))
         return ip;
       iunlockput(ip);
@@ -428,7 +491,7 @@ create_locked(char *path, short type, uint owner, uint group, uint mode,
       if(!ip)
         return 0;
       ilock(ip);
-      if(ip->type == T_FILE)
+      if(ip->type == T_FILE || ip->type == T_DEV)
         return ip;
     }
     iunlockput(ip);
@@ -507,10 +570,17 @@ sys_open(void)
   struct inode *ip;
 
   if(argstr(0, &path) < 0 || argint(1, &omode) < 0 ||
-     (omode & ~(3 | O_CREATE | O_TRUNC | O_APPEND | O_EXCL | O_NONBLOCK | O_CLOEXEC)) ||
+     (omode & ~(3 | O_CREATE | O_TRUNC | O_APPEND | O_EXCL | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)) ||
      (omode & 3) == 3 || ((omode & (O_TRUNC | O_APPEND)) && !(omode & 3)) ||
-     ((omode & O_EXCL) && !(omode & O_CREATE)))
+     ((omode & O_EXCL) && !(omode & O_CREATE)) ||
+     ((omode & O_NOFOLLOW) && (omode & O_CREATE) && !(omode & O_EXCL)))
     return -1;
+
+  struct proc *p = myproc();
+  for(fd = 0; fd < (int)p->fdsoft && p->ofile[fd]; fd++)
+    ;
+  if(fd == (int)p->fdsoft)
+    return -P9_EMFILE;
 
   begin_op();
 
@@ -522,12 +592,13 @@ sys_open(void)
       return -1;
     }
   } else {
-    if((ip = namei(path)) == 0){
+    if((ip = (omode & O_NOFOLLOW ? nameinofollow(path) : namei(path))) == 0){
       end_op();
       return -1;
     }
     ilock(ip);
-    if(ip->type == T_DIR && (omode & ~(O_NONBLOCK | O_CLOEXEC)) != O_RDONLY){
+    if(((omode & O_NOFOLLOW) && (ip->flags & I_SYMLINK)) ||
+       (ip->type == T_DIR && (omode & ~(O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)) != O_RDONLY)){
       iunlockput(ip);
       end_op();
       return -1;
@@ -735,7 +806,9 @@ sys_dup2(void)
   int old, new;
 
   if(argfd(0, &old, &f) < 0 || argint(1, &new) < 0 || new < 0 || new >= NOFILE)
-    return -1;
+    return -P9_EBADF;
+  if(old != new && new >= (int)p->fdsoft)
+    return -P9_EBADF;
   if(old != new){
     previous = p->ofile[new];
     p->ofile[new] = filedup(f);
@@ -872,20 +945,23 @@ sys_getdent(void)
   return result;
 }
 
-int
-sys_statx(void)
+static int
+pathstatx(int nofollow, int extended)
 {
   char *path, *dst;
   struct inode *ip;
   int result = -1;
 
-  if(argstr(0, &path) < 0 || argptrwrite(1, &dst, sizeof(struct statx)) < 0)
+  if(argstr(0, &path) < 0 || argptrwrite(1, &dst, (extended ? sizeof(struct p9_statx2_record) : sizeof(struct statx))) < 0)
     return -1;
   begin_op();
-  if((ip = namei(path)) != 0){
+  if((ip = (nofollow ? nameinofollow(path) : namei(path))) != 0){
     ilock(ip);
     if(ip->type && !(ip->flags & I_SHADOW)){
       statxi(ip, (struct statx*)dst);
+      if(nofollow && (ip->flags & I_SYMLINK))
+        ((struct statx*)dst)->st.type = P9_T_SYMLINK;
+      if(extended) ((struct p9_statx2_record*)dst)->mtime = isext2(ip) ? ip->mtime : 0;
       result = 0;
     }
     iunlockput(ip);
@@ -894,17 +970,20 @@ sys_statx(void)
   return result;
 }
 
-int
-sys_fstatx(void)
+int sys_statx(void) { return pathstatx(0, 0); }
+int sys_lstatx(void) { return pathstatx(1, 0); }
+
+static int
+fdstatx(int extended)
 {
   struct file *f;
   char *dst;
 
-  if(argfd(0, 0, &f) < 0 || argptrwrite(1, &dst, sizeof(struct statx)) < 0)
+  if(argfd(0, 0, &f) < 0 || argptrwrite(1, &dst, (extended ? sizeof(struct p9_statx2_record) : sizeof(struct statx))) < 0)
     return -1;
   if(f->type == FD_PTY){
     struct statx *info = (struct statx*)dst;
-    memset(info, 0, sizeof(*info));
+    memset(info, 0, extended ? sizeof(struct p9_statx2_record) : sizeof(*info));
     info->uid = ptyowner(f->pty);
     info->mode = 0600;
     return filestat(f, &info->st);
@@ -913,9 +992,15 @@ sys_fstatx(void)
     return -1;
   ilock(f->ip);
   statxi(f->ip, (struct statx*)dst);
+  if(extended) ((struct p9_statx2_record*)dst)->mtime = isext2(f->ip) ? f->ip->mtime : 0;
   iunlock(f->ip);
   return 0;
 }
+
+int sys_statx2(void) { return pathstatx(0, 1); }
+int sys_lstatx2(void) { return pathstatx(1, 1); }
+int sys_fstatx(void) { return fdstatx(0); }
+int sys_fstatx2(void) { return fdstatx(1); }
 
 // both changes use the same path and inode lock as open
 static int
@@ -997,6 +1082,15 @@ sys_fcntl(void)
     return -P9_EBADF;
   if(argint(1, &request) < 0)
     return -P9_EINVAL;
+  if(request == F_DUPFD || request == F_DUPFD_CLOEXEC){
+    if(argint(2, &flags) < 0 || flags < 0 || flags >= (int)myproc()->fdsoft)
+      return -P9_EINVAL;
+    int target = fdallocfrom(f, flags);
+    if(target < 0) return -P9_EMFILE;
+    filedup(f);
+    if(request == F_DUPFD_CLOEXEC) myproc()->closeexec |= 1U << target;
+    return target;
+  }
   if(request == F_GETFD)
     return myproc()->closeexec & (1U << fd) ? FD_CLOEXEC : 0;
   if(request == F_SETFD){
@@ -1390,39 +1484,27 @@ localaddress(struct sockaddr_un *address)
   return -P9_EINVAL;
 }
 
-static int
-loopbackport(void)
-{
-  struct sockaddr_in addr;
-  int size;
-  char *data;
-  if(argint(2, &size) < 0 || size != sizeof(addr) || argptr(1, &data, size) < 0)
-    return -P9_EINVAL;
-  memmove(&addr, data, sizeof(addr));
-  if(addr.sin_family != AF_INET)
-    return -P9_EAFNOSUPPORT;
-  if(__builtin_bswap32(addr.sin_addr.s_addr) != INADDR_LOOPBACK)
-    return -P9_EADDRNOTAVAIL;
-  int port = __builtin_bswap16(addr.sin_port);
-  return port ? port : -P9_EINVAL;
-}
 
 int
 sys_socket(void)
 {
   int domain, type, protocol;
   if(argint(0, &domain) < 0 || argint(1, &type) < 0 ||
-     argint(2, &protocol) < 0 || (type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC)) != SOCK_STREAM ||
-     (protocol && (domain != AF_INET || protocol != IPPROTO_TCP)))
+     argint(2, &protocol) < 0)
     return -P9_EINVAL;
   if(domain != AF_UNIX && domain != AF_INET)
     return -P9_EAFNOSUPPORT;
+  int kind = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
+  if(kind == SOCK_DGRAM){
+    if(domain != AF_INET || (protocol && protocol != IPPROTO_UDP)) return -P9_EINVAL;
+  } else if(kind != SOCK_STREAM || (protocol && (domain != AF_INET || protocol != IPPROTO_TCP)))
+    return -P9_EINVAL;
   struct file *f = filealloc();
   if(!f)
     return -P9_ENFILE;
   int fd = fdalloc(f), result = -P9_EMFILE;
   if(fd >= 0)
-    result = localalloc(f, domain);
+    result = kind == SOCK_DGRAM ? udpalloc(f) : localalloc(f, domain);
   if(result){
     if(fd >= 0)
       myproc()->ofile[fd] = 0;
@@ -1435,21 +1517,37 @@ sys_socket(void)
   return fd;
 }
 
+static int
+udpaddress(int arg,int lenarg,struct sockaddr_in *a)
+{
+  int size;
+  char *data;
+  if(argint(lenarg,&size)<0 || size!=sizeof(*a) || argptr(arg,&data,size)<0)
+    return -P9_EINVAL;
+  memmove(a,data,sizeof(*a));
+  return a->sin_family==AF_INET ? 0 : -P9_EAFNOSUPPORT;
+}
+
 int
 sys_bind(void)
 {
   struct file *f;
   struct sockaddr_un address;
+  if(argfd(0,0,&f)<0) return -P9_EBADF;
+  if(f->type==FD_UDP){
+    struct sockaddr_in a; int r=udpaddress(1,2,&a);
+    return r<0 ? r : udpbind(f->udp,__builtin_bswap32(a.sin_addr.s_addr),__builtin_bswap16(a.sin_port),myproc()->uid==0);
+  }
   int result = localfd(0, &f);
   if(result < 0)
     return result;
   if(localfamily(f->local) == AF_INET){
-    int port = loopbackport();
-    if(port < 0)
-      return port;
-    if(port < 1024 && myproc()->uid)
-      return -P9_EACCES;
-    return localport(f->local, port);
+    struct sockaddr_in a;int r=udpaddress(1,2,&a);
+    if(r<0)return r;
+    uint ip=__builtin_bswap32(a.sin_addr.s_addr),port=__builtin_bswap16(a.sin_port);
+    if(!port)return -P9_EINVAL;
+    if(port<1024 && myproc()->uid)return -P9_EACCES;
+    return ip==INADDR_LOOPBACK ? localport(f->local,port) : localbindremote(f->local,ip,port);
   }
   if((result = localaddress(&address)) < 0 || (result = localreserve(f->local)) < 0)
     return result;
@@ -1481,12 +1579,20 @@ sys_connect(void)
 {
   struct file *f;
   struct sockaddr_un address;
+  if(argfd(0,0,&f)<0) return -P9_EBADF;
+  if(f->type==FD_UDP){
+    struct sockaddr_in a; int r=udpaddress(1,2,&a);
+    return r<0 ? r : udpconnect(f->udp,__builtin_bswap32(a.sin_addr.s_addr),__builtin_bswap16(a.sin_port));
+  }
   int result = localfd(0, &f);
   if(result < 0)
     return result;
   if(localfamily(f->local) == AF_INET){
-    int port = loopbackport();
-    return port < 0 ? port : localconnect(f->local, 0, port);
+    struct sockaddr_in a; int r=udpaddress(1,2,&a);
+    if(r<0) return r;
+    uint ip=__builtin_bswap32(a.sin_addr.s_addr),port=__builtin_bswap16(a.sin_port);
+    if(!port) return -P9_EINVAL;
+    return ip==INADDR_LOOPBACK ? localconnect(f->local,0,port) : localremote(f->local,ip,port,f->nonblock);
   }
   if((result = localaddress(&address)) < 0)
     return result;
@@ -1543,6 +1649,7 @@ sys_accept(void)
     return result;
   }
   if(len){
+    if(family==AF_INET){uint ip=INADDR_LOOPBACK,port=0;localpeer(f->local,&ip,&port);peer.sin_addr.s_addr=__builtin_bswap32(ip);peer.sin_port=__builtin_bswap16(port);}
     memmove(name, &peer, size);
     *len = reply_size;
   }
@@ -1608,6 +1715,200 @@ sys_filemtime(void)
     }
     iunlockput(ip);
   }
+  end_op();
+  return result;
+}
+
+static int
+fsstat_inode(struct inode *ip, char *dst)
+{
+  struct p9_fsstat info;
+  int result;
+  ilock(ip);
+  result = !ip->type ? -P9_ENOENT : !isext2(ip) ? -P9_ENOSYS :
+           ext2statvfs(ip->dev, &info);
+  iunlock(ip);
+  if(!result)
+    memmove(dst, &info, sizeof(info));
+  return result;
+}
+
+int
+sys_statvfs(void)
+{
+  char *path, *dst;
+  int result = -P9_ENOENT;
+  if(argstr(0, &path) < 0 || argptrwrite(1, &dst, sizeof(struct p9_fsstat)) < 0)
+    return -P9_EFAULT;
+  begin_op();
+  struct inode *ip = namei(path);
+  if(ip){
+    result = fsstat_inode(ip, dst);
+    iput(ip);
+  }
+  end_op();
+  return result;
+}
+
+int
+sys_fstatvfs(void)
+{
+  struct file *f;
+  char *dst;
+  if(argfd(0, 0, &f) < 0)
+    return -P9_EBADF;
+  if(argptrwrite(1, &dst, sizeof(struct p9_fsstat)) < 0)
+    return -P9_EFAULT;
+  if(f->type != FD_INODE)
+    return -P9_ENODEV;
+  begin_op();
+  int result = fsstat_inode(f->ip, dst);
+  end_op();
+  return result;
+}
+
+int
+sys_sendto(void)
+{
+  struct file *f;
+  int n,flags,address;
+  char *data;
+  if(argfd(0,0,&f)<0) return -P9_EBADF;
+  if(f->type!=FD_UDP && f->type!=FD_LOCAL) return -P9_ENOTSOCK;
+  if(argint(2,&n)<0 || n<0 || argint(3,&flags)<0 || (flags&~MSG_DONTWAIT) ||
+     argint(4,&address)<0 || argptr(1,&data,n)<0) return -P9_EINVAL;
+  if(f->type==FD_LOCAL) return address?-P9_EISCONN:localio(f->local,data,n,f->nonblock || (flags&MSG_DONTWAIT),1);
+  struct sockaddr_in a={0};
+  if(address){ int r=udpaddress(4,5,&a); if(r<0) return r; }
+  return udpsend(f->udp,data,n,__builtin_bswap32(a.sin_addr.s_addr),__builtin_bswap16(a.sin_port),address!=0,f->nonblock || (flags&MSG_DONTWAIT));
+}
+
+int
+sys_recvfrom(void)
+{
+  struct file *f;
+  int n,flags,address;
+  char *data,*out=0;
+  uint *len=0,size=0,src=0,port=0;
+  if(argfd(0,0,&f)<0) return -P9_EBADF;
+  if(f->type!=FD_UDP && f->type!=FD_LOCAL) return -P9_ENOTSOCK;
+  if(argint(2,&n)<0 || n<0 || argint(3,&flags)<0 || (flags&~MSG_DONTWAIT) ||
+     argint(4,&address)<0 || argptrwrite(1,&data,n)<0) return -P9_EINVAL;
+  if(f->type==FD_LOCAL) return address?-P9_EINVAL:localio(f->local,data,n,f->nonblock || (flags&MSG_DONTWAIT),0);
+  struct sockaddr_in a={0};
+  if(address){
+    if(argptrwrite(5,(char**)&len,sizeof(*len))<0) return -P9_EFAULT;
+    size=*len<sizeof(a)?*len:sizeof(a);
+    if(argptrwrite(4,&out,size)<0) return -P9_EFAULT;
+  }
+  int r=udprecv(f->udp,data,n,&src,&port,f->nonblock || (flags&MSG_DONTWAIT));
+  if(r>=0 && address){
+    a.sin_family=AF_INET; a.sin_addr.s_addr=__builtin_bswap32(src); a.sin_port=__builtin_bswap16(port);
+    memmove(out,&a,size); *len=sizeof(a);
+  }
+  return r;
+}
+
+int
+sys_setsockopt(void)
+{
+  struct file *f; int level,opt,len,v; char *data;
+  if(argfd(0,0,&f)<0) return -P9_EBADF;
+  if(f->type!=FD_UDP) return -P9_ENOPROTOOPT;
+  if(argint(1,&level)<0 || argint(2,&opt)<0 || argint(4,&len)<0 || len!=sizeof(v) || argptr(3,&data,len)<0)
+    return -P9_EINVAL;
+  if(level!=SOL_SOCKET || opt!=SO_BROADCAST) return -P9_ENOPROTOOPT;
+  memmove(&v,data,sizeof(v)); return udpbroadcast(f->udp,v);
+}
+
+static int socketaddressquery(int peer)
+{
+  struct file *f;uint *len;char *dst;uint addr=0,port=0;
+  if(argfd(0,0,&f)<0)return -P9_EBADF;
+  if(f->type!=FD_LOCAL || localfamily(f->local)!=AF_INET)return -P9_ENOTSOCK;
+  if(argptrwrite(2,(char**)&len,sizeof(*len))<0)return -P9_EFAULT;
+  struct sockaddr_in a={0};uint n=*len<sizeof(a)?*len:sizeof(a);
+  if(argptrwrite(1,&dst,n)<0)return -P9_EFAULT;
+  int r=localaddressquery(f->local,peer,&addr,&port);if(r<0)return r;
+  a.sin_family=AF_INET;a.sin_addr.s_addr=__builtin_bswap32(addr);a.sin_port=__builtin_bswap16(port);
+  memmove(dst,&a,n);*len=sizeof(a);return 0;
+}
+int sys_getsockname(void){return socketaddressquery(0);}
+int sys_getpeername(void){return socketaddressquery(1);}
+int sys_getsockopt(void)
+{
+  struct file *f;int level,opt;uint *len;char *dst;
+  if(argfd(0,0,&f)<0)return -P9_EBADF;
+  if(f->type!=FD_LOCAL || localfamily(f->local)!=AF_INET)return -P9_ENOTSOCK;
+  if(argint(1,&level)<0 || argint(2,&opt)<0 || level!=SOL_SOCKET || opt!=SO_ERROR)return -P9_ENOPROTOOPT;
+  if(argptrwrite(4,(char**)&len,sizeof(*len))<0 || *len<sizeof(int) || argptrwrite(3,&dst,sizeof(int))<0)return -P9_EINVAL;
+  int e=localsoerror(f->local);memmove(dst,&e,sizeof(e));*len=sizeof(e);return 0;
+}
+
+int
+sys_ip4config(void)
+{
+  int cmd; char *data; struct ip4config cfg;
+  if(argint(0,&cmd)<0 || (cmd!=IP4_GET && cmd!=IP4_SET)) return -P9_EINVAL;
+  if(cmd==IP4_SET && myproc()->uid) return -P9_EACCES;
+  if((cmd==IP4_GET?argptrwrite(1,&data,sizeof(cfg)):argptr(1,&data,sizeof(cfg)))<0) return -P9_EFAULT;
+  if(cmd==IP4_SET) memmove(&cfg,data,sizeof(cfg));
+  int r=ip4configure(cmd,&cfg);
+  if(!r && cmd==IP4_GET) memmove(data,&cfg,sizeof(cfg));
+  return r;
+}
+
+int
+sys_ip4echo(void)
+{
+  char *data; struct ip4echo echo;
+  if(argptrwrite(0,&data,sizeof(echo))<0) return -P9_EFAULT;
+  memmove(&echo,data,sizeof(echo));
+  int r=ip4ping(&echo);
+  if(!r) memmove(data,&echo,sizeof(echo));
+  return r;
+}
+
+int
+sys_ip4trace(void)
+{
+  char *data;struct ip4trace t;
+  if(argptrwrite(0,&data,sizeof t)<0)return -P9_EFAULT;
+  memmove(&t,data,sizeof t);int r=ip4trace(&t);
+  if(!r)memmove(data,&t,sizeof t);
+  return r;
+}
+
+int
+sys_filelock(void)
+{
+  struct file *f;
+  int op;
+  if(argfd(0, 0, &f) < 0 || argint(1, &op) < 0)
+    return -P9_EINVAL;
+  return filelock(f, op);
+}
+
+int
+sys_filetruncate(void)
+{
+  struct file *f;
+  int length, result = -P9_EINVAL;
+  if(argfd(0, 0, &f) < 0 || argint(1, &length) < 0 || length != 0 ||
+     f->type != FD_INODE || !f->writable)
+    return -P9_EINVAL;
+  begin_op();
+  ilock(f->ip);
+  if(f->ip->type == T_FILE){
+#ifdef P9_LEGACY_ROOT
+    if(!isext2(f->ip)){
+      itrunc(f->ip);
+      result = 0;
+    } else
+#endif
+      result = vfs_ops(f->ip->dev)->truncate(f->ip);
+  }
+  iunlock(f->ip);
   end_op();
   return result;
 }

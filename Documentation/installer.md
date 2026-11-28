@@ -1,27 +1,29 @@
 <!-- Project9 contributions are under ISC. See LICENSE for scope and upstream terms. -->
 
-# Project9 dev installer test
+# Project9 dev installer
 
-The release image has a RAM-live installer at `/install`. It reads the
+The release image has a curses terminal installer at `/install` (also `/bin/install`). It reads the
 installation sets from `/sets`, verifies their SHA-256 checksums, prepares
-an ext2 partition, extracts the base system and SDK, and makes the target
+an ext2 partition, extracts the base system and optional SDK, and makes the target
 disk bootable. The checksums detect damaged files and depend on a trusted
 release image.
 
 ## Test in QEMU
 
 From the source directory, run these commands. The second command creates
-a new disposable image and fails if the path already exists.
+a new blank disposable image and fails if the path already exists.
 
 ```sh
 (cd release/dev && sha256sum -c SHA256SUMS)
 python3 tools/install-target.py test-target.img
-qemu-system-i386 -m 128 -display none -serial mon:stdio \
+qemu-system-i386 -m 512 -display none -serial mon:stdio \
   -drive file=release/dev/install.img,index=0,format=raw,snapshot=on \
   -drive file=test-target.img,index=1,format=raw
 ```
 
-Press **2** at the boot menu. Set the temporary live-session root password
+Press **2** for direct Live disk or **3** for RAM rescue at the boot menu.
+The snapshot drive option keeps the test source image unchanged in QEMU.
+Set the live-session root password
 when prompted, sign in, and run these commands in Project9.
 
 ```sh
@@ -30,12 +32,22 @@ sysctl hw.bootdisk
 /install
 ```
 
-Enter `hd1` when it is marked `test-target`. Type `yes` to proceed. After
-the success message, enter `h` to halt. Boot the installed disk by itself
-to test persistence.
+The installer requires an interactive terminal of at least 60 columns by 18
+rows. Use Up/Down and Enter to select an available disk, or type its name
+(e.g. `hd1`). Select the ext2 layout. On disks with sufficient room, a 2 GiB
+system partition is selected initially; choose the full disk layout if desired.
+Both erase the existing partition table. Enter a hostname or
+press Enter for `my.domain`. Choose `y` to install the development SDK or
+press Enter for the smaller base only installation. Review the summary and type exactly
+`erase hd1` to confirm. Escape, a wrong confirmation, or a failed checksum
+cancels before partitioning. The installer stops on a failed operation;
+if extraction fails it attempts to unmount the target. Boot code is written
+only after all selected sets have been extracted and the unmounted ext2 filesystem
+has passed its check. After the success message, run `halt`.
+Boot the installed disk by itself to test persistence.
 
 ```sh
-qemu-system-i386 -m 128 -display none -serial mon:stdio \
+qemu-system-i386 -m 512 -display none -serial mon:stdio \
   -drive file=test-target.img,index=0,format=raw
 ```
 
@@ -43,14 +55,54 @@ Press **1**, set the installed system's root password, sign in, and run
 `usertests`. Run `poweroff` to shut down. The installed system has its
 own fresh account database.
 
+## Install on a physical BIOS computer
+
+Build a fresh release and write its entire `install.img` to a spare USB drive
+using a trusted imaging tool. This destroys the USB contents. Boot option 2
+**Live disk** and sign in as root. Run `sysctl hw.disknames` and `fdisk sd0`
+(or `fdisk hd0` for ATA) to inspect the detected internal drive. Run `/install`,
+select the internal drive by its name and capacity, and confirm the exact
+`erase sd0` or `erase hd0` phrase. All existing target partitions and data
+are lost. Disconnect unrelated disks before booting when practical.
+
+The full disk layout uses almost the entire selected disk. The optional fast
+layout instead creates a 2 GiB partition and leaves the remaining space
+unallocated. Both reserve 5 MiB for BIOS boot code and alignment and 4 MiB
+inside the partition for the native journal. A short final
+block group may be omitted if it cannot contain its own metadata. The newfs
+progress reports group initialization. Formatting writes are batched without
+per-request cache flushes. Barriers keep the old superblock invalidation
+and new clean superblock publication ordered. Mount and boot publication
+refuse pending format writes. The installer runs its full offline check
+after extraction and unmount rather than checking the fresh filesystem twice.
+The installer target uses a separate approximately 510 KiB data cache and
+groups journal checkpoints across up to 128 operations, subject to the journal
+record threshold. Normal mounted volumes keep their existing cache and policy. Explicit sync
+and unmount force the final checkpoint before the offline check and bootloader.
+Large drives take longer to format
+and check than the small original test images. After success, power off,
+remove the USB and boot the internal disk. The first boot sets the root
+password. Do not use the same USB as both installation source and target.
+A separate supported USB drive connected at boot can be selected, but USB
+installation is experimental. Do not unplug or replace any drive during
+installation.
+
+Current storage geometry is MBR with 32-bit sector addresses and 512-byte
+logical sectors (up to just under 2 TiB); disks whose reported capacity
+saturates that range are refused rather than silently truncated. ATA devices
+without LBA48 are limited by their actual LBA28 addressability. The 128 MiB
+installer cap is removed. The signed file offset ABI still limits individual
+files to just under 2 GiB. GPT, UEFI and 4Kn media are not supported.
+
 ## Commands and boundaries
 
 | Command | Test release behavior |
 | --- | --- |
-| `sysctl hw.disknames` | Lists ATA and AHCI disks, identifying the boot disk, active volumes, and test targets when available |
+| `sysctl hw.disknames` | Lists ATA AHCI and USB disks, identifying the boot disk, active volumes, and explicitly authorized targets when available |
 | `sysctl hw.bootdisk` | Reports the native disk name or the BIOS drive number |
-| `fdisk -iy hd1` | Writes one aligned Linux-type MBR partition to the tagged test disk |
-| `newfs hd1p1` | Creates a single-group ext2 partition with 4096-byte blocks |
+| `fdisk -iy hd1` | Explicitly authorizes and erases the named inactive disk with one aligned Linux-type MBR partition |
+| `fdisk -iy -m 2048 hd1` | Explicitly erases the same target but limits partition 1 to at most 2048 MiB |
+| `newfs hd1p1` | Creates a multi-group ext2 partition with 4096-byte blocks |
 | `fsck hd1p1` | Checks this ext2 layout offline, including inode links, directory ancestry, and block ownership |
 | `fsck -y hd1p1` | Rebuilds the bitmaps and free counts and marks the volume clean when the inode and directory checks pass |
 | `mount hd1p1 /mnt`, `umount /mnt` | Mounts the installer partition through VFS and refuses to unmount while it is in use |
@@ -60,11 +112,29 @@ own fresh account database.
 | `sync`, `reboot`, `halt`, `poweroff` | Synchronizes filesystems and uses the platform reset or shutdown path |
 
 Installer disk names are kernel inventory aliases. The utilities accept
-`hd1p1`, `/dev/hd1a`, and the equivalent SATA spelling. The kernel checks
-root credentials, requires a RAM-live session for raw operations, and
-checks every write against the allowed sector range. The boot disk, active
-volumes, and disks without the disposable marker are protected. A mounted
-target can be changed through VFS, and raw writes resume after unmount.
-The marker enables VM testing. Native USB mass storage and installation
-to physical disks remain outside this test release. BIOS USB boot into
-RAM remains available where the system firmware supports it.
+`hd1p1`, `/dev/hd1a`, and equivalent SATA and USB spellings. The kernel checks
+root credentials, requires a Live disk or RAM rescue session for raw operations, and
+checks every write against the allowed sector range. The boot disk and active
+volumes are protected. Exactly one identifiable boot disk is required.
+Only one explicitly authorized target can be written. The kernel checks its
+inventory and MBR fingerprint, probes the highest sector and flush support,
+and revokes authorization when boot installation completes. A mounted target
+can be changed through VFS; raw writes resume after unmount. `fdisk -iy`
+is itself an explicit destructive command; prefer the interactive installer.
+There is no disposable marker requirement. USB root and separate USB targets
+are experimental.
+BIOS USB boot into RAM remains available as a rescue option.
+
+Run `make check-new-userland` for host pseudo-terminal tests of the installer
+confirmation and failure paths. These tests simulate disk commands; the real
+installation workflow requires the QEMU storage test or supported hardware.
+`make check-large-storage` exercises authorization and multi-group formatting
+and checking against sparse regular files, including a 320 GB geometry.
+
+Archive extraction reports completed entries and extracted bytes, and the
+installer reports numbered phases, elapsed seconds for each successful command
+and total disk installation time. Extraction
+uses 64 KiB writes on the installation volume while retaining undo journal
+barriers and checks. Ordinary root writes retain the original transaction
+size. These changes reduce checkpoint frequency but have not been timed on
+physical hardware or in QEMU here.

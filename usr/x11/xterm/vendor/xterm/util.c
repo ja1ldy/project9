@@ -126,7 +126,7 @@
 #define PixelOfBG(screen,ld,col) GetDefaultBackground(screen)
 #endif
 
-#define NoPixel 0xfffffffff
+#define NoPixel ((Pixel)~(Pixel)0)
 
 static int handle_translated_exposure(XtermWidget xw,
 				      int rect_x,

@@ -1,0 +1,20 @@
+.Dd November 27, 2026
+.Dt HTTPSGET 1
+.Os Project9
+.Sh NAME
+.Nm httpsget
+.Nd retrieve an authenticated TLS 1.2 HTTP response
+.Sh SYNOPSIS
+.Nm
+.Ar host
+.Op Ar path Op Ar port Op Ar CA-bundle
+.Sh DESCRIPTION
+.Nm
+writes the raw HTTP response to standard output using BearSSL.
+The default trust bundle is /etc/ssl/cert.pem.
+The server hostname and certificate validity are checked.
+The system clock must be correct.
+The kernel random generator must have a trusted seed.
+See randomseed(1); RDRAND is not required.
+A missing entropy source, invalid certificate or unclean TLS closure is an error.
+Redirects, TLS 1.3 and HTTP body decoding are not supported.

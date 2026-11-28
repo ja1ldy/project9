@@ -20,7 +20,7 @@ getpwuid(uid_t uid)
   pw.pw_gid = getgid();
   pw.pw_name = info.name;
   pw.pw_dir = info.home;
-  pw.pw_shell = "/bin/sh";
+  pw.pw_shell = "/bin/pksh";
   pw.pw_passwd = "*";
   pw.pw_gecos = "";
   return &pw;

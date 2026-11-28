@@ -20,7 +20,6 @@
 #define PAD_X ((width - COLS * CELL_W) / 2)
 #define FG_COLOR 0x00FFFFFF
 #define BG_COLOR 0x00000000
-#define CUR_COLOR 0x00FFFFFF
 
 _Static_assert(BOOT_FB_MAX_WIDTH / CELL_W <= TTY_MAX_COLS &&
                BOOT_FB_MAX_HEIGHT / CELL_H <= TTY_MAX_ROWS,
@@ -31,6 +30,7 @@ static int width, height, pitch;
 static uint fb_phys = 0;
 static uint *fb_mem = (uint*)FB_VIRT;
 static int fb_ready = 0;
+static int fb_backend;
 static int mirror;
 static int initialized;
 static int graphics;
@@ -40,8 +40,9 @@ static int cur_col = 0;
 static int cur_row = 0;
 static uint cur_fg = FG_COLOR;
 static uint cur_bg;
-static uint saved_bg;
+static uint cursor_pixels[CELL_H][CELL_W];
 static int saved_col, saved_row, cursor_visible = 1;
+static int autowrap = 1, wrap_pending;
 
 static struct cell {
   uint fg, bg, ch;
@@ -64,7 +65,7 @@ fbstyle(int fg, int bg)
   cur_bg = colors[bg];
 }
 
-#include "gallant.h"
+#include "spleen.h"
 
 static uint pci_read(uint bus, uint slot, uint func, uint offset)
 {
@@ -88,11 +89,11 @@ static ushort vbe_read(ushort index)
 }
 
 static int
-bochs(void)
+bochs(uint buses)
 {
   uint bus, slot, id, bar;
 
-  for(bus = 0; bus < 256 && !fb_phys; bus++)
+  for(bus = 0; bus < buses && !fb_phys; bus++)
     for(slot = 0; slot < 32; slot++){
       id = pci_read(bus, slot, 0, 0);
       if(id != 0x11111234 && id != 0xbeef80ee)
@@ -129,7 +130,11 @@ fbinit(void)
 {
   const struct boothw *hw = P2V(BOOTHW_ADDR);
 
-  if(bochs()){
+  if(hw->magic == BOOTHW_MAGIC && hw->text_boot == BOOTHW_TEXT_MAGIC)
+    return;
+
+  if(bochs(hw->magic == BOOTHW_MAGIC && hw->fbaddr ? 1 : 256)){
+    fb_backend = FB_MODE_BOCHS;
     fb_ready = 1;
     return;
   }
@@ -139,6 +144,7 @@ fbinit(void)
      (hw->stride & 3) || hw->fbaddr < PHYSTOP || (hw->fbaddr & (PGSIZE-1)) ||
      hw->stride * hw->height > ~0U - hw->fbaddr)
     return;
+  fb_backend = FB_MODE_VBE;
   fb_phys = hw->fbaddr;
   width = hw->width;
   height = hw->height;
@@ -157,6 +163,17 @@ int
 fbactive(void)
 {
   return fb_ready;
+}
+
+void
+fblog(void)
+{
+  if(fb_ready)
+    cprintf("console: Spleen framebuffer %dx%d, stride %d, pa 0x%x, %s\n",
+            width, height, pitch * sizeof(uint), fb_phys,
+            mirror ? "mirrored scroll" : "single framebuffer");
+  else
+    cprintf("console: VGA text mode, 80x24\n");
 }
 
 int
@@ -184,7 +201,7 @@ draw(int col, int row, int ch, uint fg)
       return;
     shown[row][col] = text[row][col];
   }
-  const ushort *glyph = gallant[ch - ' '];
+  const ushort *glyph = spleen[ch - ' '];
   int py = top + row * CELL_H;
   int y, x;
   uint *line, bits, pixel;
@@ -193,7 +210,7 @@ draw(int col, int row, int ch, uint fg)
     py -= height;
   line = fb_mem + py * pitch + PAD_X + col * CELL_W;
   for(y = 0; y < CELL_H; y++, line += pitch){
-    bits = y < 22 ? glyph[y] : 0;
+    bits = glyph[y];
     for(x = 0; x < CELL_W; x++){
       pixel = (bits & (0x8000U >> x)) ? fg : cur_bg;
       line[x] = pixel;
@@ -206,17 +223,17 @@ draw(int col, int row, int ch, uint fg)
 static void
 cursor(int show)
 {
-  int py = (top + cur_row * CELL_H) % height + 22;
+  int py = (top + cur_row * CELL_H) % height;
   uint *line = fb_mem + py * pitch + PAD_X + cur_col * CELL_W;
-  int y;
-
-  // the bottom two rows of every glyph cell contain only background
-  if(show)
-    saved_bg = mirror ? *line : text[cur_row][cur_col].bg;
-  for(y = 0; y < 2; y++, line += pitch){
-    fill(line, show ? CUR_COLOR : saved_bg, CELL_W);
-    if(mirror)
-      fill(line + height * pitch, show ? CUR_COLOR : saved_bg, CELL_W);
+  for(int y = 0; y < CELL_H; y++, line += pitch){
+    for(int x = 0; x < CELL_W; x++){
+      if(show)
+        cursor_pixels[y][x] = line[x];
+      uint pixel = show ? (line[x] ^ 0x00ffffff) : cursor_pixels[y][x];
+      line[x] = pixel;
+      if(mirror)
+        line[x + height * pitch] = pixel;
+    }
   }
   cursor_drawn = show;
 }
@@ -236,7 +253,7 @@ drawrows(void)
 
       for(int col = 0; col < COLS; col++){
         const struct cell *cell = &text[row][col];
-        uint bits = y < 22 ? gallant[cell->ch - ' '][y] : 0;
+        uint bits = spleen[cell->ch - ' '][y];
         for(int x = 0; x < CELL_W; x++)
           *pixels++ = bits & (0x8000U >> x) ? cell->fg : cell->bg;
       }
@@ -281,7 +298,7 @@ clear(void)
     }
   }
   repaint = 0;
-  top = cur_col = cur_row = 0;
+  top = cur_col = cur_row = wrap_pending = 0;
 }
 
 static void
@@ -346,6 +363,49 @@ erase(int first, int last)
   }
 }
 
+static void
+copyrow(int dst, int src)
+{
+  uint *to = fb_mem + ((top + dst * CELL_H) % height) * pitch;
+  uint *from = fb_mem + ((top + src * CELL_H) % height) * pitch;
+  uint bytes = CELL_H * pitch * sizeof(uint);
+
+  memmove(to, from, bytes);
+  memmove(to + height * pitch, to, bytes);
+}
+
+static void
+movelines(int n, int insert)
+{
+  int row, first = cur_row, last = ROWS;
+
+  if(n > last-first)
+    n = last-first;
+  if(mirror){
+    if(insert){
+      for(row = last-1; row >= first+n; row--)
+        copyrow(row, row-n);
+    } else {
+      for(row = first; row < last-n; row++)
+        copyrow(row, row+n);
+    }
+    for(row = insert ? first : last-n; row < (insert ? first+n : last); row++){
+      uint *dst = fb_mem + ((top + row * CELL_H) % height) * pitch;
+      fill(dst, cur_bg, CELL_H * pitch);
+      fill(dst + height * pitch, cur_bg, CELL_H * pitch);
+    }
+  } else {
+    int dst = insert ? first+n : first;
+    int src = insert ? first : first+n;
+    memmove(text + dst, text + src, (last-first-n) * sizeof(text[0]));
+    memmove(padding + dst, padding + src, (last-first-n) * sizeof(padding[0]));
+    for(row = insert ? first : last-n; row < (insert ? first+n : last); row++)
+      blankrow(row);
+    repaint = 1;
+  }
+  cur_col = 0;
+}
+
 void
 fbctl(int cmd, int a, int b)
 {
@@ -355,6 +415,8 @@ fbctl(int cmd, int a, int b)
     return;
   prepare();
   pos = cur_row * COLS + cur_col;
+  if(cmd != SCREEN_SAVE && cmd != SCREEN_CURSOR)
+    wrap_pending = 0;
   switch(cmd){
   case SCREEN_SET:
     if(a >= 0)
@@ -377,6 +439,15 @@ fbctl(int cmd, int a, int b)
   case SCREEN_CURSOR:
     cursor_visible = a;
     break;
+  case SCREEN_WRAP:
+    autowrap = !!a;
+    break;
+  case SCREEN_INSERT_LINES: case SCREEN_DELETE_LINES:
+    movelines(a, cmd == SCREEN_INSERT_LINES);
+    break;
+  case SCREEN_ERASE:
+    erase(pos, pos + (a < COLS-cur_col ? a : COLS-cur_col));
+    break;
   case SCREEN_LINE: case SCREEN_DISPLAY:
     if(a < 0 || a > 2)
       break;
@@ -390,9 +461,12 @@ fbctl(int cmd, int a, int b)
 void
 fbputc(int c)
 {
+  int pending = wrap_pending;
+
   if(!fb_ready || graphics)
     return;
   prepare();
+  wrap_pending = 0;
   if(c == 0x0c){
     clear();
   } else if(c == '\n' || c == '\r' || c == BACKSPACE){
@@ -401,6 +475,8 @@ fbputc(int c)
       cur_row++;
     } else if(c == '\r'){
       cur_col = 0;
+    } else if(pending){
+      draw(cur_col, cur_row, ' ', cur_fg);
     } else if(cur_col > 0 || cur_row > 0){
       if(cur_col == 0){
         cur_row--;
@@ -410,16 +486,24 @@ fbputc(int c)
       draw(cur_col, cur_row, ' ', cur_fg);
     }
   } else if(c == '\t'){
-    do {
+    int n = 8 - cur_col % 8;
+    if(n > COLS-cur_col)
+      n = COLS-cur_col;
+    wrap_pending = pending;
+    while(n--)
       fbputc(' ');
-    } while(cur_col % 8);
     return;
   } else {
-    draw(cur_col, cur_row, c, cur_fg);
-    if(++cur_col == COLS){
+    if(pending){
       cur_col = 0;
-      cur_row++;
+      if(++cur_row == ROWS)
+        scroll();
     }
+    draw(cur_col, cur_row, c, cur_fg);
+    if(cur_col == COLS-1)
+      wrap_pending = autowrap;
+    else
+      cur_col++;
   }
   if(cur_row == ROWS)
     scroll();
@@ -431,6 +515,21 @@ fbgetinfo(struct fbinfo *info)
   if(!fb_ready)
     return -1;
   *info = (struct fbinfo){ width, height, pitch * sizeof(uint), FB_BPP };
+  return 0;
+}
+
+int
+fbgetmode(struct fbmode *mode)
+{
+  const struct boothw *hw = P2V(BOOTHW_ADDR);
+  if(!fb_ready) return -1;
+  memset(mode, 0, sizeof(*mode));
+  mode->backend = fb_backend;
+  if(fb_backend == FB_MODE_VBE && hw->magic == BOOTHW_MAGIC){
+    mode->version = hw->vbe_version;
+    mode->mode = hw->vbe_mode;
+    memmove(mode->oem, hw->vbe_oem, sizeof(mode->oem)-1);
+  }
   return 0;
 }
 
@@ -474,7 +573,7 @@ fbdisplay(int count)
   if(!graphics || !count){
     clear();
     cursor_drawn = 0;
-    cursor_visible = 1;
+    cursor_visible = autowrap = 1;
   }
   graphics = count;
 }

@@ -2,18 +2,8 @@
 
 #ifndef PROJECT9_TRAPFRAME_H
 #define PROJECT9_TRAPFRAME_H
-#ifdef P9_KERNEL64
-struct trapframe {
-  uptr gs, fs, es, ds;
-  uptr r15, r14, r13, r12, r11, r10, r9, r8;
-  uptr edi, esi, ebp, ebx, edx, ecx, eax;
-  uptr trapno, err, eip, cs, eflags, esp, ss;
-};
-#endif
 
-#ifndef P9_KERNEL64
 #define trapframe32 trapframe
-#endif
 struct trapframe32 {
   // general registers in the order saved by pusha
   uint edi;

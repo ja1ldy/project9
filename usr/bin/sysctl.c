@@ -6,7 +6,7 @@
 static void
 name(struct diskinfo *disk)
 {
-  printf(1, "%s%d", disk->type == DC_AHCI ? "sd" : "hd", disk->index);
+  printf(1, "%s%d", disk->type == DC_USB ? "usb" : disk->type == DC_AHCI ? "sd" : "hd", disk->index);
 }
 
 int
@@ -20,9 +20,9 @@ main(int argc, char **argv)
 
   if(argc == 2 && !strcmp(argv[1], "hw.machine")){
     int width = cpuquery(3);
-    if(width != 32 && width != 64)
+    if(width != 32)
       return 1;
-    printf(1, "hw.machine=%s\n", width == 64 ? "x86_64" : "i386");
+    printf(1, "hw.machine=%s\n", "i386");
   } else if(argc == 2 && !strcmp(argv[1], "hw.ncpu")){
     int cpus = cpuquery(1);
     if(cpus < 1)
@@ -60,8 +60,8 @@ main(int argc, char **argv)
         printf(1, ":boot");
       if(disk.flags & DC_ACTIVE)
         printf(1, ":active");
-      if(disk.flags & DC_TEST)
-        printf(1, ":test-target");
+      if(disk.flags & DC_AUTHORIZED)
+        printf(1, ":authorized");
     }
     printf(1, "\n");
   } else if(argc == 2 && (!strcmp(argv[1], "hw.bootdisk") || !strcmp(argv[1], "hw.live")) &&

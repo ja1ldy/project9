@@ -87,3 +87,5 @@ int parseint(const char *, int *);
 int memlimit(void);
 
 int reboot(int);
+
+int randomctl(int, void *, int);

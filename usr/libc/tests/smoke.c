@@ -5,6 +5,9 @@
 #include <fcntl.h>
 #include <fnmatch.h>
 #include <math.h>
+#include <pwd.h>
+#include <project9/procinfo.h>
+#include <sys/statvfs.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdio.h>
@@ -45,6 +48,10 @@ strings(void)
 {
   char buf[80], str[8], ch;
   unsigned u, x;
+  short sx, sy;
+  unsigned short us;
+  signed char sc;
+  unsigned char uc;
   int d;
   char *p = calloc(4, 9), *q;
 
@@ -61,6 +68,14 @@ strings(void)
         "printf formats");
   check(sscanf(" -21 37 0x1f hi Z", "%d %u %x %7s %c", &d, &u, &x, str, &ch) == 5 &&
         d == -21 && u == 37 && x == 31 && !strcmp(str, "hi") && ch == 'Z', "sscanf");
+  check(sscanf("-64,1", "%hi,%hi", &sx, &sy) == 2 && sx == -64 && sy == 1,
+        "sscanf short coordinates");
+  check(snprintf(buf, sizeof(buf), "%hi,%hi", sx, sy) == 5 && !strcmp(buf, "-64,1"),
+        "snprintf short coordinates");
+  check(sscanf("65535 -128 ff", "%hu %hhd %hhx", &us, &sc, &uc) == 3 &&
+        us == 65535 && sc == -128 && uc == 255, "sscanf narrow integers");
+  check(snprintf(buf, sizeof(buf), "%hu %hhd %hhx", us, sc, uc) == 13 &&
+        !strcmp(buf, "65535 -128 ff"), "snprintf narrow integers");
   check(strtol("  -0x2e", NULL, 0) == -46 && fnmatch("a/[A-Z]*", "a/Ab", FNM_PATHNAME) == 0,
         "numeric and pattern parsing");
   check(setenv("P9_SDK_TEST", "yes", 1) == 0 && !strcmp(getenv("P9_SDK_TEST"), "yes") &&
@@ -84,6 +99,22 @@ files(void)
         fread(line, 1, 1, f) == 0 && feof(f) && fclose(f) == 0, "stdio read and eof");
   check(stat(sample, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 3, "file metadata");
   check(access(sample, R_OK) == 0, "file access");
+  struct statvfs a, b;
+  int fd = open(sample, O_RDONLY);
+  check(fd >= 0 && statvfs(sample, &a) == 0 && fstatvfs(fd, &b) == 0 &&
+        a.f_bsize == b.f_bsize && a.f_blocks == b.f_blocks &&
+        a.f_fsid == b.f_fsid && a.f_bfree <= a.f_blocks &&
+        a.f_bavail <= a.f_bfree && a.f_ffree <= a.f_files,
+        "filesystem statistics");
+  check(close(fd) == 0 && fstatvfs(fd, &b) < 0 && errno == EBADF,
+        "invalid filesystem descriptor");
+  struct passwd *pw = getpwuid(getuid());
+  check(pw && pw->pw_uid == getuid() && !strcmp(pw->pw_shell, "/bin/pksh") &&
+        !strcmp(pw->pw_passwd, "*"), "public account lookup");
+  char pname[16];
+  strcpy(pname, pw->pw_name);
+  pw = getpwnam(pname);
+  check(pw && pw->pw_uid == getuid(), "account lookup by name");
   dir = opendir("/tmp");
   check(dir && (one = readdir(dir)) && !strcmp(one->d_name, "."), "read directory");
   rewinddir(dir);
@@ -172,6 +203,14 @@ events(void)
   check(gettimeofday(&before, NULL) == 0 && before.tv_sec > 946684800L, "rtc time");
   check(usleep(30000) == 0 && gettimeofday(&after, NULL) == 0 &&
         (after.tv_sec > before.tv_sec || after.tv_usec > before.tv_usec), "sleep and clock");
+  struct timespec mt0, mt1, resolution;
+  check(clock_getres(CLOCK_MONOTONIC, &resolution) == 0 && resolution.tv_sec == 0 &&
+        resolution.tv_nsec == 10000000, "clock resolution");
+  check(clock_gettime(CLOCK_MONOTONIC, &mt0) == 0 && usleep(30000) == 0 &&
+        clock_gettime(CLOCK_MONOTONIC, &mt1) == 0 &&
+        (mt1.tv_sec > mt0.tv_sec || (mt1.tv_sec == mt0.tv_sec && mt1.tv_nsec > mt0.tv_nsec)), "monotonic clock");
+  check(clock_gettime(CLOCK_REALTIME, &mt1) == 0 && mt1.tv_sec >= before.tv_sec, "realtime clock");
+  check(clock_gettime(-1, &mt1) < 0 && errno == EINVAL, "invalid clock id");
   check(sigaction(SIGINT, &action, &old) == 0 && old.sa_handler == SIG_DFL &&
         sigaction(SIGINT, NULL, &old) == 0 && old.sa_handler == handler, "sigaction query");
   sigemptyset(&mask);
@@ -273,9 +312,46 @@ device_events(void)
   puts("INPUT TESTS PASSED");
 }
 
+static void
+procargv_check(int argc, char **argv)
+{
+  char buf[PROCARGV_MAX];
+  int size = getprocargv(getpid(), buf, sizeof(buf));
+  int off = 0, status;
+  check(size > 0, "read exec arguments");
+  for(int i = 0; i < argc; i++){
+    int n = strlen(argv[i]) + 1;
+    check(off + n <= size && !memcmp(buf + off, argv[i], n), "exec argument contents");
+    off += n;
+  }
+  check(off == size, "exec argument size");
+  if(size > 1)
+    check(getprocargv(getpid(), buf, 1) < 0, "short argument buffer rejected");
+  check(getprocargv(-1, buf, sizeof(buf)) < 0, "invalid pid rejected");
+  pid_t child = fork();
+  check(child >= 0, "fork for argument snapshot");
+  if(!child){
+    check(getprocargv(getpid(), buf, sizeof(buf)) == size, "fork inherits arguments");
+    check(getprocargv(getppid(), buf, sizeof(buf)) == size, "same uid lookup");
+    if(!getuid()){
+      check(setuid(1) == 0, "change uid for argument access test");
+      check(getprocargv(getppid(), buf, sizeof(buf)) < 0, "cross uid lookup rejected");
+      check(getprocargv(getpid(), buf, sizeof(buf)) < 0, "old uid arguments cleared");
+    }
+    _exit(0);
+  }
+  check(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status),
+        "argument snapshot child");
+  puts("PROCESS ARGUMENT TESTS PASSED");
+}
+
 int
 main(int argc, char **argv)
 {
+  if(argc > 1 && !strcmp(argv[1], "argv-check")){
+    procargv_check(argc, argv);
+    return 0;
+  }
   if(argc > 1 && strcmp(argv[1], "input") == 0){
     device_events();
     return 0;

@@ -7,6 +7,7 @@
 #define P9_T_FILE 2
 #define P9_T_DEV 3
 #define P9_T_SOCKET 4
+#define P9_T_SYMLINK 5
 
 #define P9_STAT_FIELDS \
   short type; \
@@ -26,6 +27,7 @@
 
 struct p9_stat_record { P9_STAT_FIELDS; };
 struct p9_statx_record { P9_STATX_FIELDS(p9_stat_record); };
+struct p9_statx2_record { struct p9_statx_record info; unsigned int mtime; };
 struct p9_dirent_record { P9_DIRENT_FIELDS; };
 
 #define P9_NAME_MAX 255
@@ -33,6 +35,20 @@ struct p9_dirent_record { P9_DIRENT_FIELDS; };
 struct p9_direntx {
   unsigned int inum;
   char name[P9_NAME_MAX + 1];
+};
+
+#define P9_ST_RDONLY 1U
+#define P9_ST_NOSUID 2U
+struct p9_fsstat {
+  unsigned int bsize, blocks, bfree, bavail, files, ffree, favail;
+  unsigned int fsid, flags, namemax;
+};
+
+#define P9_PW_NAME 15
+#define P9_PW_HOME 22
+struct p9_pwrecord {
+  unsigned int uid, gid;
+  char name[P9_PW_NAME], home[P9_PW_HOME];
 };
 
 #endif

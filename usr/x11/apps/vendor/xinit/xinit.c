@@ -171,6 +171,7 @@ char xserverrcbuf[256];
 
 #ifdef PROJECT9
 #define SYSTEM_XINITRC "/etc/X11/xinit/xinitrc"
+#define SYSTEM_XSERVERRC "/etc/X11/xinit/xserverrc"
 char *default_server = BINDIR "/tinyx";
 static char *fvwm_clientargv[100];
 static char **fvwm_client = fvwm_clientargv + 2;
@@ -273,7 +274,10 @@ main(int argc, char *argv[], char *envp[])
 	int pid = -1, child_status = 0;
 	int client_given = 0, server_given = 0;
 	int client_args_given = 0, server_args_given = 0;
-	int start_of_client_args, start_of_server_args;
+	int start_of_client_args;
+#ifndef PROJECT9
+	int start_of_server_args;
+#endif
 	struct sigaction sa;
 
 #ifdef __UNIXOS2__
@@ -303,7 +307,9 @@ main(int argc, char *argv[], char *envp[])
         if (argc >= 95)
             Fatal("too many arguments");
         if (argc && !strcmp(argv[0], "--fvwm")) {
-            *cptr++ = SYSTEM_XINITRC;
+            *cptr++ = BINDIR "/fvwm";
+            *cptr++ = "-f";
+            *cptr++ = "/etc/fvwmrc";
             ++argv;
             --argc;
             for (ptr = fvwm_client; argc && strcmp(*argv, "--"); --argc)
@@ -380,7 +386,9 @@ main(int argc, char *argv[], char *envp[])
 	else
 		displayNum = *sptr++ = default_display;
 
+	#ifndef PROJECT9
 	start_of_server_args = (sptr - server);
+	#endif
 	while (--argc >= 0) {
 		server_args_given++;
 		*sptr++ = *argv++;
@@ -439,7 +447,9 @@ main(int argc, char *argv[], char *envp[])
 	    }
 	    if (xserverrcbuf[0]) {
 		if (access (xserverrcbuf, F_OK) == 0) {
+#ifndef PROJECT9
 		    server += start_of_server_args - 1;
+#endif
 		    server[0] = xserverrcbuf;
 		} else if (required) {
 		    fprintf (stderr,
@@ -447,6 +457,11 @@ main(int argc, char *argv[], char *envp[])
 			     program, xserverrcbuf);
 		}
 	    }
+#ifdef PROJECT9
+            if (server[0] != xserverrcbuf && !server_args_given &&
+                access(SYSTEM_XSERVERRC, R_OK) == 0)
+                server[0] = SYSTEM_XSERVERRC;
+#endif
 	}
 
 
@@ -512,7 +527,7 @@ main(int argc, char *argv[], char *envp[])
 		Fatal("Client error.\n");
 	#ifdef PROJECT9
         exit(pid == clientpid && WIFEXITED(child_status) ? WEXITSTATUS(child_status) :
-             pid == clientpid ? ERR_EXIT : OK_EXIT);
+             ERR_EXIT);
 #else
 	exit(OK_EXIT);
 #endif
@@ -886,7 +901,11 @@ startClient(char *client[])
 		environ = newenviron;
 		client[0] = (char*)__XOS2RedirRoot(client[0]);
 #endif
+#ifdef PROJECT9
+                Execute(client, environ);
+#else
 		Execute (client,newenviron);
+#endif
 		Error ("no program named \"%s\" in PATH\r\n", client[0]);
 		fprintf (stderr,
 "\nSpecify a program on the command line or make sure that %s\r\n", bindir);
@@ -939,6 +958,22 @@ shutdown(void)
 		    (errno == EPERM))
 			Error("can't send HUP to process group %d\r\n",
 				clientpid);
+#ifdef PROJECT9
+                /* The WM may already be reaped; its other clients can still
+                 * be alive. Probe the whole group, not only the leader. */
+                const int signals[] = {0, SIGTERM, SIGKILL};
+                for (int phase = 0; phase < 3; phase++) {
+                    if (killpg(clientpid, 0) < 0)
+                        break;
+                    if (signals[phase])
+                        killpg(clientpid, signals[phase]);
+                    for (int i = 0; i < 50; i++) {
+                        if (killpg(clientpid, 0) < 0)
+                            break;
+                        usleep(20000);
+                    }
+                }
+#endif
 	}
 
 	if (serverpid < 0)

@@ -10,11 +10,13 @@ import subprocess
 import sys
 
 from osimage import FILESYSTEMS, build_image, checked_root, factory, image_kind, install, legacy_entries, run
+from p9journal import require_idle, state as journal_state
 from setup_accounts import account_list, read_guest, update_entries, update_ext2, offline
-from installimage import check as check_ext2, create as create_install, extract, partition
+from installimage import (check as check_ext2, create as create_install, extract,
+                          partition, root_superblock, require_clean_root)
 
 OLD_CONFIG = Path(".project9.json")
-DEFAULTS = {"filesystem": "ext2", "size": 512, "block": 1024, "cpus": 2, "ram": 512,
+DEFAULTS = {"filesystem": "ext2", "size": 128, "block": 1024, "cpus": 2, "ram": 512,
             "display": "window", "cpu": "default", "data": "", "hostname": ""}
 
 
@@ -61,7 +63,7 @@ class Setup:
 
     @property
     def build(self):
-        return self.output / "compat-i386" if self.args.arch == "x86_64" else self.output
+        return self.output
 
     @property
     def boot_image(self):
@@ -130,7 +132,7 @@ class Setup:
                 update_entries(entries, pending, hostname)
                 build_image(root, stage, self.config["size"], self.config["block"],
                             self.args.mke2fs, self.args.e2fsck, debugfs=self.args.debugfs,
-                            filesystem="ext2", entries=entries)
+                            filesystem="ext2", entries=entries, journal=True)
                 create_install(target, self.boot_image, root, replace=False)
             else:
                 with offline(source):
@@ -138,6 +140,7 @@ class Setup:
                         extract(source, root)
                     else:
                         shutil.copyfile(source, root)
+                    require_idle(root)
                     if hostname and read_guest(root, "/etc/hostname", self.args.debugfs).decode().strip() == hostname:
                         hostname = ""
                     need_update = pending or hostname
@@ -195,11 +198,23 @@ class Setup:
             return "-drive", f"file={name},index={index},media=disk,format=raw"
         c = self.config
         command = [self.args.qemu, "-serial", "mon:stdio", "-smp", str(c["cpus"]), "-m", str(c["ram"])]
+        if os.path.exists("/dev/urandom"):
+            command.extend(("-object", "rng-random,filename=/dev/urandom,id=p9rng",
+                            "-device", "virtio-rng-pci,rng=p9rng,disable-modern=on"))
         if c["display"] == "serial":
             command.extend(("-display", "none"))
         if c["cpu"] != "default":
             command.extend(("-cpu", c["cpu"]))
         if self.filesystem == "ext2":
+            bounds = partition(self.root)
+            if not bounds:
+                raise ValueError(f"{self.root} lacks a Project9 install partition.")
+            with self.root.open("rb") as source:
+                journal = journal_state(source, *bounds)
+            if not journal or not journal[1]:
+                require_clean_root(root_superblock(self.root, bounds[0]))
+            else:
+                print("Project9: pending native journal will be validated and replayed by the kernel")
             command.extend(drive(self.root, 0))
         else:
             command.extend(drive(self.boot_image, 0))
@@ -227,7 +242,7 @@ def main():
     action = parser.add_mutually_exclusive_group()
     for name in ("boot", "prepare", "check", "defconfig", "profile", "configure"):
         action.add_argument("--" + name, action="store_const", const=name, dest="action")
-    parser.add_argument("--arch", choices=("i386", "x86_64"), default="x86_64")
+    parser.add_argument("--arch", choices=("i386",), default="i386")
     parser.add_argument("--migrate", action="store_true")
     parser.add_argument("--make", default="make")
     parser.add_argument("--qemu")
@@ -237,7 +252,7 @@ def main():
     args = parser.parse_args()
     if args.qemu is None:
         args.qemu = (shutil.which(f"qemu-system-{args.arch}") or
-                     shutil.which("qemu-system-x86_64") or "qemu-system-i386")
+                     "qemu-system-i386")
     setup = Setup(args)
     if args.action == "defconfig":
         defconfig(setup)

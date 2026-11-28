@@ -17,7 +17,7 @@ static int simple(struct command *, int);
 static int
 problem(const char *message)
 {
-  printf(2, "sh: %s\n", message);
+  printf(2, "pksh: %s\n", message);
   return 1;
 }
 
@@ -167,6 +167,8 @@ redirect(struct redirect *r, int *saved)
   int fd, result, mode;
 
   for(; r; r = r->next){
+    if(r->fd < 0 || r->fd > 2)
+      return problem("invalid redirection descriptor");
     if(saved && saved[r->fd] == -2){
       if(dup2(r->fd, r->fd) < 0){
         saved[r->fd] = -1;
@@ -197,7 +199,7 @@ redirect(struct redirect *r, int *saved)
       }
     }
     if(result < 0){
-      printf(2, "sh: redirection failed for %s\n", name);
+      printf(2, "pksh: redirection failed for %s\n", name);
       free(name);
       return 1;
     }
@@ -275,7 +277,7 @@ execute(char **argv)
   if(envc < 0)
     return problem("environment is too large");
   status = execpath(argv, env, lookvar("PATH"));
-  printf(2, "sh: %s: %s\n", argv[0],
+  printf(2, "pksh: %s: %s\n", argv[0],
          status == 126 ? "cannot execute" : "command not found");
   freeenv(env, envc);
   return status;
@@ -295,7 +297,7 @@ builtin_run(enum builtin which, char **args, int argc)
       return problem("usage: cd [directory]");
     target = argc == 2 ? args[1] : lookvar("HOME");
     if(chdir(target ? target : "/") < 0){
-      printf(2, "sh: cannot cd to %s\n", target ? target : "/");
+      printf(2, "pksh: cannot cd to %s\n", target ? target : "/");
       return 1;
     }
     sh_chdir();

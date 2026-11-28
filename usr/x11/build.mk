@@ -8,7 +8,7 @@ XORGPROTO := $(X11_DIR)/vendor/xorgproto/include
 TINYX_DIRS := include dix fb mi Xext render randr xfixes damageext dbe Xi \
   miext/damage miext/shadow kdrive/src kdrive/memory os
 TINYX_HEADERS := $(wildcard $(X11_DIR)/include/*.h $(X11_DIR)/*.h)
-TINYX_CFLAGS = $(SDK_CFLAGS) -Os -std=gnu99 -I$(X11_DIR)/include -I$(XORGPROTO) \
+TINYX_CFLAGS = $(SDK_CFLAGS) -O2 -std=gnu99 -I$(X11_DIR)/include -I$(XORGPROTO) \
   $(addprefix -I$(TINYX_VENDOR)/,$(TINYX_DIRS)) -include $(X11_DIR)/include/compat.h
 TINYX_DEFINES := -DHAVE_CONFIG_H -DHAVE_DIX_CONFIG_H -DHAVE_KDRIVE_CONFIG_H \
   -DTINYX_MEMORY_ONLY -DTINYX_NO_MITSHM -DVENDOR_STRING='"Project9"' -DVENDOR_RELEASE=1

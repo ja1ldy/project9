@@ -14,6 +14,8 @@
 #include "account.h"
 #include "mode.h"
 #include "sha256.h"
+#include "p9abi.h"
+#include "p9records.h"
 
 #define ROUNDS 600000
 #define FIRST_UID 1000
@@ -400,4 +402,85 @@ sys_accountgid(void)
   wipe(&record, sizeof(record));
   wipe(&header, sizeof(header));
   return result;
+}
+
+int
+sys_pwlookup(void)
+{
+  struct account_header header;
+  struct account_record record;
+  struct account_info info;
+  struct p9_pwrecord pub;
+  char *name = 0, *dst;
+  int uid, found;
+  uint off;
+  if(argint(0, &uid) < 0 || uid < -1 || uid > ID_MAX ||
+     argptrwrite(2, &dst, sizeof(pub)) < 0)
+    return -P9_EINVAL;
+  if(uid == -1){
+    int len = argstrn(1, &name, ACCOUNT_NAME);
+    if(len <= 0 || len >= ACCOUNT_NAME || !validname(name))
+      return -P9_ENOENT;
+  }
+  acquiresleep(&accounts);
+  found = lookup(name, uid, &record, &header, &off);
+  releasesleep(&accounts);
+  if(found == 1){
+    memset(&info, 0, sizeof(info));
+    memset(&pub, 0, sizeof(pub));
+    homepath(&info, &record);
+    pub.uid = record.uid;
+    pub.gid = record.group[0] | record.group[1]<<8;
+    if(!pub.gid) pub.gid = pub.uid;
+    safestrcpy(pub.name, info.name, sizeof(pub.name));
+    safestrcpy(pub.home, info.home, sizeof(pub.home));
+    memmove(dst, &pub, sizeof(pub));
+  }
+  wipe(&record, sizeof(record));
+  wipe(&header, sizeof(header));
+  return found == 1 ? 0 : found == 0 ? -P9_ENOENT : -P9_EIO;
+}
+
+/* derive a fresh installation salt without exposing the source account seed */
+int
+account_install_seed(const void *context, uint len, uchar *out)
+{
+  struct account_header header;
+  struct inode *ip;
+  struct hmac key;
+  struct timeval tv;
+  uchar material[32];
+  SHA256_CTX hash;
+  static uint sequence;
+  int ok = -1;
+
+  acquiresleep(&accounts);
+  begin_op();
+  if((ip = namei(DB)) != 0){
+    ilock(ip);
+    if(ip->type == T_FILE && (ip->flags & I_SHADOW) &&
+       readi(ip, (char*)&header, 0, BSIZE) == BSIZE)
+      ok = 0;
+    iunlockput(ip);
+  }
+  end_op();
+  if(!ok){
+    memset(&tv, 0, sizeof(tv));
+    rtcgettime(&tv);
+    sequence++;
+    sha256_init(&hash);
+    sha256_update(&hash, context, len);
+    sha256_update(&hash, (uchar*)&tv, sizeof(tv));
+    sha256_update(&hash, (uchar*)&sequence, sizeof(sequence));
+    uint now = ticks;
+    sha256_update(&hash, (uchar*)&now, sizeof(now));
+    sha256_final(&hash, material);
+    hmacinit(&key, header.seed, sizeof(header.seed));
+    hmac(&key, material, sizeof(material), out);
+    wipe(&key, sizeof(key));
+    wipe(material, sizeof(material));
+  }
+  wipe(&header, sizeof(header));
+  releasesleep(&accounts);
+  return ok;
 }

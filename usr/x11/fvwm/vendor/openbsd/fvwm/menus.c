@@ -1356,7 +1356,7 @@ void SetMenuItemSelected(MenuItem *mi, Bool f)
     if (f == True)
     {
       int iy, ih;
-      int mw, mh;
+      unsigned int mw, mh;
 
       if (!mi->mr->flags.f.painted)
       {
@@ -1372,8 +1372,8 @@ void SetMenuItemSelected(MenuItem *mi, Bool f)
       }
       XGetGeometry(dpy, mi->mr->w, &JunkRoot, &JunkX, &JunkY,
 		   &mw, &mh, &JunkBW, &JunkDepth);
-      if (iy + ih > mh)
-	ih = mh - iy;
+      if (iy + ih > (int)mh)
+	ih = (int)mh - iy;
       /* grab image */
       mi->mr->stored_item.stored = XCreatePixmap(dpy, Scr.Root, mw, ih,
 						 Scr.d_depth);
@@ -1498,7 +1498,7 @@ static void PopDownAndRepaintParent(MenuRoot *mr, Bool *fSubmenuOverlaps)
   MenuRoot *parent = mr->mrDynamicPrev;
   XEvent event;
   int mr_y;
-  int mr_height;
+  unsigned int mr_height;
   int parent_y;
 
   if (*fSubmenuOverlaps && parent)

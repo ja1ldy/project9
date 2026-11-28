@@ -37,6 +37,26 @@ default input modes. The table above shows the default key bindings.
 Applications can inspect and change input modes with `tcgetattr` and
 `tcsetattr`. See [the terminal notes](history/v0.4a.md).
 
+## Visual editing and serial terminal size
+
+The local VGA and framebuffer consoles support ANSI insert and delete line
+commands and deferred wrapping at the right margin. Neatvi disables automatic
+wrapping while editing and restores it when leaving the editor normally.
+
+The serial console receives the same escape sequences as the local display.
+A serial connection does not automatically communicate the host terminal's
+size. Compare `stty size` on the host and guest. If they differ, set the guest
+size to match, for example `stty rows 24 columns 80`. The guest console ioctl
+limits this setting to the local display's geometry. Neatvi also honors explicit
+`LINES` and `COLUMNS` environment overrides, for example
+`LINES=24 COLUMNS=80 vi /root/.xinitrc`. The physical display is not resized by
+these overrides. Prefer xterm or the local framebuffer for visual editing if
+both console displays have different dimensions.
+
+If an editor is killed while in raw mode, use `stty sane` and `clear` after
+returning to the shell. Run `make check-neatvi-terminal` on the development host
+to exercise line editing, screen replay, size overrides and terminal restoration.
+
 ## Immediate console input
 
 The manual pager uses cbreak mode for immediate, unechoed input. The
@@ -62,17 +82,17 @@ kernel reports an incomplete dump.
 ## Framebuffer
 
 The driver selects a 1024×768, 32-bit Bochs VBE display where available.
-The guest draws printable ASCII using the Gallant 12×22 bitmap from NetBSD,
+The guest draws printable ASCII using the Spleen 2.3.0 12×24 bitmap
 in a 12×24 cell. Serial fonts depend on the host terminal. On systems
 without compatible VBE hardware the console uses VGA text mode.
 
 When the adapter exposes at least two screen heights, the framebuffer uses
 two mirrored copies of a circular scanline range. Scrolling clears two
-copies of the new text row and updates the hardware Y offset. It does no
-full-screen framebuffer reads on this path. The single-height fallback
+copies of the new text row and updates the hardware Y offset. The block cursor saves and inverts only its own cell, restoring the
+pixels when it moves. The single-height fallback
 copies changed rows in bulk and leaves identical rows in place.
 The console also skips VGA text cursor I/O while the
 framebuffer is active, updates the cursor once per output batch, and the
 user runtime batches formatted writes.
 
-[NetBSD Gallant source](https://github.com/NetBSD/src/blob/trunk/sys/dev/wsfont/gallant12x22.h) · [License](Gallant-license.txt)
+[Spleen license](Spleen-license.txt)

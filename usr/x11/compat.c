@@ -32,18 +32,6 @@ strcasecmp(const char *a, const char *b)
 }
 
 double
-asin(double x)
-{
-  return atan2(x, sqrt((1 - x) * (1 + x)));
-}
-
-double
-acos(double x)
-{
-  return atan2(sqrt((1 - x) * (1 + x)), x);
-}
-
-double
 hypot(double x, double y)
 {
   x = fabs(x);

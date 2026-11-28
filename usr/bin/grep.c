@@ -72,7 +72,7 @@ match(char *re, char *text)
   return 0;
 }
 
-// matchhere: search for re at beginning of text
+// matchhere search for re at beginning of text
 int matchhere(char *re, char *text)
 {
   for(; *re; re++, text++){

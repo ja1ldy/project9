@@ -69,7 +69,7 @@ void XSetStandardColormap(
     Atom property)		/* XA_RGB_BEST_MAP, etc. */
 {
     Screen *sp;
-    XStandardColormap stdcmap;
+    XStandardColormap stdcmap __attribute__((unused));
 
     sp = _XScreenOfWindow (dpy, w);
     if (!sp) {

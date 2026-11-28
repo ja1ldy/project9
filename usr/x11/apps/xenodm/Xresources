@@ -1,3 +1,21 @@
 ! Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
 xlogin*logoFileName: /usr/X11/share/xenodm/Project9.xpm
-xlogin*logoPadding: 10
+xlogin*logoPadding: 12
+xlogin*background: white
+xlogin*foreground: black
+xlogin*greetColor: black
+xlogin*promptColor: black
+xlogin*failColor: black
+xlogin*hiColor: black
+xlogin*shdColor: black
+xlogin*borderWidth: 1
+xlogin*frameWidth: 1
+xlogin*innerFramesWidth: 1
+xlogin*sepWidth: 0
+xlogin*useShape: false
+xlogin*greeting: Project9
+xlogin*namePrompt: login:\ 
+xlogin*passwdPrompt: password:\ 
+xlogin*fail: Login incorrect
+xlogin*allowNullPasswd: false
+xlogin*echoPasswd: false

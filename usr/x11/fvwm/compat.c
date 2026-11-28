@@ -38,25 +38,6 @@ strncasecmp(const char *a, const char *b, size_t len)
 
 int strcasecmp(const char *a, const char *b) { return strncasecmp(a, b, (size_t)-1); }
 
-int
-execl(const char *path, const char *name, ...)
-{
-  char *args[32];
-  args[0] = (char *)name;
-  va_list ap;
-  va_start(ap, name);
-  for(unsigned i = 1; i < sizeof(args)/sizeof(args[0]); i++){
-    args[i] = va_arg(ap, char *);
-    if(!args[i]){
-      va_end(ap);
-      return execve(path, args, environ);
-    }
-  }
-  va_end(ap);
-  errno = EOVERFLOW;
-  return -1;
-}
-
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <signal.h>

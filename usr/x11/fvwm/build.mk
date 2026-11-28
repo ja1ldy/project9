@@ -6,7 +6,7 @@ FVWM_BUILD := $(BUILD)/fvwm
 FVWM_XLIB := $(FVWM)/vendor/libX11
 FVWM_OPENBSD := $(FVWM)/vendor/openbsd
 FVWM_PROTO := usr/x11/vendor/xorgproto/include
-FVWM_CFLAGS = $(SDK_CFLAGS) -Os -std=gnu99 -DPROJECT9 -fcommon \
+FVWM_CFLAGS = $(SDK_CFLAGS) -O2 -std=gnu99 -DPROJECT9 -fcommon \
   -I$(FVWM)/include -I$(FVWM_XLIB)/include -I$(FVWM_XLIB)/include/X11 \
   -I$(FVWM_XLIB)/src/xcms -I$(FVWM_XLIB)/src/xlibi18n \
   -I$(FVWM_PROTO) -I$(FVWM_BUILD)/include
@@ -92,4 +92,8 @@ $(FVWM_PROGRAM): $(FVWM_OBJS) $(FVWM_BUILD)/colors.o $(SDK)/crt0.o $(SDK)/user.l
 	$(call quiet,LD,$@)
 	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(filter %.o,$^) \
 	  --start-group $(filter %.a,$^) --end-group
+endif
+
+ifdef FVWM_PROGRAM
+$(FVWM_BUILD)/X11/ParseCol.o: $(FVWM_XLIB)/src/p9-rgb.h
 endif

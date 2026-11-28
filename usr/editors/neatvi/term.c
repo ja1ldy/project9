@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -11,33 +12,71 @@
 static struct sbuf *term_sbuf;
 static int rows, cols;
 static struct termios termios;
+static int term_active;
+
+static int term_dimension(const char *name, int fallback)
+{
+	const char *s = getenv(name);
+	char *end;
+	long value;
+	if (!s || !*s)
+		return fallback;
+	value = strtol(s, &end, 10);
+	return !*end && value >= 2 && value <= 1024 ? value : fallback;
+}
+
+static void term_write(const char *s, int len)
+{
+	while (len > 0) {
+		int n = write(1, s, len);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			break;
+		s += n;
+		len -= n;
+	}
+}
 
 void term_init(void)
 {
 	struct winsize win;
 	struct termios newtermios;
-	tcgetattr(0, &termios);
-	newtermios = termios;
-	newtermios.c_lflag &= ~(ICANON | ISIG);
-	newtermios.c_lflag &= ~ECHO;
-	tcsetattr(0, TCSAFLUSH, &newtermios);
-	if (getenv("LINES"))
-		rows = atoi(getenv("LINES"));
-	if (getenv("COLUMNS"))
-		cols = atoi(getenv("COLUMNS"));
-	if (!ioctl(0, TIOCGWINSZ, &win)) {
-		cols = win.ws_col;
-		rows = win.ws_row;
+	if (tcgetattr(0, &termios) < 0) {
+		fprintf(stderr, "vi: cannot read terminal settings\n");
+		exit(1);
 	}
-	cols = cols ? cols : 80;
-	rows = rows ? rows : 25;
-	term_str("\33[m");
+	newtermios = termios;
+	newtermios.c_lflag &= ~(ICANON | ISIG | ECHO);
+	newtermios.c_iflag &= ~IXON;
+	newtermios.c_cc[VMIN] = 1;
+	newtermios.c_cc[VTIME] = 0;
+	if (tcsetattr(0, TCSANOW, &newtermios) < 0) {
+		fprintf(stderr, "vi: cannot set terminal mode\n");
+		exit(1);
+	}
+	term_active = 1;
+	cols = 80;
+	rows = 24;
+	if (!ioctl(0, TIOCGWINSZ, &win)) {
+		if (win.ws_col >= 2 && win.ws_col <= 1024)
+			cols = win.ws_col;
+		if (win.ws_row >= 2 && win.ws_row <= 1024)
+			rows = win.ws_row;
+	}
+	cols = term_dimension("COLUMNS", cols);
+	rows = term_dimension("LINES", rows);
+	term_str("\33[m\33[?7l");
 }
 
 void term_done(void)
 {
+	if (!term_active)
+		return;
+	term_str("\33[m\33[?7h\33[?25h");
 	term_commit();
-	tcsetattr(0, 0, &termios);
+	tcsetattr(0, TCSANOW, &termios);
+	term_active = 0;
 }
 
 void term_suspend(void)
@@ -56,7 +95,7 @@ void term_record(void)
 void term_commit(void)
 {
 	if (term_sbuf) {
-		write(1, sbuf_buf(term_sbuf), sbuf_len(term_sbuf));
+		term_write(sbuf_buf(term_sbuf), sbuf_len(term_sbuf));
 		sbuf_free(term_sbuf);
 		term_sbuf = NULL;
 	}
@@ -67,7 +106,7 @@ static void term_out(char *s)
 	if (term_sbuf)
 		sbuf_str(term_sbuf, s);
 	else
-		write(1, s, strlen(s));
+		term_write(s, strlen(s));
 }
 
 void term_str(char *s)
@@ -104,9 +143,10 @@ void term_pos(int r, int c)
 		c = 0;
 	if (c >= xcols)
 		c = cols - 1;
-	if (r < 0)
-		sprintf(buf, "\r\33[%d%c", abs(c), c > 0 ? 'C' : 'D');
-	else
+	if (r < 0) {
+		if (c > 0)
+			sprintf(buf, "\r\33[%dC", c);
+	} else
 		sprintf(buf, "\33[%d;%dH", r + 1, c + 1);
 	term_out(buf);
 }

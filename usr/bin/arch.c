@@ -2,10 +2,11 @@
 
 #include "types.h"
 #include "user.h"
+#include "version.h"
 
 int
 main(void)
 {
-  printf(1, "%s\n", sizeof(uptr) == 8 ? "x86_64" : "i386");
+  printf(1, "%s\n", PROJECT9_MACHINE);
   return 0;
 }

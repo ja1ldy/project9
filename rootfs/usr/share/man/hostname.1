@@ -6,8 +6,10 @@ SYNOPSIS
 
 DESCRIPTION
     With no arguments, print the contents of /etc/hostname. If that file
-    cannot be opened, print xv6. With a name, replace the file with that
-    name and a newline. Changing the name requires root.
+    cannot be opened, print my.domain. With a name, replace the file with
+    that name and a newline. Names may contain letters, digits, hyphens
+    and dots (up to 63 characters). Each label must start and end with
+    a letter or digit. Changing the name requires root.
 
 FILES
     /etc/hostname    Stored system name.

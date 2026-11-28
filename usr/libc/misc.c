@@ -200,7 +200,7 @@ unsetenv(const char *name)
 }
 
 char *optarg;
-int optind = 1, opterr = 1, optopt;
+int optind = 1, opterr = 1, optopt, optreset;
 
 int
 getopt(int argc, char *const argv[], const char *opts)
@@ -209,8 +209,9 @@ getopt(int argc, char *const argv[], const char *opts)
   const char *match;
   const char *arg;
 
-  if(!optind){
-    optind = 1;
+  if(!optind || optreset){
+    if(!optind) optind = 1;
+    optreset = 0;
     offset = 1;
   }
   optarg = NULL;
@@ -333,29 +334,25 @@ strncat(char *dest, const char *src, size_t size)
   return dest;
 }
 
+#include "../../include/p9hostname.h"
+
 int
 gethostname(char *name, size_t size)
 {
-  if(!size){
-    errno = EINVAL;
-    return -1;
-  }
+  char data[512], host[P9_HOSTNAME_MAX+1];
+  size_t n = 0;
+  int valid = 0;
   FILE *input = fopen("/etc/hostname", "r");
-  if(!input)
-    return -1;
-  if(!fgets(name, size, input)){
+  if(input){
+    n = fread(data, 1, sizeof(data), input);
+    valid = n < sizeof(data) && !ferror(input) && p9_parse_hostname(data, n, host);
     fclose(input);
-    errno = EIO;
-    return -1;
   }
-  int c = fgetc(input);
-  fclose(input);
-  size_t length = strlen(name);
-  if(length && name[length-1] == '\n')
-    name[length-1] = 0;
-  else if(c != EOF && c != '\n'){
+  if(!valid) strcpy(host, P9_DEFAULT_HOSTNAME);
+  if(strlen(host) >= size){
     errno = ERANGE;
     return -1;
   }
+  strcpy(name, host);
   return 0;
 }

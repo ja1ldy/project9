@@ -1,7 +1,15 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
-NOTE: we have stopped maintaining the x86 version of xv6, and switched
-our efforts to the RISC-V version
-(https://github.com/mit-pdos/xv6-riscv.git)
+Project9 is a 32-bit x86 Unix-like system based on xv6.
+The default login shell is pksh; /bin/sh is its compatibility name.
+Use man pksh for shell commands and editing. Run pfetch for system
+information and the original Project9 artwork.
+
+Run startx for Window Maker, or startx --fvwm for FVWM.
+Open xterm and run netsurf -f x for the web browser.
+The default hostname is my.domain; vi, ex and view use nvi.
+See man startx, man tinyx and man netsurf for usage and troubleshooting.
+
+Upstream xv6 acknowledgments:
 
 xv6 is a re-implementation of Dennis Ritchie's and Ken Thompson's Unix
 Version 6 (v6).  xv6 loosely follows the structure and style of v6,
@@ -38,15 +46,3 @@ Wolovick, wxdao, Grant Wu, Jindong Zhang, Icenowy Zheng, and Zou Chang Wei.
 The code in the files that constitute xv6 is
 Copyright 2006-2018 Frans Kaashoek, Robert Morris, and Russ Cox.
 
-ERROR REPORTS
-
-We don't process error reports (see note on top of this file).
-
-BUILDING AND RUNNING XV6
-
-To build xv6 on an x86 ELF machine (like Linux or FreeBSD), run
-"make". On non-x86 or non-ELF machines (like OS X, even on x86), you
-will need to install a cross-compiler gcc suite capable of producing
-x86 ELF binaries (see https://pdos.csail.mit.edu/6.828/).
-Then run "make TOOLPREFIX=i386-jos-elf-". See the Project9 source README
-for the current build and boot instructions.

@@ -15,11 +15,10 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 This grant applies to the Project9 contributions. The xv6 base uses the
-terms below. See Documentation/V6-license.txt for the UNIX V6 ed port
-and Documentation/Gallant-license.txt for the bundled Gallant font.
+terms below. See Documentation/V6-license.txt for the UNIX V6 ed port.
+See Documentation/Spleen-license.txt for the Spleen bitmap font.
 See Documentation/FreeBSD-BTX-license.txt for the FreeBSD boot components.
 See Documentation/NetBSD-LICENSES.txt for the imported NetBSD library code.
-See Documentation/xv6-x86_64-LICENSE.txt for the x86_64 transition code.
 Existing file-specific notices also apply to their original material.
 The TinyX server under usr/x11/vendor/tinyx and the executable linked with
 it are distributed under GPL-3.0-only. See usr/x11/vendor/tinyx/COPYING

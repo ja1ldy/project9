@@ -1,8 +1,6 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 #include <setjmp.h>
-typedef jmp_buf sigjmp_buf;
-#define siglongjmp longjmp
 #define ENXIO ENODEV
 #define ECHOE 0
 #define ECHOK 0

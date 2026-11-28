@@ -43,14 +43,16 @@ memmove(void *dst, const void *src, uint n)
     d += n;
     while(n-- > 0)
       *--d = *--s;
-  } else
-    while(n-- > 0)
-      *d++ = *s++;
+  } else {
+    uint words = n / 4, tail = n % 4;
+    asm volatile("cld; rep movsl" : "+D"(d), "+S"(s), "+c"(words) : : "memory");
+    asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(tail) : : "memory");
+  }
 
   return dst;
 }
 
-// memcpy exists to placate GCC.  Use memmove.
+// memcpy exists to placate gcc use memmove
 void*
 memcpy(void *dst, const void *src, uint n)
 {
@@ -80,7 +82,7 @@ strncpy(char *s, const char *t, int n)
   return os;
 }
 
-// Like strncpy but guaranteed to NUL-terminate.
+// like strncpy but guaranteed to nul terminate
 char*
 safestrcpy(char *s, const char *t, int n)
 {

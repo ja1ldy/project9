@@ -131,6 +131,31 @@ sys_gettimeofday(void)
 }
 
 int
+sys_clock_gettime(void)
+{
+  int id;
+  struct timespec *out, now;
+  if(argint(0, &id) < 0) return -P9_EINVAL;
+  if(id != P9_CLOCK_REALTIME && id != P9_CLOCK_MONOTONIC) return -P9_EINVAL;
+  if(argptrwrite(1, (char**)&out, sizeof(*out)) < 0 || !out) return -P9_EFAULT;
+  if(id == P9_CLOCK_REALTIME){
+    struct timeval tv;
+    if(rtcgettime(&tv) < 0) return -P9_EIO;
+    now.tv_sec = tv.tv_sec;
+    now.tv_nsec = tv.tv_usec * 1000;
+  } else {
+    acquire(&tickslock);
+    uint seconds = monotonic_seconds, fraction = monotonic_ticks;
+    release(&tickslock);
+    if(seconds > 0x7fffffffU) return -P9_EOVERFLOW;
+    now.tv_sec = seconds;
+    now.tv_nsec = fraction * (1000000000 / P9_HZ);
+  }
+  *out = now;
+  return 0;
+}
+
+int
 sys_setsid(void)
 {
   int sid = newsession();
@@ -194,4 +219,50 @@ sys_poll(void)
     }
     release(&tickslock);
   }
+}
+
+int
+sys_pgroup(void)
+{
+  int op,pid,group;
+  if(argint(0,&op)<0 || argint(1,&pid)<0 || argint(2,&group)<0) return -P9_EINVAL;
+  return pgroup(op,pid,group);
+}
+
+int
+sys_sigstate(void)
+{
+  int op,restore;
+  struct p9_sigstate *state;
+  if(argint(0,&op)<0 || argint(1,&restore)<0 || op<P9_SIGSTATE_GET || op>P9_SIGSTATE_PENDING ||
+     (op==P9_SIGSTATE_RESTORE ? argptr(2,(char**)&state,sizeof(*state)) : argptrwrite(2,(char**)&state,sizeof(*state)))<0)
+    return -P9_EINVAL;
+  return sigstate(op,restore,state);
+}
+
+int
+sys_rlimit(void)
+{
+  int resource, set;
+  struct p9_rlimit *r;
+  struct proc *p = myproc();
+  if(argint(0, &resource) < 0 || resource != P9_RLIMIT_NOFILE ||
+     argint(1, &set) < 0 || (set != 0 && set != 1))
+    return -P9_EINVAL;
+  if((set ? argptr(2, (char**)&r, sizeof(*r)) :
+            argptrwrite(2, (char**)&r, sizeof(*r))) < 0)
+    return -P9_EFAULT;
+  if(!set){
+    r->cur = p->fdsoft;
+    r->max = p->fdhard;
+    return 0;
+  }
+  uint cur = r->cur, max = r->max;
+  if(cur > max || max > NOFILE)
+    return -P9_EINVAL;
+  if(max > p->fdhard && p->uid != 0)
+    return -P9_EPERM;
+  p->fdsoft = cur;
+  p->fdhard = max;
+  return 0;
 }

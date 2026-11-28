@@ -9,7 +9,7 @@ Linux kernel source tree where they suit this small xv6 system.
 | --- | --- |
 | `boot/pc/` | BIOS boot sector, FreeBSD BTX runtime, Project9 loader client and artwork |
 | `arch/x86/kernel/` | x86 entry, traps, interrupt controllers, SMP and kernel linker script |
-| `drivers/tty/` | Keyboard, UART, console input, VGA framebuffer and Gallant bitmap |
+| `drivers/tty/` | Keyboard, UART, console input, VGA framebuffer and Spleen bitmap |
 | `drivers/input/` | PS/2 input events and the CMOS clock |
 | `drivers/block/` | Polled ATA block I/O |
 | `fs/` | Ext2, inode cache, pipes, file syscalls and executable loading |
@@ -17,8 +17,8 @@ Linux kernel source tree where they suit this small xv6 system.
 | `mm/` | Physical allocation, page tables and user memory |
 | `include/` | Kernel headers and shared user/kernel interfaces |
 | `usr/init/`, `usr/bin/`, `usr/lib/`, `usr/tests/` | Init, commands, user runtime and xv6 tests |
-| `usr/shell/` | Shell parser, evaluator and variable expansion |
-| `tools/` | Host setup wizard, image builder and offline converter, interrupt-vector generation and debugger config |
+| `usr/shell/` | pksh parser, evaluator, line editor and variable expansion |
+| `tools/` | Host setup wizard, image builder and offline converter, interrupt-vector generation and host tests |
 | `rootfs/` | Guest directory template and static files |
 | `Documentation/` | Host documentation, license texts and historical notes |
 
@@ -26,16 +26,16 @@ Linux kernel source tree where they suit this small xv6 system.
 
 `rootfs/` is the directory template. Empty directories have a `.keep`
 file so they survive a source checkout. Run `make` to assemble
-`build/x86_64/compat-i386/rootfs/` with the compiled binaries and static files. The build
+`build/i386/rootfs/` with the compiled binaries and static files. The build
 omits `.keep` files from the staged tree.
 
-`build/x86_64/compat-i386/rootfs/bin/` contains the universal executables that go
-into the hybrid guest's `/bin`. The standalone i386 profile stages ELF32 executables. The image builder copies the staged directory
-hierarchy into `build/x86_64/compat-i386/fs.factory.img` and initializes the protected
+`build/i386/rootfs/bin/` contains the ELF32 executables installed in `/bin`.
+The image builder copies the staged directory
+hierarchy into `build/i386/fs.factory.img` and initializes the protected
 account database there. Init creates `/dev/console` on first boot.
 
-The VM can use `build/x86_64/install.img` as the local writable guest disk. The default shell
-`PATH` is `/bin`. If root runs `rm /bin/ls`, `ls` stops resolving on
+The VM can use `build/i386/install.img` as the local writable guest disk. The default shell
+`PATH` is `/bin:/usr/bin:/usr/X11/bin`. If root runs `rm /bin/ls`, `ls` stops resolving on
 that disk and stays absent across a reboot. For a reversible test, move
 it to `/tmp/ls.saved` first and move it back afterward. A fresh factory
 image includes the staged `ls` again. A normal source build preserves
@@ -52,7 +52,7 @@ current staged files.
 | `/tmp` | Shared working directory |
 | `/usr/share/man` | Guest manual pages |
 | `/var` | Reserved system directory |
-| `/README` | Historical xv6 README retained on the guest disk |
+| `/README` | Project overview and xv6 acknowledgments |
 
 Ext2 is the root filesystem. Path components can be up to 255 bytes.
 The kernel exposes numeric UID, GID, mode and device information.

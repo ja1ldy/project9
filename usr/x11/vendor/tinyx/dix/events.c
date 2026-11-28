@@ -2400,8 +2400,8 @@ DoFocusEvents(DeviceIntPtr dev, WindowPtr fromWin, WindowPtr toWin, int mode)
                 FocusOutEvents(dev, sprite.win, ROOT, mode, NotifyPointer,
                                TRUE);
             /* Notify all the roots */
-                for (i = 0; i < screenInfo.numScreens; i++)
-                    FocusEvent(dev, FocusOut, mode, out, WindowTable[i]);
+            for (i = 0; i < screenInfo.numScreens; i++)
+                FocusEvent(dev, FocusOut, mode, out, WindowTable[i]);
         }
         else {
             if (IsParent(fromWin, sprite.win))
@@ -2424,8 +2424,8 @@ DoFocusEvents(DeviceIntPtr dev, WindowPtr fromWin, WindowPtr toWin, int mode)
             if (fromWin == PointerRootWin)
                 FocusOutEvents(dev, sprite.win, ROOT, mode, NotifyPointer,
                                TRUE);
-                for (i = 0; i < screenInfo.numScreens; i++)
-                    FocusEvent(dev, FocusOut, mode, out, WindowTable[i]);
+            for (i = 0; i < screenInfo.numScreens; i++)
+                FocusEvent(dev, FocusOut, mode, out, WindowTable[i]);
             if (toWin->parent != NullWindow)
                 (void) FocusInEvents(dev, ROOT, toWin, toWin, mode,
                                      NotifyNonlinearVirtual, TRUE);

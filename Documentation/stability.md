@@ -8,15 +8,18 @@ label applies to the system and boot menu.
 ## Check a disk image
 
 Stop QEMU, then run
-`python3 tools/installimage.py --check build/x86_64/install.img`.
+`python3 tools/installimage.py --check build/i386/install.img`.
 Pass another image path to check another volume. The command uses
-`e2fsck -fn` without changing the image.
+`e2fsck -fn` without changing the image. For an install image it also
+requires the same clean state and creator OS as the kernel. A boot-image
+refresh refuses to repack a dirty root; recover to a separate file first.
 
 Ext2 records an unclean state while changes are pending. A failed write
 or flush returns an I/O error from `sync`, `umount`, and shutdown. A
-faulted volume refuses further writes. A dirty root requires an offline
-check before it can boot. Ext2 has no journal, so an interrupted
-operation can require repair or lose recent changes.
+faulted volume refuses further writes. Fresh Project9 roots have a native
+undo journal, which rolls back interrupted operations at boot. Unjournaled
+dirty roots, corrupt journals and unrelated damage still require offline
+recovery. Recent uncommitted operations may be lost.
 
 While an ATA cache flush is pending, the driver sleeps between status
 checks for up to 3000 kernel ticks. The serial console reports the
@@ -35,6 +38,26 @@ copy. For an install image, attach the copy via a partition-aware host
 loop device and point e2fsck at its ext2 partition. Recovery preserves
 the boot prefix and the bytes after the partition.
 
+## Test boot modes
+
+Run the host-side checks (no QEMU or e2fsprogs required):
+
+```sh
+make check-boot-root
+```
+
+Build a fresh live-capable image and test both boot modes. These tests
+copy their input, check the selected architecture, verify that a RAM-live
+session does not modify the medium, and verify persistence across two disk
+boots with guest `poweroff` and offline filesystem checks. Use pristine
+media without a configured password.
+
+```sh
+make check-native-journal
+make ARCH=i386
+python3 tools/storage-test.py --boot-smoke --media build/i386/install.img
+```
+
 ## Run the stability checks
 
 `stability` tests invalid syscall pointers, allocation rollback,
@@ -48,7 +71,7 @@ checks, malformed exec arguments and headers, read-only page faults,
 private mappings across fork, and credential isolation. On a fresh
 installer test disk, `stability inodes` checks inode exhaustion and reuse.
 
-`python3 tools/storage-test.py --x86-64` boots disposable IDE and AHCI guests from the release
+`python3 tools/storage-test.py` boots disposable IDE and AHCI guests from the release
 image. It checks installation boundaries, reboot persistence, offline
 filesystem integrity, disk and inode exhaustion, and injected read,
 write, directory metadata, and flush failures. The flush test accepts
@@ -57,7 +80,7 @@ both cases the filesystem must report the error and refuse more writes.
 If the dirty marker failed, the test checks that every other sector is
 unchanged. If sync failed, the volume must still be dirty.
 
-The suite also checks refusal of dirty, malformed, or ambiguous roots
+The suite also checks native recovery after a power cut, refusal of malformed or ambiguous roots
 and boots a verified recovery copy. The runner prints the current
 stage, reports the last serial output during long waits, and stops
 immediately when a command returns without its success marker.
@@ -65,8 +88,7 @@ Use `python3 tools/storage-test.py --serial` to watch the guest console.
 The runner saves serial logs on failure or interruption. Use
 `--workdir NEW_DIRECTORY` to keep the disposable images as well, or
 `--timeout 600` to give each guest response more time on a slow host.
-For a run that requires both guest CPUs, use the prebuilt release. Add
-`--x86-64` to select the x86_64 kernel.
+For a run that requires both guest CPUs, use the prebuilt release.
 
 ```sh
 python3 tools/storage-test.py --require-smp
@@ -85,9 +107,7 @@ include the failed expression and source location. Kernel trap reports
 include the faulting instruction and saved registers. Page fault
 reports also include the address that triggered the fault. Keep the
 report and the exact kernel ELF used for the boot. With GNU binutils,
-run `addr2line -f -e KERNEL ADDRESS`. In the hybrid profile the ELF64
-kernel is `build/x86_64/native/kernel.elf` and the ELF32 kernel is
-`build/x86_64/compat-i386/kernel.elf`.
+run `addr2line -f -e KERNEL ADDRESS`. The kernel is `build/i386/kernel.elf`.
 
 A foreground process that quits with the default SIGQUIT action can
 produce a private `core.PID` file in its working directory. Run

@@ -57,7 +57,11 @@ void freeargs(char **, int);
 
 int evaluate(struct command *);
 void report_jobs(int);
-void sh_prompt(void);
+int sh_prompt(char *, int, int);
+int pksh_readline(char *, int, int);
 void sh_chdir(void);
+int pksh_history_add(const char *);
+void pksh_history_init(void);
+void pksh_history_save(const char *);
 
 #endif

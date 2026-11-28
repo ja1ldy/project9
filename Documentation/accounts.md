@@ -21,7 +21,8 @@ file APIs cannot read, modify or link. Each password uses
 PBKDF2-HMAC-SHA-256 with 600,000 rounds and a 16-byte per-record salt.
 The image builder obtains an installation seed from the host's
 `/dev/urandom`. Each password update derives a new salt, and record writes
-are serialized and committed by the xv6 disk log.
+are serialized; the storage backend supplies the filesystem transaction
+mechanism (native undo journal on ext2, xv6 log on the legacy backend).
 
 An ordinary account runs with its own UID and primary GID. The kernel
 checks those IDs against inode permissions. Home directories start at

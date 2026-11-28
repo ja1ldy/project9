@@ -1,8 +1,8 @@
 <!-- Project9 contributions are under ISC. See LICENSE for scope and upstream terms. -->
 
-# Tiny-X desktop preview
+# X11 desktop
 
-Boot the ext2 release under either kernel with a graphical console. Log in
+Boot the ext2 release with a graphical console. Log in
 as root and run:
 
 ```sh
@@ -12,7 +12,7 @@ startx
 ```
 
 `startx` invokes `xinit`. It starts Tiny-X on display `:0` and opens
-FVWM with a terminal running the regular Project9 shell on a PTY. From
+Window Maker. Open xterm from the desktop menu to run the regular Project9 shell on a PTY. From
 that shell, try `stty -a`, `vi /tmp/notes`, `p9font`, `xdpyinfo` and
 `xsetroot -solid '#25495e'`. Select **End X session** from the desktop
 menu or press Ctrl+Alt+Esc to restore the console.
@@ -33,8 +33,9 @@ and `tinyx --check`.
 | `xinit`, `startx` | Start display zero with the terminal, FVWM or an explicitly named client |
 | `fvwm` | OpenBSD's FVWM 2.2.5 core with window frames, focus, movement, resize and a desktop menu |
 | `xterm` | Upstream VT terminal emulator with a Project9 PTY |
-| `p9term` | Shell window with PTY, ASCII fixed-font text, basic VT cursor commands and colors |
-| `vi` | Neatvi 09 port with the vi and ex editing modes |
+| `vi`, `ex`, `view` | nvi2 2.2.2; Neatvi remains available as `neatvi` |
+| `wmaker`, `WPrefs` | Window Maker and its preferences application |
+| `netsurf` | Native graphical web browser |
 | `p9font` | FreeType 2.14.3 TrueType rasterization with the bundled DejaVu Sans Mono font or a local font file |
 | `xdpyinfo` | X11 version and root screen geometry |
 | `xsetroot` | Upstream X.Org root colors and patterns |
@@ -50,7 +51,7 @@ and `tinyx --check`.
 
 The remaining compact display utilities use Project9's protocol client code.
 FVWM, xterm and the imported X.Org clients use X.Org Xlib. The desktop programs are static ELF32
-executables and run on the x86_64 kernel in IA32 compatibility mode.
+executables for the i386 kernel.
 
 Run `clear` to clear the terminal window. `man sleep`, `less /etc/motd`
 and `cat /etc/motd | less` page inside the graphical terminal. Press
@@ -63,8 +64,10 @@ for the old tick-based behavior.
   bind, listen, accept, connect, shutdown, select and poll. Pathname
   unlinking affects future connections while open connections retain
   their endpoints. AF_INET connects in-kernel streams to IPv4
-  `127.0.0.1` on explicit ports. The loopback implementation has no
-  external network or packet-level TCP.
+  `127.0.0.1` on explicit ports. The loopback stream implementation has no
+  external packet-level TCP. Revision 10 adds separate AF_INET UDP
+  datagram sockets and an experimental IPv4 path on em0; X11 continues
+  to use the original local stream implementation.
 * PTYs are allocated by `openpty` or through the named
   `/dev/ptyp0` … `/dev/ptyp7` and `/dev/ttyp0` … `/dev/ttyp7`
   pairs. The slave supports a controlling session, raw and canonical
@@ -84,23 +87,33 @@ for the old tick-based behavior.
 
 ## Writable disks
 
-`make` defaults to a 512 MiB root for a new writable ext2 disk.
-Existing disks retain their size. Set `ROOT_MIB` when building a fresh
-local disk to choose a different size. Use the disk boot option
-on a 512 MiB image. The distribution image uses a separate small root
-so the RAM-live options fit in memory.
+`make` defaults to a 128 MiB universal root partition (124 MiB ext2 and
+4 MiB native undo journal). Disk, direct Live disk and RAM rescue modes use `install.img`.
+Fresh journaled partitions can span supported MBR and ext2 geometry.
+Above 128 MiB use disk or direct Live disk boot rather than RAM rescue. Existing unjournaled images are not converted automatically.
 
-## FVWM session
+## X11 session selection
 
 Plain `startx` runs `$HOME/.xinitrc` when present. The release includes
 `/root/.xinitrc` and a system fallback at `/etc/X11/xinit/xinitrc`.
 Copy the system script to `~/.xinitrc` to customize the session. You can
 also point `XINITRC` to a different script. Keep the session's main
 program in the foreground, for example `exec fvwm -f /etc/fvwmrc`.
+The default script contains `wm=wmaker`; set `wm=fvwm` to select FVWM. An unavailable window manager
+reports an error rather than silently substituting FVWM.
+
+The optional `$HOME/.xserverrc` or `XSERVERRC` selects the server script.
+The system fallback `/etc/X11/xinit/xserverrc` executes Tiny-X and forwards
+its arguments. `startx` retains the upstream xinit command line, for
+example `startx xterm -- :0`. The full upstream startx cookie setup is
+not used because this release uses the protected local display socket,
+not Xauthority authentication.
+
+See [the Window Maker port notes](windowmaker.md) for desktop setup.
 
 Click the desktop or press Ctrl+F12 to open the Project9 menu. Press
 `t` for another terminal, `x` for an xterm, or `e` to end the session.
-`startx --fvwm` selects the system FVWM session. Use `startx --fvwm xterm`
+`startx --fvwm` explicitly selects FVWM, independent of the selected rc. Use `startx --fvwm xterm`
 to launch an xterm in that session, or `startx fvwm -f /path/to/fvwmrc`
 to launch a separate configuration. The optional `--` still separates
 client arguments from X server arguments.
@@ -120,8 +133,7 @@ font handling.
 
 The ext2 release includes X.Org libX11 1.1.5 and upstream xterm patch 412.
 Xterm uses Xt and Athena widgets and opens a Project9 PTY for the shell.
-It runs on the i386 kernel and through IA32 compatibility on the x86_64
-kernel. Start an xterm session with
+It runs on the i386 kernel. Start an xterm session with
 
 ```sh
 startx xterm
@@ -172,8 +184,7 @@ to the display.
 Cooked PTYs enable `OPOST | ONLCR` by default. The slave stream turns a
 line feed into a carriage return followed by a line feed, including echo.
 Raw mode leaves line feeds untouched. PTY writers notify readers at the
-end of a batch and before waiting for space. On scroll, `p9term` redraws
-only cells whose text, color, or cursor changed.
+end of a batch and before waiting for space. xterm is the default X11 terminal.
 
 Tiny-X dispatches buffered X11 requests before waiting for more input.
 It tracks small damage rectangles and copies contiguous full-width
@@ -188,19 +199,32 @@ monitor. Its Project9 backend uses the process snapshot syscall and
 reports online CPUs, free memory and uptime. CPU usage counters and
 load averages are unavailable. Use `top -b -d 1` for one plain-text
 snapshot or `top` at the Project9 console or a VT100-style terminal for
-the interactive view. The release contains native slices for both kernels.
+the interactive view. The release contains i386 executables.
 The default refresh interval is half a second. Use `top -s 2` to sample
 every two seconds.
 
-The SDK includes a narrow `libcurses.a` with window and cursor operations,
-basic attributes, screen updates, input and resize. It follows the public
-behavior of the relevant OpenBSD routines. The terminal database is
-limited to the built-in Project9, ANSI and VT100-compatible entries.
+The installer and top use the private native curses subset for window
+and cursor operations, screen updates, input and resize. The public SDK
+uses the OpenBSD implementation described below.
 
 The Project9 logo and X resource overrides for the Xenodm port are in
-`usr/x11/apps/xenodm`. The release boots to console login while the
-authenticated display-manager handoff is under development.
+`usr/x11/apps/xenodm`. The resources specify a flat black-and-white
+login widget and retain the original XPM. They are source assets only,
+not a built or installed display manager. The release continues to boot
+to console login; the X server authorization and secure authenticated
+session handoff must be implemented and verified before enabling XDM.
 
-On the x86_64 QEMU guest, leaving FVWM with both terminals open can
-fault the console shell and return to the login prompt. Standalone
-xterm sessions returned to the console in the QEMU tests.
+
+The SDK includes the supplied OpenBSD ncurses 6.4 source as the narrow
+character `libcurses.a` with standard headers. The former
+`libopenbsd-curses.a` name and `include/openbsd-curses` headers remain
+compatible. `cursestest` exercises the upstream library and the project9
+terminfo entry. The framebuffer console reports its actual geometry,
+and supports nondestructive backspace and CSI erase characters. Test
+with arrow keys and q to exit in the native graphical console or xterm.
+Wide-character support and the terminal database compiler remain unported.
+
+## Performance and browser troubleshooting
+
+See [NetSurf and desktop performance](netsurf.md) for the shadow framebuffer,
+CPU optimizations, offline browser test, host regression checks and KVM options.

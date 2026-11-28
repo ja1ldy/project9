@@ -27,6 +27,7 @@
 
 #include <string.h>
 #include "fb.h"
+#include <stdint.h>
 
 #define InitializeShifts(sx,dx,ls,rs) { \
     if (sx != dx) { \
@@ -56,7 +57,6 @@ fbBlt(FbBits * srcLine,
     FbBits bits, bits1;
     int n, nmiddle;
     Bool destInvarient;
-    int careful;
     int startbyte, endbyte;
 
     FbDeclareMergeRop();
@@ -67,11 +67,7 @@ fbBlt(FbBits * srcLine,
         return;
     }
 
-    careful = !((srcLine < dstLine && srcLine + width * (bpp>>3) > dstLine) ||
-    		(dstLine < srcLine && dstLine + width * (bpp>>3) > srcLine)) ||
-    		(bpp & 7);
-
-    if (alu == GXcopy && pm == FB_ALLONES && !careful &&
+    if (alu == GXcopy && pm == FB_ALLONES &&
         !(srcX & 7) && !(dstX & 7) && !(width & 7)) {
         int i;
         CARD8 *tmpsrc = (CARD8 *) srcLine;
@@ -85,10 +81,28 @@ fbBlt(FbBits * srcLine,
 
         if (!upsidedown)
             for (i = 0; i < height; i++)
-                memcpy(tmpdst + i * dstStride, tmpsrc + i * srcStride, width);
+                {
+                    CARD8 *d = tmpdst + i * dstStride;
+                    CARD8 *s = tmpsrc + i * srcStride;
+                    if ((uintptr_t)d >= (uintptr_t)s && (uintptr_t)d - (uintptr_t)s < (unsigned)width)
+                        memmove(d, s, width);
+                    else if ((uintptr_t)s >= (uintptr_t)d && (uintptr_t)s - (uintptr_t)d < (unsigned)width)
+                        memmove(d, s, width);
+                    else
+                        memcpy(d, s, width);
+                }
         else
             for (i = height - 1; i >= 0; i--)
-                memcpy(tmpdst + i * dstStride, tmpsrc + i * srcStride, width);
+                {
+                    CARD8 *d = tmpdst + i * dstStride;
+                    CARD8 *s = tmpsrc + i * srcStride;
+                    if ((uintptr_t)d >= (uintptr_t)s && (uintptr_t)d - (uintptr_t)s < (unsigned)width)
+                        memmove(d, s, width);
+                    else if ((uintptr_t)s >= (uintptr_t)d && (uintptr_t)s - (uintptr_t)d < (unsigned)width)
+                        memmove(d, s, width);
+                    else
+                        memcpy(d, s, width);
+                }
 
         return;
     }

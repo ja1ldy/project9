@@ -519,7 +519,7 @@ void
 ProcessCommandLine(int argc, char *argv[])
 {
     int i, skip;
-    int tcp = 0;
+    int tcp __attribute__((unused)) = 0;
 
     defaultKeyboardControl.autoRepeat = TRUE;
 

@@ -1,0 +1,14 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+HTTPGET(1)
+
+NAME
+    httpget - retrieve a raw HTTP response over IPv4 TCP
+
+SYNOPSIS
+    httpget host [path [port]]
+
+DESCRIPTION
+    Send an HTTP/1.0 GET and write the complete response including headers
+    to standard output. The default path is / and port is 80. This is a
+    diagnostic client, not a browser or a validated file downloader.
+    No TLS, redirects, chunk decoding, or HTTP status validation is done.

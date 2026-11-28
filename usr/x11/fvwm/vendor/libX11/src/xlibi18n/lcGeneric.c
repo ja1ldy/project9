@@ -430,12 +430,13 @@ read_charset_define(
     char name[BUFSIZ];
     XlcCharSet charsetd;
     char **value;
-    int num, new;
+    int num, new = 0;
     XlcSide side = XlcUnknown;
     char *tmp;
 
     for (i=0; ; i++) { /* loop start */
         charsetd = 0;
+        new = 0;
         sprintf(csd, "csd%d", i);
 
         /* charset_name  */
@@ -469,6 +470,8 @@ read_charset_define(
             else
                 break;
         }
+        if (charsetd == NULL)
+            continue;
         if (new) {
             tmp = (char *)Xmalloc(strlen(cset_name)+1);
             if (tmp == NULL)

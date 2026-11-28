@@ -168,7 +168,7 @@ void SendDataToModule(XEvent *eventp,Window w,FvwmWindow *tmp_win,
   struct moduleInfoList *t;
   char *message,msg2[32];
   extern char *IconPath;
-  extern char *PixmapPath;
+  extern char *PixmapPath __attribute__((unused));
   size_t len;
 
   if (IconPath && strlen(IconPath))

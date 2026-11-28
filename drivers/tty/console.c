@@ -186,6 +186,7 @@ kassert_fail(const char *expr, const char *file, int line)
 #define CRTPORT 0x3d4
 static ushort *crt = (ushort*)P2V(0xb8000);
 static int cga_pos, cga_saved, cga_attr = 0x0700;
+static int cga_wrap = 1, cga_pending;
 
 static void
 cgacursor(void)
@@ -207,8 +208,10 @@ static void
 cgactl(int cmd, int a, int b)
 {
   int col = cga_pos % TTY_COLS, row = cga_pos / TTY_COLS;
-  int first, last;
+  int first, last, lines;
 
+  if(cmd != SCREEN_SAVE && cmd != SCREEN_CURSOR)
+    cga_pending = 0;
   switch(cmd){
   case SCREEN_SET:
     col = a < 0 ? col : screenbound(a, TTY_COLS);
@@ -227,7 +230,28 @@ cgactl(int cmd, int a, int b)
     break;
   case SCREEN_CURSOR:
     outb(CRTPORT, 10);
-    outb(CRTPORT+1, a ? 0x0e : 0x20);
+    outb(CRTPORT+1, a ? 0 : 0x20);
+    break;
+  case SCREEN_WRAP:
+    cga_wrap = !!a;
+    break;
+  case SCREEN_INSERT_LINES: case SCREEN_DELETE_LINES:
+    lines = a < TTY_ROWS-row ? a : TTY_ROWS-row;
+    first = row * TTY_COLS;
+    last = TTY_ROWS * TTY_COLS;
+    if(cmd == SCREEN_INSERT_LINES){
+      memmove(crt + first + lines * TTY_COLS, crt + first,
+              (last - first - lines * TTY_COLS) * sizeof(*crt));
+      cgaerase(first, first + lines * TTY_COLS);
+    } else {
+      memmove(crt + first, crt + first + lines * TTY_COLS,
+              (last - first - lines * TTY_COLS) * sizeof(*crt));
+      cgaerase(last - lines * TTY_COLS, last);
+    }
+    cga_pos = first;
+    break;
+  case SCREEN_ERASE:
+    cgaerase(cga_pos, cga_pos + (a < TTY_COLS-col ? a : TTY_COLS-col));
     break;
   case SCREEN_DISPLAY: case SCREEN_LINE:
     if(a < 0 || a > 2)
@@ -241,30 +265,51 @@ cgactl(int cmd, int a, int b)
 }
 
 static void
-cgaputc(int c)
+cganextline(void)
 {
-  if(c == 0x0c){
-    cgaerase(0, TTY_COLS * TTY_ROWS);
-    cga_pos = 0;
-  } else if(c == '\n'){
-    cga_pos += TTY_COLS - cga_pos % TTY_COLS;
-  } else if(c == '\r'){
-    cga_pos -= cga_pos % TTY_COLS;
-  } else if(c == BACKSPACE){
-    if(cga_pos > 0)
-      crt[--cga_pos] = ' ' | cga_attr;
-  } else if(c == '\t'){
-    do {
-      cgaputc(' ');
-    } while(cga_pos % 8);
-    return;
-  } else {
-    crt[cga_pos++] = (c & 0xff) | cga_attr;
-  }
+  cga_pos += TTY_COLS - cga_pos % TTY_COLS;
   if(cga_pos >= TTY_COLS * TTY_ROWS){
     memmove(crt, crt+TTY_COLS, sizeof(*crt)*TTY_COLS*(TTY_ROWS-1));
     cga_pos -= TTY_COLS;
     cgaerase(cga_pos, TTY_COLS * TTY_ROWS);
+  }
+}
+
+static void
+cgaputc(int c)
+{
+  int pending = cga_pending;
+
+  cga_pending = 0;
+  if(c == 0x0c){
+    cgaerase(0, TTY_COLS * TTY_ROWS);
+    cga_pos = 0;
+  } else if(c == '\n'){
+    cganextline();
+  } else if(c == '\r'){
+    cga_pos -= cga_pos % TTY_COLS;
+  } else if(c == BACKSPACE){
+    if(pending)
+      crt[cga_pos] = ' ' | cga_attr;
+    else if(cga_pos > 0)
+      crt[--cga_pos] = ' ' | cga_attr;
+  } else if(c == '\t'){
+    int col = cga_pos % TTY_COLS;
+    int n = 8 - col % 8;
+    if(n > TTY_COLS-col)
+      n = TTY_COLS-col;
+    cga_pending = pending;
+    while(n--)
+      cgaputc(' ');
+    return;
+  } else {
+    if(pending)
+      cganextline();
+    crt[cga_pos] = (c & 0xff) | cga_attr;
+    if(cga_pos % TTY_COLS == TTY_COLS-1)
+      cga_pending = cga_wrap;
+    else
+      cga_pos++;
   }
   cgacursor();
 }
@@ -317,132 +362,7 @@ style(int code)
     cga_attr = ((vga[fore&7] | (fore&8)) << 8) | (vga[back&7] << 12);
 }
 
-static void
-sequence(int c, int *params, int count, int private)
-{
-  int a = params[0], n = a ? a : 1;
-  int b = count > 1 && params[1] ? params[1] : 1;
-  int i;
-
-  if(private){
-    if(count == 1 && a == 25 && (c == 'h' || c == 'l'))
-      displayctl(SCREEN_CURSOR, c == 'h', 0);
-    return;
-  }
-  switch(c){
-  case 'A': displayctl(SCREEN_MOVE, 0, -n); break;
-  case 'B': displayctl(SCREEN_MOVE, 0, n); break;
-  case 'C': displayctl(SCREEN_MOVE, n, 0); break;
-  case 'D': displayctl(SCREEN_MOVE, -n, 0); break;
-  case 'E': case 'F':
-    displayctl(SCREEN_MOVE, 0, c == 'E' ? n : -n);
-    displayctl(SCREEN_SET, 0, -1);
-    break;
-  case 'G': displayctl(SCREEN_SET, n-1, -1); break;
-  case 'd': displayctl(SCREEN_SET, -1, n-1); break;
-  case 'H': case 'f': displayctl(SCREEN_SET, b-1, n-1); break;
-  case 'J': displayctl(SCREEN_DISPLAY, a, 0); break;
-  case 'K': displayctl(SCREEN_LINE, a, 0); break;
-  case 's': displayctl(SCREEN_SAVE, 0, 0); break;
-  case 'u': displayctl(SCREEN_RESTORE, 0, 0); break;
-  case 'm':
-    for(i = 0; i < count; i++){
-      // skip extended color arguments rather than treating them as standalone styles
-      if(params[i] == 38 || params[i] == 48){
-        if(i+1 < count && params[i+1] == 5)
-          i += 2;
-        else if(i+1 < count && params[i+1] == 2)
-          i += 4;
-        else
-          i++;
-      } else {
-        style(params[i]);
-      }
-    }
-    break;
-  }
-}
-
-// keep escape parsing local while the serial terminal gets the original bytes
-static void
-displayputc(int c)
-{
-  static int state, params[16], count, skip, private;
-
-  // swallow terminal strings until bell or the string terminator
-  if(state >= 3 && c != 0x0c){
-    if(c == 7 || c == 0x18 || c == 0x1a || (state == 4 && c == 0x5c))
-      state = 0;
-    else
-      state = c == 0x1b ? 4 : 3;
-    return;
-  }
-  if(c == 0x1b){
-    state = 1;
-    return;
-  }
-  if(c == 0x0c)
-    state = 0;
-  if(state == 1){
-    state = 0;
-    if(c == '['){
-      state = 2;
-      count = 1;
-      params[0] = 0;
-      skip = private = 0;
-      return;
-    }
-    if(c == ']' || c == 'P' || c == '_' || c == '^'){
-      state = 3;
-      return;
-    }
-    if(c == '7' || c == '8'){
-      displayctl(c == '7' ? SCREEN_SAVE : SCREEN_RESTORE, 0, 0);
-      return;
-    }
-    if(c == 'c'){
-      style(0);
-      displayctl(SCREEN_CURSOR, 1, 0);
-      c = 0x0c;
-    } else {
-      return;
-    }
-  } else if(state == 2){
-    if(c >= '0' && c <= '9'){
-      if(params[count-1] < 1000)
-        params[count-1] = params[count-1] * 10 + c - '0';
-      return;
-    }
-    if(c == ';'){
-      if(count < NELEM(params))
-        params[count++] = 0;
-      else
-        skip = 1;
-      return;
-    }
-    if(c == '?' && count == 1 && params[0] == 0 && !private){
-      private = 1;
-      return;
-    }
-    if(c == 0x18 || c == 0x1a){
-      state = 0;
-      return;
-    }
-    if(c < '@' || c > '~'){
-      skip = 1;
-      return;
-    }
-    state = 0;
-    if(!skip)
-      sequence(c, params, count, private);
-    return;
-  }
-
-  if(fbactive())
-    fbputc(c);
-  else
-    cgaputc(c);
-}
+#include "console-escape.inc"
 
 void
 consputc(int c)
@@ -480,7 +400,7 @@ static struct {
   int pid;
 } cbreak;
 
-#define C(x)  ((x)-'@')  // Control-x
+#define C(x)  ((x)-'@')  // control x
 
 // keep literal control bytes distinct from the eof marker
 #define QUOTED 0x100
@@ -749,8 +669,10 @@ cbreakread(int pid, char *dst, int n, int nonblock)
   while(cbreak.pid != pid || cbreak.r == cbreak.w){
     if(nonblock)
       return -P9_EAGAIN;
-    if(ttyinputowner(0) != pid || sleepintr(&cbreak.r, &cons.lock) < 0)
+    if(ttyinputowner(0) != pid)
       return -1;
+    if(sleepintr(&cbreak.r, &cons.lock) < 0)
+      return -P9_EINTR;
   }
   if(ttyinputowner(0) != pid)
     return -1;
@@ -789,7 +711,7 @@ consoleread(struct inode *ip, char *dst, int n, uint off, int nonblock)
         break;
       if(sleepintr(&input.r, &cons.lock) < 0){
         if(n == target)
-          n = target + 1;
+          n = target + P9_EINTR;
         break;
       }
       continue;
@@ -871,10 +793,15 @@ consoleinit(void)
   int cols, rows;
 
   fbtextsize(&cols, &rows);
-  if(viewport.ws_col > cols)
-    viewport.ws_col = cols;
-  if(viewport.ws_row > rows)
-    viewport.ws_row = rows;
+  viewport.ws_col = cols;
+  viewport.ws_row = rows;
+  if(!fbactive()){
+    outb(CRTPORT, 9);
+    int bottom = inb(CRTPORT+1) & 0x1f;
+    outb(CRTPORT, 11);
+    outb(CRTPORT+1, bottom);
+    cgactl(SCREEN_CURSOR, 1, 0);
+  }
   initlock(&cons.lock, "console");
   devsw[CONSOLE].write = consolewrite;
   devsw[CONSOLE].read = consoleread;

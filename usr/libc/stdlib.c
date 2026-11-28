@@ -124,10 +124,29 @@ strerror(int error)
   case ENOTTY: return "Inappropriate ioctl";
   case ESPIPE: return "Illegal seek";
   case EOVERFLOW: return "Value too large";
+  case EINPROGRESS: return "Operation in progress";
+  case EALREADY: return "Operation already in progress";
+  case EILSEQ: return "Illegal byte sequence";
   case ENOSPC: return "No space left on device";
   case EPIPE: return "Broken pipe";
   case ERANGE: return "Result out of range";
   case ENOSYS: return "Function not supported";
+  case ESRCH: return "No such process";
+  case E2BIG: return "Argument list too long";
+  case ENFILE: return "File table overflow";
+  case ENOTSOCK: return "Socket operation on non-socket";
+  case EAFNOSUPPORT: return "Address family not supported";
+  case EADDRINUSE: return "Address already in use";
+  case EADDRNOTAVAIL: return "Cannot assign requested address";
+  case EISCONN: return "Socket is already connected";
+  case ENOTCONN: return "Socket is not connected";
+  case ECONNRESET: return "Connection reset by peer";
+  case ECONNREFUSED: return "Connection refused";
+  case EMSGSIZE: return "Message too long";
+  case ENOPROTOOPT: return "Protocol option not supported";
+  case ENETUNREACH: return "Network is unreachable";
+  case ETIMEDOUT: return "Operation timed out";
+  case EHOSTUNREACH: return "No route to host";
   default: return "Unknown error";
   }
 }

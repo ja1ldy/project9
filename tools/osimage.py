@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import legacyimage
 from installimage import partition
+from p9journal import provision
 
 MIB = 1024 * 1024
 SECTOR = 512
@@ -219,10 +220,17 @@ def inode_attributes(image, entries, debugfs, work):
         raise ValueError(result.stderr.decode(errors="replace").strip())
 
 
+def max_root_mib(block):
+    # the kernel supports 32768 ext2 groups and a 32 bit sector address space
+    return min(32768 * block * 8 * block // MIB, 2097146)
+
+
 def build_image(output, stage, size, block, mkfs, fsck, legacy_check=None,
-                *, debugfs="debugfs", filesystem="ext2", entries=None, migrate=False, replace=False):
-    if filesystem == "ext2" and (block not in FORMATS or not 8 <= size <= 4096):
-        raise ValueError("choose 8–4096 MiB and a 1024, 2048 or 4096 byte block size")
+                *, debugfs="debugfs", filesystem="ext2", entries=None, migrate=False, replace=False, journal=False):
+    if filesystem == "ext2" and (block not in FORMATS or not 8 <= size <= max_root_mib(block)):
+        raise ValueError("size exceeds ext2 group or MBR geometry or block size is unsupported")
+    if journal and (filesystem != "ext2" or not 12 <= size <= max_root_mib(block)):
+        raise ValueError("journal-enabled images require ext2 and at least 12 MiB within supported geometry")
     supplied = entries is not None
     if not supplied:
         entries = factory(stage)
@@ -239,15 +247,17 @@ def build_image(output, stage, size, block, mkfs, fsck, legacy_check=None,
         fd = os.open(image, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "wb") as stream:
             if filesystem == "ext2":
-                stream.truncate(size * MIB)
+                stream.truncate((size - (4 if journal else 0)) * MIB)
         if filesystem == "ext2":
             tree = work / "tree"
             stage_tree(tree, entries)
             # optional directory file type bytes are omitted so device placeholders can be converted
             run(mkfs, "-q", "-F", "-t", "ext2", "-b", str(block), "-m", "0",
-                "-O", "none,sparse_super,large_file", "-d", tree, image)
+                "-o", "linux", "-O", "none,sparse_super,large_file", "-d", tree, image)
             inode_attributes(image, entries, debugfs, work)
             run(fsck, "-fn", image)
+            if journal:
+                provision(image)
         else:
             legacyimage.save(image, entries)
             run(legacy_check, image)
@@ -281,6 +291,7 @@ def main():
     parser.add_argument("--debugfs", default="debugfs")
     parser.add_argument("--filesystem", choices=FILESYSTEMS, default="ext2")
     parser.add_argument("--migrate", action="store_true")
+    parser.add_argument("--journal", action="store_true")
     parser.add_argument("--check-root", action="store_true")
     args = parser.parse_args()
     if args.check_root:
@@ -288,7 +299,7 @@ def main():
     else:
         build_image(args.image, args.stage, args.size, args.block,
                     args.mke2fs, args.e2fsck, args.legacy_check, debugfs=args.debugfs,
-                    filesystem=args.filesystem, migrate=args.migrate)
+                    filesystem=args.filesystem, migrate=args.migrate, journal=args.journal)
 
 
 if __name__ == "__main__":

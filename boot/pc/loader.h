@@ -8,7 +8,7 @@
 #define BIOS_CARRY 0x0001
 #define BIOS_ZERO  0x0040
 
-enum boot_action { BOOT_DISK, BOOT_LIVE, BOOT_X86_64, BOOT_X86_64_LIVE };
+enum boot_action { BOOT_DISK, BOOT_LIVE, BOOT_RAM };
 
 struct bios_regs {
   uint ctl, addr, es, ds, fs, gs;
@@ -33,10 +33,9 @@ int boot_video_menu(const char *const *, int, int);
 void boot_video_selection(const char *const *, int, int);
 void boot_video_status(const char *);
 uint load_kernel(uint);
-uint load_kernel64(uint);
-int boot_has_kernel64(uint);
-int long_mode_available(void);
 int boot_root(uint, int);
+extern int boot_text_mode;
 int boot_hardware(void);
+void boot_graphics(void);
 
 #endif

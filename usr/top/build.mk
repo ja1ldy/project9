@@ -17,23 +17,4 @@ $(TOP32): $(TOP_OBJS) $(SDK)/crt0.o $(SDK)/user.ld $(SDK)/libcurses.a $(SDK)/lib
 	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(filter %.o,$^) \
 	  --start-group $(filter %.a,$^) --end-group
 
-ifdef KERNEL64
-TOP64 := $(WIDE)/bin/top
-TOP64_OBJS := $(patsubst $(TOP)/%.c,$(WIDE)/top/%.o,$(TOP_SOURCES))
-
-$(TOP64_OBJS): $(WIDE)/top/%.o: $(TOP)/%.c $(SDK)/include/.ready $(TOP)/build.mk
-	$(Q)mkdir -p $(@D)
-	$(call quiet,CC,$@)
-	$(Q)$(CC64) $(SDK64_CFLAGS) $(TOP_CFLAGS) -c -o $@ $<
-
-$(TOP64): $(SDK64)/crt0.o $(TOP64_OBJS) $(WIDE)/usr/curses/screen.o $(SDK64)/libc.a usr/arch/x86_64/user.ld
-	$(Q)mkdir -p $(@D)
-	$(call quiet,LD,$@)
-	$(Q)$(USER64_LINK) -T usr/arch/x86_64/user.ld -o $@ $(filter %.o %.a,$^)
-
-$(TOP_PROGRAM): $(TOP32) $(TOP64) tools/fatpack.py
-	$(Q)mkdir -p $(@D)
-	$(call quiet,PACK,$@)
-	$(Q)$(PYTHON) tools/fatpack.py $@ $< $(word 2,$^)
-endif
 endif

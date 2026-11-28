@@ -33,6 +33,7 @@ struct account_info {
 };
 
 int accountinfo(int, struct account_info*);
+int account_install_seed(const void *, unsigned int, unsigned char *);
 
 int readline(char*, int);
 int readpassword(const char*, char*);

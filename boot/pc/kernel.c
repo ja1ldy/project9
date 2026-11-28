@@ -10,6 +10,9 @@
 #define PACKET_ADDR 0x8000
 #define BOUNCE_ADDR 0x8200
 #define BOUNCE_BLOCKS 7
+#define RAM_BOUNCE_ADDR 0x40000
+#define RAM_BOUNCE_BLOCKS 127
+#define RAM_BOUNCE_MIN_KIB 384
 #define MAX_SEGMENTS 16
 
 struct packet {
@@ -20,31 +23,16 @@ struct packet {
 
 struct kernel_info {
   uint magic, bytes;
-  uint offset64, size64, size32;
-};
-
-typedef unsigned long long quad;
-struct elf64 {
-  uint magic;
-  uchar ident[12];
-  ushort type, machine;
-  uint version;
-  quad entry, phoff, shoff;
-  uint flags;
-  ushort ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
-};
-
-struct segment64 {
-  uint type, flags;
-  quad offset, vaddr, paddr, filesz, memsz, align;
 };
 
 _Static_assert(sizeof(struct packet) == 16, "bad bios packet layout");
-_Static_assert(sizeof(struct elf64) == 64 && sizeof(struct segment64) == 56,
-               "bad elf64 header layout");
-
+_Static_assert((RAM_BOUNCE_ADDR & 0xffff) == 0 && RAM_BOUNCE_BLOCKS*BOOT_SECTOR_SIZE <= 65536,
+               "ram bounce buffer crosses a bios boundary");
+_Static_assert(RAM_BOUNCE_ADDR >= BOOTHW_ADDR+sizeof(struct boothw) &&
+               RAM_BOUNCE_ADDR+RAM_BOUNCE_BLOCKS*BOOT_SECTOR_SIZE+65536 <= RAM_BOUNCE_MIN_KIB*1024,
+               "ram bounce buffer overlaps boot state or stack reserve");
 static int
-read_blocks(uint disk, uint lba, uint blocks)
+read_at(uint disk, uint lba, uint blocks, uint address)
 {
   struct packet *packet = physical(PACKET_ADDR);
   int tries;
@@ -54,7 +42,7 @@ read_blocks(uint disk, uint lba, uint blocks)
     packet->reserved = 0;
     packet->sectors = blocks;
     packet->offset = 0;
-    packet->segment = BOUNCE_ADDR >> 4;
+    packet->segment = address >> 4;
     packet->lba = lba;
     packet->high = 0;
     bios(0x13, 0x4200, 0, disk);
@@ -66,6 +54,35 @@ read_blocks(uint disk, uint lba, uint blocks)
     __v86int();
   }
   return -1;
+}
+
+static int
+read_blocks(uint disk, uint lba, uint blocks)
+{
+  return read_at(disk, lba, blocks, BOUNCE_ADDR);
+}
+
+static void
+copy_sectors(uchar *dst, const uchar *src, uint sectors)
+{
+  uint words = sectors * (BOOT_SECTOR_SIZE / 4);
+#ifdef __i386__
+  asm volatile("cld; rep movsl" : "+D"(dst), "+S"(src), "+c"(words) : : "memory", "cc");
+#else
+  for(uint i = 0; i < words * 4; i++)
+    dst[i] = src[i];
+#endif
+}
+
+static void
+ram_progress(uint percent)
+{
+  char message[] = "RAM root: 000%\n";
+  message[10] = '0' + percent / 100;
+  message[11] = '0' + percent / 10 % 10;
+  message[12] = '0' + percent % 10;
+  puts_screen(message);
+  puts_serial(message);
 }
 
 static int
@@ -151,7 +168,7 @@ load_kernel(uint disk)
 
   if(!payloads(disk, &info))
     return 0;
-  bytes = info.size32 && info.size32 <= info.bytes ? info.size32 : info.bytes;
+  bytes = info.bytes;
   if(bytes < sizeof(elf) ||
      read_bytes(disk, &elf, 0, sizeof(elf)) < 0)
     return 0;
@@ -176,105 +193,86 @@ load_kernel(uint disk)
   return elf.entry;
 }
 
-static int
-payload64(uint disk, struct kernel_info *info)
-{
-  return payloads(disk, info) && info->size32 && info->size32 <= info->offset64 &&
-         info->offset64 % BOOT_SECTOR_SIZE == 0 && info->size64 >= sizeof(struct elf64) &&
-         in_file(info->offset64, info->size64, info->bytes);
-}
-
 int
-boot_has_kernel64(uint disk)
-{
-  struct kernel_info info;
-
-  return long_mode_available() && payload64(disk, &info);
-}
-
-uint
-load_kernel64(uint disk)
-{
-  struct kernel_info info;
-  struct elf64 elf;
-  struct segment64 ph[MAX_SEGMENTS];
-  uint count, start = 0;
-
-  if(!payload64(disk, &info) ||
-     read_bytes(disk, &elf, info.offset64, sizeof(elf)) < 0 ||
-     elf.magic != ELF_MAGIC || elf.ident[0] != 2 || elf.ident[1] != 1 ||
-     elf.ident[2] != 1 || elf.version != 1 || elf.type != 2 || elf.machine != 62 ||
-     elf.ehsize != sizeof(elf) || elf.phentsize != sizeof(ph[0]) ||
-     !elf.phnum || elf.phnum > MAX_SEGMENTS)
-    return 0;
-  count = elf.phnum * sizeof(ph[0]);
-  if(elf.phoff > info.size64 || !in_file(elf.phoff, count, info.size64) ||
-     read_bytes(disk, ph, info.offset64 + elf.phoff, count) < 0)
-    return 0;
-  for(uint i = 0; i < elf.phnum; i++){
-    const struct segment64 *p = &ph[i];
-    if(p->type != ELF_PROG_LOAD)
-      continue;
-    if(p->paddr < EXTMEM || p->paddr >= BOOT_KERNEL_LIMIT ||
-       p->memsz > BOOT_KERNEL_LIMIT - p->paddr || p->filesz > p->memsz ||
-       p->offset > info.size64 || !in_file(p->offset, p->filesz, info.size64))
-      return 0;
-    for(uint j = 0; j < i; j++)
-      if(ph[j].type == ELF_PROG_LOAD && ph[j].memsz && p->memsz &&
-         p->paddr < ph[j].paddr + ph[j].memsz && ph[j].paddr < p->paddr + p->memsz)
-        return 0;
-    if((p->flags & ELF_PROG_FLAG_EXEC) && p->vaddr == p->paddr &&
-       elf.entry >= p->paddr && elf.entry - p->paddr < p->filesz)
-      start = elf.entry;
-  }
-  if(!start)
-    return 0;
-  for(uint i = 0; i < elf.phnum; i++){
-    const struct segment64 *p = &ph[i];
-    if(p->type != ELF_PROG_LOAD)
-      continue;
-    uchar *dst = physical(p->paddr);
-    if(read_bytes(disk, dst, info.offset64 + p->offset, p->filesz) < 0)
-      return 0;
-    for(uint j = p->filesz; j < p->memsz; j++)
-      dst[j] = 0;
-  }
-  return start;
-}
-
-
-int
-boot_root(uint disk, int live)
+boot_root(uint disk, int mode)
 {
   struct boothw *hw = physical(BOOTHW_ADDR);
   const uchar *buffer = physical(BOUNCE_ADDR);
-  uint tag, first, count, copied, n, i;
+  uint tag, first, count, copied, n;
+  uint address, maximum, next_report = 10;
   uchar *dst;
 
   hw->bios_drive = disk;
-  if(read_blocks(disk, 0, 1) < 0 ||
-     !install_partition(buffer, &tag, &first, &count))
-    return live ? -1 : 0;
+  hw->live_media = mode != BOOT_DISK;
+  hw->ram_root_bytes = 0;
+  if(read_blocks(disk, 0, 1) < 0){
+    puts_serial("Cannot read boot disk partition table\n");
+    puts_screen("Cannot read boot disk partition table\n");
+    return -1;
+  }
+  if(!install_partition(buffer, &tag, &first, &count)){
+    if(mode != BOOT_DISK || (buffer[INSTALL_MARK_OFFSET] == (INSTALL_MARK & 255) &&
+                buffer[INSTALL_MARK_OFFSET+1] == (INSTALL_MARK >> 8))){
+      puts_serial("Missing or invalid Project9 ext2 install partition\n");
+      puts_screen("Missing or invalid Project9 ext2 install partition\n");
+      return -1;
+    }
+    return 0; // legacy disk boot has no install partition
+  }
   hw->root_tag = tag;
   hw->root_lba = first;
   hw->root_sectors = count;
-  if(!live)
+  if(mode != BOOT_RAM){
+    puts_serial("Booting directly from storage\n");
+    puts_screen("Booting directly from storage\n");
     return 0;
-  if(count > INSTALL_RAM_MAX / BOOT_SECTOR_SIZE ||
-     hw->memend < INSTALL_RAM_BASE + count * BOOT_SECTOR_SIZE + 8U*1024*1024)
+  }
+  if(count > INSTALL_RAM_MAX / BOOT_SECTOR_SIZE){
+    puts_serial("RAM root exceeds 128 MiB; use disk boot or rebuild with ROOT_MIB=128\n");
+    puts_screen("RAM root exceeds 128 MiB; use disk boot or rebuild with ROOT_MIB=128\n");
     return -1;
+  }
+  // the kernel cannot use memory above phystop even if bios reports more
+  uint limit = hw->memend < PHYSTOP ? hw->memend : PHYSTOP;
+  if(limit < INSTALL_RAM_BASE + count * BOOT_SECTOR_SIZE + 8U*1024*1024){
+    puts_serial("Not enough contiguous RAM for root and kernel; increase guest RAM\n");
+    puts_screen("Not enough contiguous RAM for root and kernel; increase guest RAM\n");
+    return -1;
+  }
 
   puts_serial("Loading ext2 into memory\n");
   puts_screen("Loading ext2 into memory\n");
+  const uchar *bda = physical(0x413);
+  uint conventional = bda[0] | (uint)bda[1] << 8;
+  maximum = conventional >= RAM_BOUNCE_MIN_KIB ? RAM_BOUNCE_BLOCKS : BOUNCE_BLOCKS;
+  address = maximum == BOUNCE_BLOCKS ? BOUNCE_ADDR : RAM_BOUNCE_ADDR;
   dst = physical(INSTALL_RAM_BASE);
+  ram_progress(0);
   for(copied = 0; copied < count; copied += n){
-    n = count - copied;
-    if(n > BOUNCE_BLOCKS)
-      n = BOUNCE_BLOCKS;
-    if(read_blocks(disk, first + copied, n) < 0)
-      return -1;
-    for(i = 0; i < n * BOOT_SECTOR_SIZE; i++)
-      *dst++ = buffer[i];
+    for(;;){
+      n = count - copied;
+      if(n > maximum)
+        n = maximum;
+      if(read_at(disk, first + copied, n, address) == 0)
+        break;
+      if(maximum == BOUNCE_BLOCKS){
+        puts_serial("BIOS read failed while copying RAM root\n");
+        puts_screen("BIOS read failed while copying RAM root\n");
+        return -1;
+      }
+      maximum = maximum > 64 ? 64 : maximum > 32 ? 32 : BOUNCE_BLOCKS;
+      if(maximum == BOUNCE_BLOCKS)
+        address = BOUNCE_ADDR;
+      puts_screen("BIOS transfer fallback\n");
+      puts_serial("BIOS transfer fallback\n");
+    }
+    copy_sectors(dst, physical(address), n);
+    dst += n * BOOT_SECTOR_SIZE;
+    uint percent = (copied + n) * 100 / count;
+    if(percent >= next_report){
+      ram_progress(percent);
+      next_report = (percent / 10 + 1) * 10;
+    }
   }
   hw->ram_root_bytes = count * BOOT_SECTOR_SIZE;
   return 0;

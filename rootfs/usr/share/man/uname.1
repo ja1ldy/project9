@@ -1,0 +1,21 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    uname - print operating system identification
+
+SYNOPSIS
+    uname [-amnprsv]
+
+DESCRIPTION
+    With no options, print the operating system name. Options select:
+    -a  All fields, in the order below.
+    -s  Operating system name.
+    -n  Hostname from /etc/hostname.
+    -r  Release identifier.
+    -v  Version identifier.
+    -m  Machine architecture.
+    -p  Processor architecture.
+    Selected fields are printed once, separated by spaces. Release and
+    version identifiers describe the installed Project9 base build.
+
+EXIT STATUS
+    0 on success, 1 on invalid arguments or hostname read failure.

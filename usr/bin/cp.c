@@ -10,7 +10,7 @@ copy(const char *source, const char *target)
 {
   int from, to, n, failed = 0;
   struct stat src, dst;
-  char buf[512];
+  char buf[8192];
 
   from = open(source, O_RDONLY);
   if(from < 0 || fstat(from, &src) < 0 || src.type != T_FILE){
@@ -31,10 +31,17 @@ copy(const char *source, const char *target)
     return 1;
   }
   while((n = read(from, buf, sizeof(buf))) > 0){
-    if(write(to, buf, n) != n){
-      failed = 1;
-      break;
+    int offset = 0;
+    while(offset < n){
+      int written = write(to, buf+offset, n-offset);
+      if(written <= 0){
+        failed = 1;
+        break;
+      }
+      offset += written;
     }
+    if(failed)
+      break;
   }
   failed |= n < 0;
   if(failed)

@@ -3,6 +3,7 @@ tinyx - run an X11 session on the framebuffer
 
 SYNOPSIS
     /usr/X11/bin/tinyx
+    /usr/X11/bin/tinyx :0
     /usr/X11/bin/tinyx --check
     /usr/X11/bin/tinyx /path/to/client [argument ...]
 
@@ -14,9 +15,17 @@ DESCRIPTION
     The --check option runs a headless client that paints a window
     and reads it back through the X11 protocol.
 
+    Startup and shutdown diagnostics go to standard error. The server
+    reports the actual framebuffer mode and input devices. Redirect
+    standard error to retain a log across graphical sessions.
+
     A named client reads X11 replies and events from standard input
     and writes raw requests to standard output. Use standard error
     for text. The server ends when the client exits.
+
+    The display uses a shadow framebuffer and damaged region updates.
+    Full plane copies and fills use optimized CPU operations where
+    applicable. No GPU acceleration is required or provided.
 
 FILES
     /dev/fb0        32 bit screen framebuffer
@@ -26,4 +35,4 @@ FILES
     /usr/X11/COPYING  license for the server
 
 SEE ALSO
-    dev(5), tty(5)
+    startx(1), netsurf(1), dev(5), tty(5)

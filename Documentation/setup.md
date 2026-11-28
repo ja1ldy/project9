@@ -28,7 +28,7 @@ leave the root password unset in setup.
 
 Close QEMU before applying settings to an existing image. To migrate
 an older xv6-fs disk at `fs.img`, choose ext2 and approve conversion in
-the menu. The default new image is `build/x86_64/install.img` and the original stays at
+the menu. The default new image is `build/i386/install.img` and the original stays at
 `fs.img`. The classic profile uses `fs.xv6.img` for a fresh disk.
 
 `python3 tools/ossetup.py --defconfig` asks one question about the

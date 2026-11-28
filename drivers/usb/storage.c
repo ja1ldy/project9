@@ -19,9 +19,9 @@ struct pipe_usb {
 
 struct usb_disk {
   struct usbhost *host;
-  uint port, address, sectors, tag;
+  uint port, address, sectors, tag, control_max, received;
   struct pipe_usb input, output;
-  int active;
+  int active, failed, write_through;
 };
 
 static struct usbhost hosts[USB_HOST_COUNT];
@@ -107,12 +107,18 @@ bulk(struct usb_disk *d, uint direction, uchar *buf, uint length)
   uint done = 0;
 
   while(done < length){
-    uint chunk = length-done < p->max ? length-done : p->max;
+    uint limit = d->host->highspeed ? 4096 : p->max;
+    uint chunk = length-done < limit ? length-done : limit;
     int count = d->host->packet(d->host, d->address, p->endpoint, p->max,
                                 direction, p->toggle, buf+done, chunk);
+    if(count == USB_STALL)
+      return USB_STALL;
     if(count < 0 || (uint)count > chunk || (direction == USB_OUT && (uint)count != chunk))
       return -1;
-    p->toggle ^= 1;
+    // a short transfer ending on a packet boundary includes a zero length packet
+    uint packets = (uint)count / p->max +
+                   ((uint)count < chunk || (uint)count % p->max != 0);
+    p->toggle ^= packets & 1;
     done += count;
     if((uint)count < chunk)
       break;
@@ -121,29 +127,106 @@ bulk(struct usb_disk *d, uint direction, uchar *buf, uint length)
 }
 
 static int
-scsi(struct usb_disk *d, const uchar *cmd, uint cmdlen, uchar *data, uint length)
+clearhalt(struct usb_disk *d, uint direction)
+{
+  struct pipe_usb *p = direction == USB_IN ? &d->input : &d->output;
+  uint endpoint = p->endpoint | (direction == USB_IN ? 128 : 0);
+  if(!d->control_max || control(d->host, d->address, d->control_max,
+                              2, 1, 0, endpoint, 0, 0) != 0)
+    return -1;
+  p->toggle = 0;
+  return 0;
+}
+
+static int
+scsi(struct usb_disk *d, const uchar *cmd, uint cmdlen, uchar *data, uint length, int writing)
 {
   uchar request[31] = {0}, reply[13];
-  uint tag = ++d->tag;
+  uint tag = ++d->tag, direction = writing ? USB_OUT : USB_IN;
+  int count, status, result = -1;
+  const char *phase = "command";
 
-  if(d->host->broken)
+  d->received = 0;
+  if(d->host->broken || d->failed)
     return -1;
+  // flash programming and cache synchronization may take several seconds
+  d->host->timeout_ticks = writing || cmd[0] == 0x35 ? 3000 : 0;
   put(request, 0x43425355);
   put(request+4, tag);
   put(request+8, length);
-  request[12] = length ? 0x80 : 0;
+  request[12] = length && !writing ? 0x80 : 0;
   request[14] = cmdlen;
   memmove(request+15, cmd, cmdlen);
   if(bulk(d, USB_OUT, request, sizeof request) != sizeof request)
+    goto failed;
+  phase = "data";
+  count = bulk(d, direction, data, length);
+  if(count == USB_STALL){
+    if(clearhalt(d, direction) < 0)
+      goto failed;
+  } else if(count < 0)
+    goto failed;
+  phase = "status";
+  status = bulk(d, USB_IN, reply, sizeof reply);
+  if(status == USB_STALL && clearhalt(d, USB_IN) == 0)
+    status = bulk(d, USB_IN, reply, sizeof reply);
+  if(status != sizeof reply || little(reply, 4) != 0x53425355 ||
+     little(reply+4, 4) != tag || reply[12] > 1 || little(reply+8, 4) > length)
+    goto failed;
+  if(reply[12]){
+    result = 1;
+    goto out;
+  }
+  if(count >= 0 && little(reply+8, 4) == length-(uint)count &&
+     ((uint)count == length || (!writing &&
+      ((cmd[0] == 3 && count >= 8) || (cmd[0] == 0x1a && count >= 7))))){
+    d->received = count;
+    result = 0;
+    goto out;
+  }
+failed:
+  cprintf("usb: %s port %d SCSI opcode 0x%x transport failure during %s\n",
+          d->host->name, d->port+1, cmd[0], phase);
+  d->failed = 1;
+out:
+  d->host->timeout_ticks = 0;
+  return result;
+}
+
+static int
+reportsense(struct usb_disk *d, uint opcode, uint *key, uint *asc, uint *ascq)
+{
+  uchar cmd[6] = {3,0,0,0,18}, data[18] = {0};
+  if(scsi(d, cmd, sizeof cmd, data, sizeof data, 0) != 0){
+    cprintf("usb: %s port %d SCSI opcode 0x%x failed sense unavailable\n",
+            d->host->name, d->port+1, opcode);
     return -1;
-  int count = bulk(d, USB_IN, data, length);
-  if(count < 0 || bulk(d, USB_IN, reply, sizeof reply) != sizeof reply ||
-     little(reply, 4) != 0x53425355 || little(reply+4, 4) != tag ||
-     reply[12] > 1 || little(reply+8, 4) != length-count)
+  }
+  if((data[0] & 0x7e) == 0x70 && d->received >= 14 && data[7] >= 6){
+    *key = data[2] & 15;
+    *asc = data[12];
+    *ascq = data[13];
+  } else if((data[0] & 0x7e) == 0x72){
+    *key = data[1] & 15;
+    *asc = data[2];
+    *ascq = data[3];
+  } else
     return -1;
-  if(reply[12])
-    return 1;
-  return (uint)count == length ? 0 : -1;
+  cprintf("usb: %s port %d SCSI opcode 0x%x sense key 0x%x asc 0x%x ascq 0x%x\n",
+          d->host->name, d->port+1, opcode, *key, *asc, *ascq);
+  return 0;
+}
+
+// only omit cache flush when the device explicitly reports write caching disabled
+static int
+cache_disabled(struct usb_disk *d)
+{
+  uchar cmd[6] = {0x1a,8,8,0,24}, data[24] = {0};
+  if(scsi(d, cmd, sizeof cmd, data, sizeof data, 0) != 0 ||
+     data[0] < 6 || data[0] >= d->received || data[3] != 0 ||
+     (data[4] & 0x7f) != 8 || data[5] < 1 || data[5]+6 > data[0]+1)
+    return 0;
+  return !(data[6] & 4);
 }
 
 static int
@@ -151,14 +234,14 @@ capacity(struct usb_disk *d)
 {
   uchar ready[6] = {0}, sense[6] = {3,0,0,0,18}, summary[18];
   uchar get[10] = {0x25}, result[8];
-  int r = scsi(d, ready, sizeof ready, 0, 0);
+  int r = scsi(d, ready, sizeof ready, 0, 0, 0);
 
   if(r < 0)
     return -1;
-  if(r && (scsi(d, sense, sizeof sense, summary, sizeof summary) < 0 ||
-           scsi(d, ready, sizeof ready, 0, 0) != 0))
+  if(r && (scsi(d, sense, sizeof sense, summary, sizeof summary, 0) < 0 ||
+           scsi(d, ready, sizeof ready, 0, 0, 0) != 0))
     return -1;
-  if(scsi(d, get, sizeof get, result, sizeof result) != 0 ||
+  if(scsi(d, get, sizeof get, result, sizeof result, 0) != 0 ||
      big(result+4) != SECTOR || big(result) >= 0x7fffffffU)
     return -1;
   d->sectors = big(result)+1;
@@ -178,11 +261,14 @@ enumerate(struct usbhost *h, uint port)
   if(h->reset(h, port) < 0)
     goto failed;
   phase = "device descriptor";
-  if(control(h, 0, 8, 0x80, 6, 0x100, 0, desc, 8) != 8)
+  if(control(h, 0, h->highspeed ? 64 : 8, 0x80, 6, 0x100, 0, desc, 8) != 8)
     goto failed;
   max = desc[7];
   if(desc[0] != 18 || desc[1] != 1 || (max != 8 && max != 16 && max != 32 && max != 64))
     goto failed;
+  if(h->highspeed && max != 64)
+    goto failed;
+  candidate.control_max = max;
   phase = "set address";
   if(control(h, 0, max, 0, 5, candidate.address, 0, 0, 0) != 0)
     goto failed;
@@ -231,7 +317,7 @@ enumerate(struct usbhost *h, uint port)
     goto failed;
   candidate.active = 1;
   disks[ndisks] = candidate;
-  cprintf("usb: %s port %d /dev/usb%d read-only %d sectors\n", h->name, port+1,
+  cprintf("usb: %s port %d /dev/usb%d read-only raw node %d sectors\n", h->name, port+1,
           ndisks, candidate.sectors);
   ndisks++;
   return;
@@ -282,10 +368,95 @@ usbdisks(void)
 
   acquiresleep(&lock);
   for(uint i = 0; i < ndisks; i++)
-    if(disks[i].active && !disks[i].host->broken)
+    if(disks[i].active && !disks[i].failed && !disks[i].host->broken)
       mask |= 1U << i;
   releasesleep(&lock);
   return mask;
+}
+
+static int
+usbready(uint index)
+{
+  if(index >= ndisks)
+    return 0;
+  struct usb_disk *d = &disks[index];
+  if(!d->active || d->failed || d->host->broken)
+    return 0;
+  if(d->host->status(d->host, d->port) != 1){
+    d->host->present[d->port] = 0;
+    detach(d);
+    return 0;
+  }
+  return 1;
+}
+
+uint
+usbcapacity(uint index)
+{
+  uint n = 0;
+  acquiresleep(&lock);
+  if(usbready(index))
+    n = disks[index].sectors;
+  releasesleep(&lock);
+  return n;
+}
+
+int
+usbtransfer(uint index, uint lba, uint n, void *data, int writing)
+{
+  int result = -1;
+  acquiresleep(&lock);
+  if(usbready(index)){
+    struct usb_disk *d = &disks[index];
+    if(n && n <= 8 && lba < d->sectors && n <= d->sectors-lba){
+      uchar cmd[10] = {writing ? 0x2a : 0x28, 0, lba >> 24, lba >> 16,
+                       lba >> 8, lba, 0, n >> 8, n, 0};
+      if(writing)
+        cached_disk = 0;
+      int rc = scsi(d, cmd, sizeof cmd, data, n*SECTOR, writing);
+      if(rc == 0)
+        result = 0;
+      else if(rc == 1){
+        uint key, asc, ascq;
+        reportsense(d, cmd[0], &key, &asc, &ascq);
+      }
+      if(result < 0)
+        cprintf("usb: disk %d %s lba 0x%x count %d failed\n", index, writing ? "write" : "read", lba, n);
+    }
+  }
+  releasesleep(&lock);
+  return result;
+}
+
+int
+usbflush(uint index)
+{
+  uchar cmd[10] = {0x35};
+  int result = -1;
+  acquiresleep(&lock);
+  if(usbready(index)){
+    struct usb_disk *d = &disks[index];
+    if(d->write_through)
+      result = 0;
+    else {
+      int rc = scsi(d, cmd, sizeof cmd, 0, 0, 0);
+      if(rc == 0)
+        result = 0;
+      else if(rc == 1){
+        uint key, asc, ascq;
+        if(reportsense(d, cmd[0], &key, &asc, &ascq) == 0 && key == 5 &&
+           (asc == 0x20 || asc == 0x24) && ascq == 0 && cache_disabled(d)){
+          cprintf("usb: disk %d reports write cache disabled using write through\n", index);
+          d->write_through = 1;
+          result = 0;
+        }
+      }
+    }
+    if(result < 0)
+      cprintf("usb: disk %d cache flush failed\n", index);
+  }
+  releasesleep(&lock);
+  return result;
 }
 
 static int
@@ -303,7 +474,7 @@ usbread(struct inode *ip, char *dst, int n, uint off, int nonblock)
     return -1;
   acquiresleep(&lock);
   struct usb_disk *d = &disks[ip->minor];
-  if(!d->active || d->host->broken)
+  if(!d->active || d->failed || d->host->broken)
     goto out;
   if(d->host->status(d->host, d->port) != 1){
     d->host->present[d->port] = 0;
@@ -320,7 +491,7 @@ usbread(struct inode *ip, char *dst, int n, uint off, int nonblock)
     uchar command[10] = {0x28, 0, block >> 24, block >> 16, block >> 8, block,
                          0, 0, 1, 0};
     cached_disk = 0;
-    if(scsi(d, command, sizeof command, sector_data, SECTOR) != 0)
+    if(scsi(d, command, sizeof command, sector_data, SECTOR, 0) != 0)
       goto out;
     cached_disk = d;
     cached_sector = block;

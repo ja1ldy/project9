@@ -46,8 +46,8 @@ XLookupColor (
 	register int n;
 	xLookupColorReply reply;
 	register xLookupColorReq *req;
-	XcmsCCC ccc;
-	XcmsColor cmsColor_exact;
+	XcmsCCC ccc __attribute__((unused));
+	XcmsColor cmsColor_exact __attribute__((unused));
 
 #ifdef XCMS
 	/*

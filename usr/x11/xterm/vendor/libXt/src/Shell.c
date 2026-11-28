@@ -1135,10 +1135,12 @@ ApplicationInitialize(Widget req _X_UNUSED,
 #define XtRestartStyleHintMask  (1L<<7)
 #define XtShutdownCommandMask   (1L<<8)
 
+#ifndef XT_NO_SM
 static void JoinSession(SessionShellWidget);
 static void SetSessionProperties(SessionShellWidget, Boolean, unsigned long,
                                  unsigned long);
 static void StopManagingSession(SessionShellWidget, SmcConn);
+#endif
 
 typedef struct _XtSaveYourselfRec {
     XtSaveYourself next;
@@ -2852,6 +2854,7 @@ ApplicationShellInsertChild(Widget widget)
 #define XtSessionCheckpoint     0
 #define XtSessionInteract       1
 
+#ifndef XT_NO_SM
 static void CallSaveCallbacks(SessionShellWidget);
 static _XtString *EditCommand(_XtString, _XtString *, _XtString *);
 static Boolean ExamineToken(XtPointer);
@@ -2861,8 +2864,6 @@ static void XtCallCancelCallbacks(SmcConn, SmPointer);
 static void XtCallDieCallbacks(SmcConn, SmPointer);
 static void XtCallSaveCallbacks(SmcConn, SmPointer, int, Bool, int, Bool);
 static void XtCallSaveCompleteCallbacks(SmcConn, SmPointer);
-
-#ifndef XT_NO_SM
 static void
 StopManagingSession(SessionShellWidget w, SmcConn connection)
 {                               /* connection to close, if any */
@@ -2953,7 +2954,7 @@ JoinSession(SessionShellWidget w)
 
 #endif                          /* !XT_NO_SM */
 
-static _XtString *
+static __attribute__((unused)) _XtString *
 NewStringArray(_XtString *str)
 {
     Cardinal nbytes = 0;

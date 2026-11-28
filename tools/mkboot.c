@@ -112,12 +112,12 @@ little_endian(unsigned char *dst, unsigned long value)
 int
 main(int argc, char **argv)
 {
-  FILE *mbr, *stage, *kernel, *kernel64 = NULL, *out;
-  long stage_size, kernel_size, offset64 = 0, size64 = 0;
+  FILE *mbr, *stage, *kernel, *out;
+  long stage_size, kernel_size;
   unsigned char info[BOOT_SECTOR_SIZE] = {0};
 
-  if(argc != 5 && argc != 6)
-    fail("usage: mkboot output mbr stage kernel [kernel64]");
+  if(argc != 5)
+    fail("usage: mkboot output mbr stage kernel");
   mbr = open_file(argv[2], "rb");
   stage = open_file(argv[3], "rb");
   kernel = open_file(argv[4], "rb");
@@ -130,32 +130,15 @@ main(int argc, char **argv)
   check_stage(stage, stage_size);
   if(kernel_size <= 0 || kernel_size > BOOT_PAYLOAD_MAX)
     fail("kernel does not fit");
-  if(argc == 6){
-    kernel64 = open_file(argv[5], "rb");
-    size64 = length(kernel64);
-    offset64 = ((kernel_size + BOOT_SECTOR_SIZE - 1) / BOOT_SECTOR_SIZE) * BOOT_SECTOR_SIZE;
-    if(size64 < 64 || size64 > BOOT_PAYLOAD_MAX - offset64)
-      fail("x86_64 kernel does not fit");
-  }
-
   out = open_file(argv[1], "wb");
   copy(mbr, out);
   copy(stage, out);
   seek_block(out, BOOT_KERNEL_LBA - 1);
   little_endian(info, BOOT_KERNEL_MAGIC);
-  little_endian(info+4, kernel64 ? offset64 + size64 : kernel_size);
-  little_endian(info+8, offset64);
-  little_endian(info+12, size64);
-  little_endian(info+16, kernel_size);
+  little_endian(info+4, kernel_size);
   if(fwrite(info, 1, sizeof(info), out) != sizeof(info))
     fail("cannot write the kernel descriptor");
   copy(kernel, out);
-  if(kernel64){
-    seek_block(out, BOOT_KERNEL_LBA + offset64 / BOOT_SECTOR_SIZE);
-    copy(kernel64, out);
-    fclose(kernel64);
-  }
-
   // keep the same image size as the other project9 boot disks
   if(ftell(out) < BOOT_DISK_BLOCKS * BOOT_SECTOR_SIZE){
     if(fseek(out, BOOT_DISK_BLOCKS * BOOT_SECTOR_SIZE - 1, SEEK_SET) ||

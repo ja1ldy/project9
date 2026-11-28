@@ -13,6 +13,7 @@
 #include <sys/select.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "../../include/version.h"
 #include "tinyx.h"
 #include "demo.h"
 #include "display.h"
@@ -30,7 +31,7 @@ struct framebuffer {
 
 struct queue {
   size_t used, end;
-  unsigned char data[4096];
+  unsigned char data[32768];
 };
 
 static void
@@ -260,7 +261,7 @@ pump(tinyx_server *server, tinyx_client *client, pid_t *child,
     if(submit(client, incoming) < 0)
       return 1;
     tinyx_step_result step;
-    if(tinyx_server_step(server, 32, &step) != TINYX_OK || present(server, fb) < 0)
+    if(tinyx_server_step(server, 128, &step) != TINYX_OK || present(server, fb) < 0)
       return 1;
     if(outgoing->used == outgoing->end){
       outgoing->used = outgoing->end = 0;
@@ -310,9 +311,9 @@ pump(tinyx_server *server, tinyx_client *client, pid_t *child,
         outgoing->used = outgoing->end;
       }
     }
-    if(FD_ISSET(keyboard, &reading))
+    if(keyboard >= 0 && FD_ISSET(keyboard, &reading))
       input(server, keyboard, 1);
-    if(FD_ISSET(pointer, &reading))
+    if(pointer >= 0 && FD_ISSET(pointer, &reading))
       input(server, pointer, 0);
   }
   return 0;
@@ -412,7 +413,7 @@ multiplex(tinyx_server *server, int fd, int keyboard, int pointer,
       if(peers[i].fd >= 0 && submit(peers[i].client, &peers[i].rx) < 0)
         drop(&peers[i]);
     tinyx_step_result step;
-    if(tinyx_server_step(server, 32, &step) != TINYX_OK || step.generation_finished || present(server, fb) < 0){
+    if(tinyx_server_step(server, 128, &step) != TINYX_OK || step.generation_finished || present(server, fb) < 0){
       result = 1;
       break;
     }
@@ -497,21 +498,31 @@ main(int argc, char **argv)
   screen.framebuffer.width = 320;
   screen.framebuffer.height = 200;
   if(socket_mode && socketfd < 0){
+    int error = errno;
     perror("tinyx: cannot listen on " X11_PATH);
+    if(error == EADDRINUSE)
+      fputs("tinyx: display :0 is busy or a stale socket remains; remove it only if no server is running\n", stderr);
     goto cleanup;
   }
   if(!socket_mode && (child < 0 || nonblock(rx) < 0 || nonblock(tx) < 0)){
     perror("tinyx: cannot start the client transport");
     goto cleanup;
   }
+  fprintf(stderr, "Tiny-X %d.%d (Project9 native X11 server)\n",
+          TINYX_API_VERSION_MAJOR, TINYX_API_VERSION_MINOR);
+  fprintf(stderr, "Operating System: %s (i386)\n", PROJECT9_RELEASE);
   if(!check){
     struct fbinfo info;
+    struct fbmode video;
+    const char *pointer_name = "/dev/mouse";
     int mode;
     fb = open("/dev/fb0", O_RDWR);
     keyboard = open("/dev/keyboard", O_RDONLY | O_NONBLOCK);
     pointer = open("/dev/mouse", O_RDONLY | O_NONBLOCK);
-    if(pointer < 0)
-      pointer = open("/dev/touchpad", O_RDONLY | O_NONBLOCK);
+    if(pointer < 0){
+      pointer_name = "/dev/touchpad";
+      pointer = open(pointer_name, O_RDONLY | O_NONBLOCK);
+    }
     if(fb < 0 || keyboard < 0 || ioctl(fb, FBIOGETINFO, &info) < 0 ||
        info.bits_per_pixel != 32 || !info.width || !info.height ||
        info.width > info.stride / 4 || info.height > SIZE_MAX / info.stride || ioctl(keyboard, KBDIOGETMODE, &mode) < 0 ||
@@ -519,6 +530,19 @@ main(int argc, char **argv)
       fputs("tinyx: requires a 32 bit framebuffer and a set 1 keyboard\n", stderr);
       goto cleanup;
     }
+    if(ioctl(fb, FBIOGETMODE, &video) == 0){
+      if(video.backend == FB_MODE_VBE){
+        fprintf(stderr, "VESA BIOS Extensions (VBE) version %u.%u\n", video.version >> 8, video.version & 255);
+        if(video.oem[0]) fprintf(stderr, "VBE OEM string: %s\n", video.oem);
+        fprintf(stderr, "Using BIOS video mode 0x%x\n", video.mode);
+      } else if(video.backend == FB_MODE_BOCHS)
+        fputs("Using Bochs linear framebuffer\n", stderr);
+    }
+    fprintf(stderr, "Framebuffer /dev/fb0: %ux%ux%u, stride %u bytes\n",
+            info.width, info.height, info.bits_per_pixel, info.stride);
+    fputs("Initialized keyboard /dev/keyboard (AT set 1 translated scancodes)\n", stderr);
+    if(pointer >= 0) fprintf(stderr, "Initialized pointer %s (native relative events)\n", pointer_name);
+    else fputs("No pointer device opened\n", stderr);
     struct input_event stale[24];
     for(int i = 0; i < 16 && read(keyboard, stale, sizeof(stale)) > 0; i++){}
     if(pointer >= 0)
@@ -556,6 +580,8 @@ main(int argc, char **argv)
     goto cleanup;
   }
   if(socket_mode){
+    fprintf(stderr, "X11 server ready on display :0 (%s)\n", X11_PATH);
+    fflush(stderr);
     result = multiplex(server, socketfd, keyboard, pointer, &target);
     goto cleanup;
   }
@@ -575,6 +601,8 @@ main(int argc, char **argv)
     puts("Tiny-X X11 rendering check passed");
 
 cleanup:
+  fprintf(stderr, "Tiny-X: session %s\n", result ? "failed" : "ended");
+  fflush(stderr);
   if(socketfd >= 0){
     close(socketfd);
     unlink(X11_PATH);

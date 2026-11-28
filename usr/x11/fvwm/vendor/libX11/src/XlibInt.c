@@ -45,7 +45,7 @@ from The Open Group.
 #include <X11/Xpoll.h>
 #if !USE_XCB
 #include <X11/Xtrans/Xtrans.h>
-#include <X11/extensions/xcmiscstr.h>
+#include <X11/extensions/xcmiscproto.h>
 #endif /* !USE_XCB */
 #include <stdio.h>
 #ifdef WIN32

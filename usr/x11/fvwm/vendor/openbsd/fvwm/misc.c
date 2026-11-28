@@ -534,7 +534,7 @@ char *GetMenuOptions(char *action, Window w, FvwmWindow *tmp_win,
 		     MenuItem *mi, MenuOptions *pops)
 {
   char *tok = NULL, *naction = action, *taction;
-  int x, y, button, gflags;
+  int x, y, button, gflags __attribute__((unused));
   unsigned int width, height;
   Window context_window = 0;
   Bool fHasContext, fUseItemOffset;

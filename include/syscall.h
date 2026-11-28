@@ -1,6 +1,6 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-// System call numbers
+// system call numbers
 #define SYS_fork    1
 #define SYS_exit    2
 #define SYS_wait    3
@@ -85,3 +85,36 @@
 #define SYS_poll 81
 #define SYS_shutdown 82
 #define SYS_filemtime 83
+#define SYS_statvfs 84
+#define SYS_fstatvfs 85
+#define SYS_pwlookup 86
+#define SYS_pgroup 87
+#define SYS_sigstate 88
+#define SYS_sendto 89
+#define SYS_recvfrom 90
+#define SYS_setsockopt 91
+#define SYS_ip4config 92
+#define SYS_ip4echo 93
+
+#define SYS_ip4trace 94
+
+#define SYS_clock_gettime 95
+
+#define SYS_rlimit 96
+
+#define SYS_randomctl 97
+
+#define SYS_lstatx 98
+
+#define SYS_getsockname 99
+#define SYS_getpeername 100
+#define SYS_getsockopt 101
+#define SYS_pread 102
+#define SYS_pwrite 103
+
+#define SYS_fstatx2 104
+#define SYS_filelock 105
+#define SYS_statx2 106
+#define SYS_lstatx2 107
+#define SYS_filetruncate 108
+#define SYS_getprocargv 109

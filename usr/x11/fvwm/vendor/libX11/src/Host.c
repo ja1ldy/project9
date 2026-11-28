@@ -51,11 +51,10 @@ XAddHost (
 {
     register xChangeHostsReq *req;
     register int length;
-    XServerInterpretedAddress *siAddr;
+    XServerInterpretedAddress *siAddr = (XServerInterpretedAddress *) host->address;
     int addrlen;
 
     if (host->family == FamilyServerInterpreted) {
-	siAddr = (XServerInterpretedAddress *) host->address;
 	addrlen = siAddr->typelength + siAddr->valuelength + 1;
     } else {
 	addrlen = host->length;
@@ -88,11 +87,10 @@ XRemoveHost (
 {
     register xChangeHostsReq *req;
     register int length;
-    XServerInterpretedAddress *siAddr;
+    XServerInterpretedAddress *siAddr = (XServerInterpretedAddress *) host->address;
     int addrlen;
 
     if (host->family == FamilyServerInterpreted) {
-	siAddr = (XServerInterpretedAddress *) host->address;
 	addrlen = siAddr->typelength + siAddr->valuelength + 1;
     } else {
 	addrlen = host->length;

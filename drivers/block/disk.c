@@ -1,9 +1,12 @@
+#define P9_RANDOM_KERNEL
+#include "random.h"
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 #include "types.h"
 #include "boothw.h"
 #include "defs.h"
 #include "disk.h"
+#include "p9journal.h"
 #include "diskctl.h"
 #include "p9abi.h"
 #include "spinlock.h"
@@ -13,9 +16,10 @@
 #include "memlayout.h"
 #include "param.h"
 #include "pci.h"
+#include "usbhost.h"
 
 #define SECTOR 512
-enum { ATA, MEMORY, AHCI };
+enum { ATA, MEMORY, AHCI, USB };
 
 static struct volume_disk {
   uint backend, index, first, count;
@@ -23,8 +27,11 @@ static struct volume_disk {
 
 static struct sleeplock io;
 static struct diskinfo physical[DC_MAX];
-static int selected = -1;
+static int selected = -1, authorized = -1;
+static uchar installseed[32];
+static uint discovered_crc[DC_MAX];
 static int probed;
+static int format_pending;
 
 static int target_ok(uint);
 
@@ -40,9 +47,11 @@ transfer(uint id, uint sector, uint n, void *buf, int write)
     return -1;
 
   while(n){
-    uint batch = id >= 4 && n > AHCI_BATCH ? AHCI_BATCH : n;
+    uint limit = id < 4 ? ATA_BATCH : id < DC_USB_BASE ? AHCI_BATCH : USB_BATCH;
+    uint batch = n > limit ? limit : n;
     int result = id < 4 ? ataexttransfer(id, sector, batch, data, write) :
-                 ahcitransfer(id-4, sector, batch, data, write);
+                 id < DC_USB_BASE ? ahcitransfer(id-4, sector, batch, data, write) :
+                 usbtransfer(id-DC_USB_BASE, sector, batch, data, write);
     if(write){
       stats.writes++;
       stats.written_sectors += batch;
@@ -52,6 +61,9 @@ transfer(uint id, uint sector, uint n, void *buf, int write)
     }
     if(result < 0){
       stats.errors++;
+      cprintf("disk: %s %d %s lba 0x%x count %d failed\n",
+              id < 4 ? "ata" : id < DC_USB_BASE ? "ahci" : "usb", physical[id].index,
+              write ? "write" : "read", sector, batch);
       return -1;
     }
     sector += batch;
@@ -64,11 +76,15 @@ transfer(uint id, uint sector, uint n, void *buf, int write)
 static int
 flush(uint id)
 {
-  int result = id < 4 ? ataextflush(id) : ahciflush(id-4);
+  int result = id < 4 ? ataextflush(id) : id < DC_USB_BASE ?
+               ahciflush(id-4) : usbflush(id-DC_USB_BASE);
 
   stats.flushes++;
-  if(result < 0)
+  if(result < 0){
     stats.errors++;
+    cprintf("disk: %s %d cache flush failed\n",
+            id < 4 ? "ata" : id < DC_USB_BASE ? "ahci" : "usb", physical[id].index);
+  }
   return result;
 }
 
@@ -113,13 +129,16 @@ diskdiscover(void)
   struct diskinfo *p;
 
   initsleeplock(&io, "disk operations");
-  for(id = 0; id < DC_MAX && id < 4+ahcidisks(); id++){
+  for(id = 0; id < DC_MAX; id++){
     p = &physical[id];
-    p->type = id >= 4;
-    p->index = id >= 4 ? id-4 : id;
-    p->sectors = p->type ? ahciprobe(p->index) : ataextprobe(id);
+    p->type = id < 4 ? DC_ATA : id < DC_USB_BASE ? DC_AHCI : DC_USB;
+    p->index = id < 4 ? id : id < DC_USB_BASE ? id-4 : id-DC_USB_BASE;
+    p->sectors = p->type == DC_ATA ? ataextprobe(id) :
+                 p->type == DC_AHCI ? ahciprobe(p->index) : usbcapacity(p->index);
     if(!p->sectors || sectorio(id, 0, report, 0) < 0)
       continue;
+    p->flags |= DC_READY;
+    discovered_crc[id] = p9j_crc(report, sizeof(report));
     if(install_partition(report, &tag, &first, &count)){
       if(hw->magic == BOOTHW_MAGIC && tag == hw->root_tag &&
          first == hw->root_lba && count == hw->root_sectors)
@@ -132,25 +151,31 @@ diskdiscover(void)
     }
     if(!layout(report, p->sectors, &p->first, &p->count))
       p->first = p->count = 0;
-    if(!emptyboot(report) ||
-       (p->first && (p->first != DC_START || p->count < DC_MIN ||
-                     p->count > DC_LIMIT || p->count >= p->sectors-p->first)))
-      continue;
-    if(!p->first){
-      int blank = 1;
-      for(uint i = INSTALL_PART_OFFSET; i < DC_SECTOR; i++)
-        if(report[i])
-          blank = 0;
-      if(!blank)
-        continue;
-    }
-    if(hw->magic == BOOTHW_MAGIC && hw->ram_root_bytes &&
-       p->sectors >= DC_START + DC_MIN + 1 &&
-       sectorio(id, p->sectors-1, report, 0) == 0 &&
-       !memcmp(report, DC_MARKER, DC_MARKER_LEN))
-      p->flags |= DC_TEST;
+
   }
   probed = 1;
+}
+
+static uint
+rootdisk(const struct boothw *hw)
+{
+  uchar mbr[SECTOR];
+  uint i, sectors, tag, first, count, match = DC_MAX;
+
+  for(i = 0; i < DC_MAX; i++){
+    sectors = physical[i].sectors;
+    if(sectors <= hw->root_lba || hw->root_sectors > sectors - hw->root_lba ||
+       sectorio(i, 0, mbr, 0) < 0 ||
+       !install_partition(mbr, &tag, &first, &count) ||
+       tag != hw->root_tag || first != hw->root_lba || count != hw->root_sectors)
+      continue;
+    if(match != DC_MAX){
+      cprintf("disk: more than one disk matches the boot partition\n");
+      return DC_MAX;
+    }
+    match = i;
+  }
+  return match;
 }
 
 uint
@@ -160,16 +185,14 @@ diskprobe(uint dev)
   if(dev < ROOTDEV || dev > INSTALLDEV)
     return 0;
   struct volume_disk *d = &disks[dev];
-  uchar mbr[SECTOR];
 
   if(!probed)
     diskdiscover();
   if(dev == INSTALLDEV)
     return d->count;
 
-  if(dev == EXT2DEV && hw->magic == BOOTHW_MAGIC && hw->ram_root_bytes)
+  if(dev == EXT2DEV && hw->magic == BOOTHW_MAGIC && (hw->ram_root_bytes || hw->live_media))
     return 0;
-  uint i, sectors, tag, first, count, match = DC_MAX;
 
   if(dev == ROOTDEV && hw->magic == BOOTHW_MAGIC && hw->root_lba){
     if(hw->ram_root_bytes){
@@ -177,29 +200,20 @@ diskprobe(uint dev)
       d->count = hw->ram_root_bytes / SECTOR;
       return d->count;
     }
-    for(i = 0; i < 4 + ahcidisks(); i++){
-      sectors = physical[i].sectors;
-      if(sectors <= hw->root_lba || hw->root_sectors > sectors - hw->root_lba ||
-         sectorio(i, 0, mbr, 0) < 0 ||
-         !install_partition(mbr, &tag, &first, &count) ||
-         tag != hw->root_tag || first != hw->root_lba || count != hw->root_sectors)
-        continue;
-      if(match != DC_MAX){
-        cprintf("disk: more than one disk matches the boot partition\n");
-        return 0;
-      }
-      match = i;
-    }
-    if(match == DC_MAX)
+    uint match = rootdisk(hw);
+    if(match == DC_MAX){
+      cprintf("disk: no unique native boot partition use ram rescue if available\n");
       return 0;
-    *d = (struct volume_disk){ match >= 4 ? AHCI : ATA, physical[match].index,
+    }
+    *d = (struct volume_disk){ match < 4 ? ATA : match < DC_USB_BASE ? AHCI : USB, physical[match].index,
                               hw->root_lba, hw->root_sectors };
     physical[match].flags |= DC_ACTIVE;
-    cprintf("disk: install partition on %s %d\n", match >= 4 ? "ahci" : "ata", d->index);
+    cprintf("disk: install partition on %s %d\n", match < 4 ? "ata" : match < DC_USB_BASE ? "ahci" : "usb", d->index);
     return d->count;
   }
   if(dev == EXT2DEV && disks[ROOTDEV].count &&
-     disks[ROOTDEV].backend == ATA && disks[ROOTDEV].index == EXT2DEV)
+     (disks[ROOTDEV].backend == USB ||
+      (disks[ROOTDEV].backend == ATA && disks[ROOTDEV].index == EXT2DEV)))
     return 0;
   if(physical[dev].sectors)
     physical[dev].flags |= DC_ACTIVE;
@@ -215,7 +229,7 @@ validvolume(uint dev, struct volume_disk *d, uint *id)
     return 0;
   if(d->backend == MEMORY)
     return dev == ROOTDEV && d->count <= INSTALL_RAM_MAX/SECTOR;
-  *id = d->index + (d->backend == AHCI ? 4 : 0);
+  *id = d->index + (d->backend == AHCI ? 4 : d->backend == USB ? DC_USB_BASE : 0);
   if(*id >= DC_MAX || d->first >= physical[*id].sectors ||
      d->count > physical[*id].sectors-d->first)
     return 0;
@@ -249,6 +263,7 @@ diskrw(uint dev, uint sector, uint n, void *buffer, int writing)
   if(validvolume(dev, d, &id) && sector < d->count && n <= d->count-sector)
     result = transfer(id, d->first + sector, n, buffer, writing);
   releasesleep(&io);
+  if(result==0) randomevent(RANDOM_EVENT_DISK,sector ^ n ^ (uint)writing);
   return result;
 }
 
@@ -272,18 +287,45 @@ diskflush(uint dev)
 }
 
 int
-diskislive(void)
+diskisram(void)
 {
   return disks[ROOTDEV].backend == MEMORY;
 }
 
+int
+diskislive(void)
+{
+  const struct boothw *hw = P2V(BOOTHW_ADDR);
+  return disks[ROOTDEV].backend == MEMORY ||
+         (hw->magic == BOOTHW_MAGIC && hw->live_media);
+}
+
+
+static int
+eligible(uint id)
+{
+  const struct diskinfo *p = &physical[id];
+  uint boots = 0;
+  for(uint i = 0; i < DC_MAX; i++)
+    if(physical[i].flags & DC_BOOT_DISK) boots++;
+  return diskislive() && boots == 1 &&
+    p->sectors != ~0U && p->sectors >= DC_START + DC_MIN + 1 && (p->flags & DC_READY) &&
+    !(p->flags & (DC_ACTIVE | DC_BOOT_DISK));
+}
 
 static int
 target_ok(uint id)
 {
-  const struct diskinfo *p = &physical[id];
+  return authorized == (int)id && (physical[id].flags & DC_AUTHORIZED) && eligible(id);
+}
 
-  return diskislive() && (p->flags & DC_TEST) && !(p->flags & (DC_ACTIVE | DC_BOOT_DISK));
+static void
+revoke(uint id)
+{
+  physical[id].flags &= ~DC_AUTHORIZED;
+  authorized = -1;
+  format_pending = 0;
+  memset(installseed, 0, sizeof(installseed));
 }
 
 int
@@ -296,11 +338,12 @@ diskselect(uint id)
     return -1;
   acquiresleep(&io);
   p = &physical[id];
-  if(selected < 0 && target_ok(id) && p->first == DC_START &&
-     p->count >= DC_MIN && p->count <= DC_LIMIT &&
+  if(selected < 0 && !format_pending && target_ok(id) && p->first == DC_START &&
+     p->count >= DC_MIN &&
      p->first < p->sectors && p->count < p->sectors-p->first){
     selected = id;
-    disks[INSTALLDEV] = (struct volume_disk){id < 4 ? ATA : AHCI, p->index, p->first, p->count};
+    disks[INSTALLDEV] = (struct volume_disk){id < 4 ? ATA : id < DC_USB_BASE ? AHCI : USB,
+                                             p->index, p->first, p->count};
     result = 0;
   }
   releasesleep(&io);
@@ -319,19 +362,27 @@ diskdetach(void)
 static int
 bootroot(uint id, uint first, uint count, uint tag, uchar *sector)
 {
-  uint crc = ~0U;
+  uint crc = ~0U, blocks;
 
   if(count % 8 || sectorio(id, first+2, sector, 0) < 0 ||
      sector[56] != 0x53 || sector[57] != 0xef ||
      sector[58] != 1 || sector[59] ||
-     install_dword(sector+24) != 2 || install_dword(sector+4) != count/8)
+     install_dword(sector+24) != 2)
     return 0;
   for(int i = 104; i < 120; i++){
     crc ^= sector[i];
     for(int bit = 0; bit < 8; bit++)
       crc = (crc >> 1) ^ (0xedb88320U & -(crc & 1));
   }
-  return ~crc == tag;
+  blocks = install_dword(sector+4);
+  if(~crc != tag)
+    return 0;
+  if(blocks == count/8)
+    return 1; // legacy installer compatibility
+  if(count <= P9J_RESERVED || blocks != (count-P9J_RESERVED)/8 ||
+     sectorio(id, first+count-P9J_RESERVED, sector, 0) < 0)
+    return 0;
+  return p9j_valid(sector, count-P9J_RESERVED) && !p9j_get(sector+8);
 }
 
 int
@@ -379,6 +430,33 @@ diskcommand(int op, uint id, uint start, uint n, void *buf)
     goto done;
   }
 
+  if(op == DC_AUTHORIZE){
+    struct diskauth *request = buf;
+    if(!eligible(id) || selected >= 0 || (authorized >= 0 && authorized != (int)id) ||
+       memcmp(p, &request->disk, sizeof(*p)) || sectorio(id, 0, sector, 0) < 0 ||
+       p9j_crc(sector, sizeof(sector)) != discovered_crc[id]){
+      result = -P9_EPERM;
+      goto done;
+    }
+    // check high sector addressing and cache synchronization before destructive writes
+    if(sectorio(id, p->sectors-1, sector, 0) < 0 || flush(id) < 0){
+      result = -P9_EIO;
+      goto done;
+    }
+    authorized = id;
+    p->flags |= DC_AUTHORIZED;
+    memmove(installseed, request->seed, sizeof(installseed));
+    result = 0;
+    goto done;
+  }
+  if(op == DC_REVOKE){
+    if(authorized == (int)id && selected < 0){
+      revoke(id);
+      result = 0;
+    }
+    goto done;
+  }
+
   // raw commands never modify the boot disk or an open filesystem
   if(op != DC_READ_PART && !target_ok(id)){
     result = -P9_EPERM;
@@ -389,37 +467,52 @@ diskcommand(int op, uint id, uint start, uint n, void *buf)
     goto done;
   }
   if(op == DC_SEED){
-    if(sectorio(id, p->sectors-1, sector, 0) == 0){
-      memmove(buf, sector+DC_MARKER_LEN, 32);
-      result = 0;
-    } else
-      result = -P9_EIO;
+    memmove(buf, installseed, sizeof(installseed));
+    result = 0;
     goto done;
   }
   if(op == DC_MBR || op == DC_FINISH){
     memmove(mbr, buf, sizeof(mbr));
     if(!layout(mbr, p->sectors - 1, &first, &count) ||
-       first != DC_START || count < DC_MIN || count > DC_LIMIT)
+       first != DC_START || count < DC_MIN)
       goto done;
     if(op == DC_MBR){
       // partition creation has no boot code or disk signature
       if(!emptyboot(mbr))
         goto done;
+      // remove old gpt headers only on the explicitly authorized target
+      for(uint i = 0; i < 2; i++){
+        uint lba = i ? p->sectors-1 : 1;
+        if(sectorio(id, lba, sector, 0) < 0){
+          revoke(id);
+          result = -P9_EIO;
+          goto done;
+        }
+        if(!memcmp(sector, "EFI PART", 8)){
+          memset(sector, 0, sizeof(sector));
+          if(sectorio(id, lba, sector, 1) < 0 || flush(id) < 0){
+            revoke(id);
+            result = -P9_EIO;
+            goto done;
+          }
+        }
+      }
     } else {
-      if(first != p->first || count != p->count ||
+      if(format_pending || first != p->first || count != p->count ||
          !install_partition(mbr, &tag, &first, &count) ||
          !bootroot(id, first, count, tag, sector))
         goto done;
     }
     if(sectorio(id, 0, mbr, 1) < 0 || flush(id) < 0){
-      p->flags &= ~DC_TEST;
+      revoke(id);
       result = -P9_EIO;
       goto done;
     }
     p->first = first;
     p->count = count;
+    discovered_crc[id] = p9j_crc(mbr, sizeof(mbr));
     if(op == DC_FINISH)
-      p->flags &= ~DC_TEST;
+      revoke(id);
     result = 0;
     goto done;
   }
@@ -427,16 +520,29 @@ diskcommand(int op, uint id, uint start, uint n, void *buf)
     if(p->first != DC_START || !start || start >= p->first || n > p->first-start)
       goto done;
     offset = start;
-  } else if(op == DC_WRITE_PART || op == DC_READ_PART){
+  } else if(op == DC_FLUSH_PART){
+    if(p->first != DC_START || !p->count) goto done;
+    result = flush(id) < 0 ? -P9_EIO : 0;
+    if(result == 0) format_pending = 0;
+    goto done;
+  } else if(op == DC_WRITE_PART || op == DC_FORMAT_WRITE || op == DC_READ_PART){
     if(!p->count || start >= p->count || n > p->count-start)
       goto done;
-    if(op == DC_WRITE_PART && (p->first != DC_START || p->count >= p->sectors-p->first))
+    if(op != DC_READ_PART && (p->first != DC_START || p->count >= p->sectors-p->first))
       goto done;
     offset = p->first + start;
   } else
     goto done;
-  if(transfer(id, offset, n, buf, op != DC_READ_PART) < 0 ||
-     (op != DC_READ_PART && flush(id) < 0)){
+  if(op == DC_FORMAT_WRITE) format_pending = 1;
+  for(uint done = 0; done < n; ){
+    uint batch = n-done > DISK_BATCH ? DISK_BATCH : n-done;
+    if(transfer(id, offset+done, batch, (uchar*)buf+done*SECTOR, op != DC_READ_PART) < 0){
+      result = -P9_EIO;
+      goto done;
+    }
+    done += batch;
+  }
+  if(op != DC_READ_PART && op != DC_FORMAT_WRITE && flush(id) < 0){
     result = -P9_EIO;
     goto done;
   }

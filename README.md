@@ -1,116 +1,76 @@
-<!-- Project9 contributions are under ISC. See LICENSE for scope and upstream terms. -->
+# Project9
 
-# Project9 dev
+Project9 is an independent 32-bit x86 Unix-like operating system derived from
+xv6. It uses a native kernel and C library, a BIOS bootloader, a journaled ext2
+filesystem, and an X11 desktop. The current tree is a development release.
 
-Project9 is an x86 Unix project based on xv6. The i386 kernel boots to a
-Gallant console with login, shell job control, and the UNIX V6 line
-editor ed. The x86_64 kernel runs Project9 ELF64 executables and the
-existing ELF32 userland. Executables in the hybrid `/bin` and `/usr/bin`
-carry both an i386 and an x86_64 slice. See [the multiarch guide](Documentation/hybrid.md)
-for the executable format and build layout.
-The [boot guide](Documentation/boot.md) covers the FreeBSD BTX boot chain
-and Project9 menu. The [terminal notes](Documentation/history/v0.4a.md) cover
-termios, stty, and the pager viewport.
+## Build
 
-This is the development build for Project9 v1. The v1 label is reserved
-for the stable release.
-
-## Build and boot
-
-Builds automatically use `ccache` when it is installed and visible on the
-host `PATH`. On Alpine Linux run `apk add ccache`. Compilation results are
-cached outside the project directory, so `make clean` does not discard the
-cache. Set `CCACHE=` to disable caching for a particular invocation.
-
-
-From the source directory, use GNU Make, GCC with i386 code generation,
-binutils with `elf_i386` support, a native C compiler, Perl, Python 3.9 or
-later, and e2fsprogs with `mke2fs`, `debugfs`, and `e2fsck`. The guest links
-its own runtime and needs no host 32-bit libc. Use QEMU to boot the image
-in a virtual machine.
-
-The hybrid boot image also needs a compiler with `-m64` and a linker with
-`elf_x86_64` support. Use `make ARCH=i386` on an i386-only build
-toolchain, or set `CC64` and `LD64` to x86_64-capable tools.
+GNU Make, GCC with i386 support, binutils, a host C compiler, Python 3.9 or
+later, Perl, and e2fsprogs are required. On Debian arm64, install
+`gcc-i686-linux-gnu` and `binutils-i686-linux-gnu` along with the host build
+tools. The guest links its own runtime, not the host's libc. Make detects
+available cross-compilers; override with `TOOLPREFIX=i686-linux-gnu-` if needed.
 
 ```sh
-make
-qemu-system-x86_64 -m 512 -smp 2 -serial mon:stdio \
-  -drive file=build/x86_64/install.img,format=raw
-```
-
-For a serial-only session, add `-display none` to the QEMU command.
-Press Ctrl+A then X to quit from QEMU's serial monitor. Run `make V=1`
-to see the full build commands. The [setup guide](Documentation/setup.md)
-covers host settings and importing an existing disk.
-
-At the boot menu, press **1** for 32-bit x86 or **3** for x86_64.
-Enter and the three-second countdown select x86_64 when available.
-Set a root password at the first login prompt. Enter it again
-when asked, then sign in as `root` with that password. The image ships without
-an account password. Use `useradd NAME` as root to create another account and
-`passwd` to change a password. Type `exit` or press Ctrl+D on an empty shell
-line to sign out.
-
-The ext2 release includes Tiny-X. Run `startx` on the graphical console
-for the FVWM desktop, `startx --fvwm xterm` to open xterm alongside FVWM,
-or `startx xterm` for a standalone terminal. X11 commands are on the
-default `PATH`. Run `tinyx --check` for the headless X11 test and see the
-[desktop guide](Documentation/desktop.md) for session configuration.
-[Interactive checks](Documentation/testing.md#check-terminal-and-window-responsiveness)
-cover held Enter and window dragging.
-
-## Try Project9 dev
-
-Inside Project9, run `ls -l /dev`, `ls -alh /`, `ps | grep sh`,
-or `seq 100 | less`. Press q to quit the pager. The `dev(5)` and
-`console(5)` manual pages describe device reads and terminal sequences.
-
-## Build a release
-
-```sh
+make -j4
 make release
-cd release/dev
-sha256sum -c SHA256SUMS
+(cd release/dev && sha256sum -c SHA256SUMS)
 ```
 
-Use `release/dev/install.img` for both x86 and x86_64 in QEMU or on
-supported BIOS PCs. Choose a **Live** entry for a BIOS-readable USB
-drive, or a **Disk** entry for a supported ATA or SATA disk.
-See the [release guide](Documentation/release.md) for both workflows.
+Use `make V=1` for compiler commands and `CCACHE=` to disable compiler caching.
+`make clean` removes build intermediates while preserving the local guest
+image. `make full-clean` also removes local guest images and release files;
+back up guest data first.
 
-| Command | Purpose |
-| --- | --- |
-| `make` | Build the local boot disk and SDK |
-| `make release` | Build fresh BIOS media, distribution sets, and checksums |
-| `make clean` | Remove intermediates for the selected build profile and keep local disks and release files |
-| `make full-clean` | Remove `build/` and `release/`, including local guest disks and settings stored there |
+## Run
 
-Back up any guest data in `build/` before running `make full-clean`.
-Shut down the guest with `poweroff` or restart it with `reboot`.
+```sh
+qemu-system-i386 -m 512 -smp 2 -display sdl -serial mon:stdio \
+  -netdev user,id=net0 -device e1000,netdev=net0 \
+  -object rng-random,filename=/dev/urandom,id=p9rng \
+  -device virtio-rng-pci,rng=p9rng,disable-modern=on \
+  -drive file=release/dev/install.img,format=raw,snapshot=on
+```
+
+The BIOS menu offers disk, live disk and RAM rescue boots. RAM rescue copies
+the 128 MiB live root into memory. Use disk boot for larger installed roots.
+Set a root password on first boot, log in, and run `startx` for Window Maker.
+FVWM is also available via `startx --fvwm`. The default hostname is `my.domain`;
+root's default shell prompt is `my#`. Use `man pksh`, `man install`, and
+`man startx` for the relevant interfaces.
+
+To install onto a separate disk, follow the [installation guide](Documentation/installer.md).
+The installer overwrites the selected disk after explicit confirmation. Use a
+separate target image for emulator testing; do not use global QEMU `-snapshot`
+if the installation must persist. Never use a valuable disk for a first test.
+
+## Current system
+
+- i386 SMP kernel, PS/2 input, framebuffer console and ACPI shutdown.
+- Ext2 root with a private undo journal, ATA/AHCI and selected USB storage.
+- IPv4 networking, DHCP, DNS, TLS clients and a NetSurf browser.
+- Native pksh, nvi, Unix utilities, libc and development SDK.
+- TinyX, Window Maker 0.96.0, WPrefs, FVWM, xterm and X11 clients.
+
+The i386 kernel has a 1 GiB direct-map ceiling. Hardware support is limited;
+UEFI, GPT, amd64, full POSIX compatibility and secure general-purpose privilege
+escalation are not provided. The X server normally requires root. This is not
+an independently security-audited system.
 
 ## Documentation
 
-- [Release sets, live boot and installation](Documentation/release.md)
-- [Installer test and disk protections](Documentation/installer.md)
-- [Ext2 root and data volumes](Documentation/ext2.md)
+| Topic | Reference |
+| --- | --- |
+| Architecture and tradeoffs | [Design](Documentation/design.md), [layout](Documentation/layout.md) |
+| Boot, hardware and storage | [Boot](Documentation/boot.md), [hardware](Documentation/hardware.md), [ext2](Documentation/ext2.md), [recovery](NATIVE-RECOVERY.md) |
+| Build and install | [Release](Documentation/release.md), [installer](Documentation/installer.md) |
+| Userspace | [Accounts](Documentation/accounts.md), [shell](Documentation/userland.md), [libc](Documentation/libc.md), [terminal](Documentation/tty.md) |
+| Desktop | [X11](Documentation/desktop.md), [Window Maker](Documentation/windowmaker.md), [NetSurf](Documentation/netsurf.md) |
+| Tests and measurements | [Testing](Documentation/testing.md), [benchmarks](Documentation/benchmarks.md), [build diagnostics](Documentation/build-warnings.md) |
+| Development | [Contributing](CONTRIBUTING.md), [style](STYLE.md), [AI policy](AI-POLICY.md), [security](SECURITY.md) |
 
-- [NetBSD libc port and i386 SDK](Documentation/libc.md)
-- [Stability, filesystem checking and crash diagnostics](Documentation/stability.md)
-- [Hardware support and device interfaces](Documentation/hardware.md)
-- [Multiarch build and universal executables](Documentation/hybrid.md)
-- [BIOS boot menu and disk layout](Documentation/boot.md)
-- [Terminal release notes](Documentation/history/v0.4a.md)
-- [Manual pages and pager](Documentation/man.md)
-- [Shell and userland release notes](Documentation/history/v0.3.md)
-- [Source and filesystem layout](Documentation/layout.md)
-- [TTY, job control, framebuffer and core dumps](Documentation/tty.md)
-- [Accounts, permissions and passwords](Documentation/accounts.md)
-- [Coreutils and shell](Documentation/userland.md)
-- [UNIX V6 ed](Documentation/ed.md)
-- [Validation and smoke tests](Documentation/testing.md)
-
-Project9 contributions use the ISC license. See [LICENSE](LICENSE) for
-its scope and the accompanying upstream terms.
-
-This product includes software developed or owned by Caldera International, Inc.
+Project9 contributions are licensed under ISC. The xv6 base and imported
+components retain their own licenses; see [LICENSE](LICENSE) and the
+component notices. This product includes software developed or owned by
+Caldera International, Inc. and software developed by Bill Paul.

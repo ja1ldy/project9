@@ -49,8 +49,8 @@ static void dir_reverse(int *ord, int beg, int end)
 /* reorder the characters based on direction marks and characters */
 static void dir_fix(char **chrs, int *ord, int dir, int beg, int end)
 {
-	int r_beg, r_end, c_beg, c_end;
-	int c_dir, c_rec;
+	int r_beg = 0, r_end = 0, c_beg = 0, c_end = 0;
+	int c_dir = 0, c_rec = 0;
 	while (beg < end && !dir_match(chrs, beg, end, dir, &c_rec,
 				&r_beg, &r_end, &c_beg, &c_end, &c_dir)) {
 		if (dir < 0)

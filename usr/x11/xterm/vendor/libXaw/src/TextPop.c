@@ -97,15 +97,15 @@ static String GetString(Widget);
 static _XtString GetStringRaw(Widget);
 static void InitializeSearchWidget(struct SearchAndReplace*,
 				   XawTextScanDirection, Bool);
-static Bool InParams(String, String*, unsigned int);
+static Bool InParams(const char *, String*, unsigned int);
 static Bool InsertFileNamed(Widget, String);
 static void PopdownFileInsert(Widget, XtPointer, XtPointer);
 static void PopdownSearch(Widget, XtPointer, XtPointer);
 static Bool Replace(struct SearchAndReplace*, Bool, Bool);
 static void SearchButton(Widget, XtPointer, XtPointer);
 static void SetResource(Widget, String, XtArgVal);
-static Bool SetResourceByName(Widget, String, String, XtArgVal);
-static void SetSearchLabels(struct SearchAndReplace*, String, String, Bool);
+static Bool SetResourceByName(Widget, const char *, String, XtArgVal);
+static void SetSearchLabels(struct SearchAndReplace*, const char *, const char *, Bool);
 static void SetWMProtocolTranslations(Widget);
 
 /*
@@ -1155,7 +1155,7 @@ Replace(struct SearchAndReplace *search, Bool once_only, Bool show_current)
  *	Sets both the search labels, and also rings the bell.
  */
 static void
-SetSearchLabels(struct SearchAndReplace *search, String msg1, String msg2,
+SetSearchLabels(struct SearchAndReplace *search, const char *msg1, const char *msg2,
 		Bool bell)
 {
     (void)SetResource(search->label1, XtNlabel, (XtArgVal)msg1);
@@ -1266,7 +1266,7 @@ _SetField(Widget cnew, Widget old)
  *	True if successful
  */
 static Bool
-SetResourceByName(Widget shell, String name, String res_name, XtArgVal value)
+SetResourceByName(Widget shell, const char *name, String res_name, XtArgVal value)
 {
     Widget temp_widget;
     char buf[BUFSIZ];
@@ -1473,7 +1473,7 @@ GetShell(Widget w)
 }
 
 static Bool
-InParams(String str, String *p, unsigned int n)
+InParams(const char *str, String *p, unsigned int n)
 {
     unsigned int i;
 

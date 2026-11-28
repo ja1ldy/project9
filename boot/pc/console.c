@@ -10,11 +10,12 @@
 #define KEY_UP 0x100
 #define KEY_DOWN 0x101
 
+int boot_text_mode;
+
 static const char *const items[] = {
-  [BOOT_DISK] = "1. x86 (32-bit) - Disk",
-  [BOOT_LIVE] = "2. x86 (32-bit) - Live",
-  [BOOT_X86_64] = "3. x86_64 (64-bit) - Disk",
-  [BOOT_X86_64_LIVE] = "4. x86_64 (64-bit) - Live"
+  [BOOT_DISK] = "1. i386 - Disk",
+  [BOOT_LIVE] = "2. i386 - Live disk",
+  [BOOT_RAM] = "3. i386 - RAM rescue",
 };
 
 void *
@@ -222,23 +223,30 @@ loader_prompt(void)
     }
     line[len] = 0;
     say("\n");
+    if(equal(line, "text")){
+      boot_text_mode = 1;
+      return BOOT_DISK + 1;
+    }
+    if(equal(line, "textram")){
+      boot_text_mode = 1;
+      return BOOT_RAM + 1;
+    }
     if(equal(line, "boot"))
       return BOOT_DISK + 1;
     if(equal(line, "live"))
       return BOOT_LIVE + 1;
-    if(equal(line, "boot64"))
-      return BOOT_X86_64 + 1;
-    if(equal(line, "live64"))
-      return BOOT_X86_64_LIVE + 1;
+    if(equal(line, "ram"))
+      return BOOT_RAM + 1;
     if(equal(line, "menu"))
       return 0;
     if(equal(line, "reboot"))
       __exit();
     if(equal(line, "help"))
-      say("boot     Start x86 from disk\n"
-          "live     Start x86 with a RAM root\n"
-          "boot64   Start Project9 x86_64\n"
-          "live64   Start x86_64 with a RAM root\n"
+      say("boot     Start i386 from disk\n"
+          "live     Start i386 directly from media\n"
+          "ram      Start i386 with a RAM root\n"
+          "text     Start disk with VGA diagnostics\n"
+          "textram  Start RAM rescue with VGA diagnostics\n"
           "menu     Return to the menu\n"
           "reboot   Restart the machine\n");
     else if(len)
@@ -269,9 +277,9 @@ menu(uint disk)
     "Autoboot in 3 seconds"
   };
   uint start, passed;
-  int wide = boot_has_kernel64(disk);
-  int count = wide ? BOOT_X86_64_LIVE + 1 : BOOT_LIVE + 1;
-  enum boot_action default_action = wide ? BOOT_X86_64 : BOOT_DISK;
+  int count = BOOT_RAM + 1;
+  enum boot_action default_action = BOOT_DISK;
+  (void)disk;
   int key, paused = 0, selected = default_action, graphics, seconds, shown = 0;
 
   graphics = show_menu(count, selected);

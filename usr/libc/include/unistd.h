@@ -16,6 +16,8 @@
 int close(int) __asm__("p9_close");
 ssize_t read(int, void *, size_t) __asm__("p9_read");
 ssize_t write(int, const void *, size_t) __asm__("p9_write");
+ssize_t pread(int, void *, size_t, off_t) __asm__("p9_pread");
+ssize_t pwrite(int, const void *, size_t, off_t) __asm__("p9_pwrite");
 off_t lseek(int, off_t, int) __asm__("p9_lseek");
 int unlink(const char *) __asm__("p9_unlink");
 int link(const char *, const char *) __asm__("p9_link");
@@ -30,6 +32,11 @@ pid_t fork(void) __asm__("p9_fork");
 int execve(const char *, char *const [], char *const []) __asm__("p9_execve");
 int execvp(const char *, char *const []);
 pid_t getpid(void), getppid(void);
+pid_t getpgid(pid_t), getpgrp(void), getsid(pid_t);
+int setpgid(pid_t, pid_t);
+int execv(const char *, char *const []);
+int execl(const char *, const char *, ...);
+int execlp(const char *, const char *, ...);
 pid_t setsid(void) __asm__("p9_setsid");
 uid_t getuid(void), geteuid(void) __asm__("getuid");
 gid_t getgid(void), getegid(void) __asm__("getgid");
@@ -40,6 +47,7 @@ int usleep(unsigned);
 #define _SC_OPEN_MAX 1
 #define _SC_PAGESIZE 2
 long sysconf(int);
+int getdtablesize(void);
 int getpagesize(void);
 int gethostname(char *, size_t);
 unsigned sleep(unsigned) __asm__("p9_sleep");
@@ -50,6 +58,7 @@ int isatty(int) __asm__("p9_isatty");
 char *ttyname(int);
 extern char **environ;
 extern char *optarg;
-extern int optind, opterr, optopt;
+extern int optind, opterr, optopt, optreset;
 int getopt(int, char *const [], const char *);
+int getentropy(void *, size_t);
 #endif

@@ -8,6 +8,7 @@
 #include "file.h"
 #include "p9abi.h"
 #include "local.h"
+#include "ip4kern.h"
 
 enum { backlog_max = 8 };
 enum { free_slot, fresh, binding, bound, listening, connected };
@@ -15,6 +16,8 @@ enum { free_slot, fresh, binding, bound, listening, connected };
 struct local {
   int state, family, port, limit, count, head;
   struct inode *name;
+  struct tcp *tcp;
+  struct tcplistener *inetlistener;
   struct file *rx, *tx;
   struct local *pending[backlog_max];
 };
@@ -125,11 +128,15 @@ localclose(struct local *s)
     peer->state = free_slot;
   }
   closepair(s);
+  struct tcp *tcp = s->tcp;
+  struct tcplistener *inetlistener=s->inetlistener;
   name = s->name;
   s->state = free_slot;
   wakeup(s);
   selectnotify();
   release(&lock);
+  if(tcp) tcpclose(tcp);
+  if(inetlistener)tcpunlisten(inetlistener);
   if(name){
     begin_op();
     iput(name);
@@ -142,6 +149,10 @@ locallisten(struct local *s, int backlog)
 {
   acquire(&lock);
   int good = s->state == bound || s->state == listening;
+  if(good && s->inetlistener){
+    int r=tcplisten(s->inetlistener,backlog);
+    if(r<0){release(&lock);return r;}
+  }
   if(good){
     s->state = listening;
     s->limit = backlog > backlog_max ? backlog_max : backlog < 1 ? 1 : backlog;
@@ -157,11 +168,11 @@ localconnect(struct local *s, struct inode *name, int port)
   if(localreserve(s) < 0)
     return -P9_EISCONN;
   int result = -P9_ENFILE;
-  if(pipealloc(&sr, &cw) < 0){
+  if(socketpipealloc(&sr, &cw) < 0){
     sr = cw = 0;
     goto done;
   }
-  if(pipealloc(&cr, &sw) < 0){
+  if(socketpipealloc(&cr, &sw) < 0){
     cr = sw = 0;
     goto done;
   }
@@ -207,6 +218,15 @@ done:
 }
 
 int
+localremote(struct local *s,uint address,uint port,int nonblock)
+{
+  if(localreserve(s)<0) return -P9_EISCONN;
+  struct tcp *tcp=0;int r=tcpopen(&tcp,address,port,nonblock);
+  acquire(&lock);s->tcp=tcp;s->state=r<0 && r!=-P9_EINPROGRESS?fresh:connected;release(&lock);
+  return r;
+}
+
+int
 localaccept(struct file *listener, struct file *new)
 {
   struct local *s = listener->local;
@@ -214,6 +234,19 @@ localaccept(struct file *listener, struct file *new)
   if(s->state != listening){
     release(&lock);
     return -P9_EINVAL;
+  }
+  if(s->inetlistener){
+    struct tcplistener *l=s->inetlistener;
+    struct local *peer=slot();
+    if(!peer){release(&lock);return -P9_ENFILE;}
+    peer->family=AF_INET;
+    release(&lock);
+    struct tcp *t=0;int r=tcpaccept(l,&t,listener->nonblock);
+    acquire(&lock);
+    if(r<0){peer->state=free_slot;release(&lock);return r;}
+    peer->tcp=t;peer->state=connected;
+    new->local=peer;new->readable=new->writable=1;new->type=FD_LOCAL;
+    release(&lock);return 0;
   }
   while(!s->count){
     if(listener->nonblock || sleepintr(s, &lock) < 0){
@@ -242,6 +275,7 @@ localshutdown(struct local *s, int how)
     release(&lock);
     return -P9_ENOTCONN;
   }
+  if(s->tcp){struct tcp *t=s->tcp;release(&lock);return tcpshutdown(t,how);}
   if(how != SHUT_WR){
     rx = s->rx;
     s->rx = 0;
@@ -264,6 +298,7 @@ localio(struct local *s, char *data, int n, int nonblock, int writing)
     release(&lock);
     return -P9_ENOTCONN;
   }
+  if(s->tcp){struct tcp *t=s->tcp;release(&lock);return tcpio(t,data,n,nonblock,writing);}
   struct file *end = writing ? s->tx : s->rx;
   if(end)
     filedup(end);
@@ -280,7 +315,9 @@ int
 localready(struct local *s, int writing)
 {
   acquire(&lock);
+  if(s->tcp){struct tcp *t=s->tcp;release(&lock);return tcpready(t,writing);}
   int ready = 0;
+  if(s->state == listening && s->inetlistener){struct tcplistener *l=s->inetlistener;release(&lock);return !writing && tcpacceptready(l);}
   if(s->state == listening)
     ready = !writing && s->count;
   if(s->state == connected){
@@ -295,6 +332,7 @@ int
 localqueued(struct local *s)
 {
   acquire(&lock);
+  if(s->tcp){struct tcp *t=s->tcp;release(&lock);return tcpqueued(t);}
   int count = -P9_ENOTCONN;
   if(s->state == connected)
     count = s->rx ? pipequeued(s->rx->pipe) : 0;
@@ -306,9 +344,33 @@ int
 localevents(struct local *s)
 {
   acquire(&lock);
+  if(s->tcp){struct tcp *t=s->tcp;release(&lock);return tcpevents(t);}
   int flags = s->state == connected ?
     (s->rx ? pipeevents(s->rx->pipe, 0) : POLLHUP) |
     (s->tx ? pipeevents(s->tx->pipe, 1) : POLLERR) : 0;
   release(&lock);
   return flags;
+}
+
+int localbindremote(struct local *s,uint address,uint port)
+{
+  if(localreserve(s)<0)return -P9_EINVAL;
+  struct tcplistener *l=0;int r=tcpbind(&l,address,port);
+  acquire(&lock);s->inetlistener=l;s->state=r<0?fresh:bound;release(&lock);return r;
+}
+void localpeer(struct local *s,uint *address,uint *port)
+{
+  acquire(&lock);struct tcp *t=s->tcp;release(&lock);
+  if(t)tcppeer(t,address,port);
+}
+
+int localaddressquery(struct local *s,int peer,uint *address,uint *port)
+{
+  acquire(&lock);struct tcp *t=s->tcp;release(&lock);
+  return t?tcpaddress(t,peer,address,port):-P9_ENOTCONN;
+}
+int localsoerror(struct local *s)
+{
+  acquire(&lock);struct tcp *t=s->tcp;release(&lock);
+  return t?tcpsoerror(t):0;
 }

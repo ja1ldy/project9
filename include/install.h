@@ -9,7 +9,7 @@
 #define INSTALL_PART_OFFSET 446
 #define INSTALL_PART_TYPE 0x83
 #define INSTALL_RAM_BASE 0x800000U
-#define INSTALL_RAM_MAX 0x4000000U
+#define INSTALL_RAM_MAX 0x8000000U
 
 static inline unsigned int
 install_dword(const unsigned char *data)

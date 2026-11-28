@@ -117,12 +117,50 @@ allocatepid(void)
 }
 
 void
-setprocname(const char *name)
+setprocimage(const char *name, char **argv)
 {
   struct proc *p = myproc();
+  int len = 0;
   acquire(&ptable.lock);
   safestrcpy(p->name, name, sizeof p->name);
+  memset(p->argvdata, 0, sizeof(p->argvdata));
+  for(int i = 0; argv[i]; i++){
+    int n = strlen(argv[i]) + 1;
+    if(n > sizeof(p->argvdata) - len){
+      len = 0;
+      memset(p->argvdata, 0, sizeof(p->argvdata));
+      break;
+    }
+    memmove(p->argvdata + len, argv[i], n);
+    len += n;
+  }
+  p->argvlen = len;
   release(&ptable.lock);
+}
+
+int
+procargvsnapshot(int pid, char *out, int size)
+{
+  struct proc *p, *self = myproc();
+  int result = -P9_ESRCH;
+  acquire(&ptable.lock);
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+    if(p->pid != pid || p->state == UNUSED || p->state == EMBRYO || p->state == ZOMBIE)
+      continue;
+    if(p->uid != self->uid)
+      result = -P9_EACCES;
+    else if(!p->argvlen)
+      result = -P9_ENOENT;
+    else if(size < p->argvlen)
+      result = -P9_ERANGE;
+    else {
+      result = p->argvlen;
+      memmove(out, p->argvdata, result);
+    }
+    break;
+  }
+  release(&ptable.lock);
+  return result;
 }
 
 //PAGEBREAK: 32
@@ -154,14 +192,18 @@ found:
   p->tty_cbreak = 0;
   p->ctty = 0;
   p->closeexec = 0;
+  p->fdsoft = p->fdhard = NOFILE;
   p->killed = p->xstatus = p->stop_notice = p->cont_notice = 0;
   p->insignal = 0;
+  p->execed = 0;
+  p->argvlen = 0;
+  memset(p->argvdata, 0, sizeof(p->argvdata));
   p->sigtramp = 0;
   memset(p->handlers, 0, sizeof(p->handlers));
 
   release(&ptable.lock);
 
-  // Allocate kernel stack.
+  // allocate kernel stack
   if((p->kstack = kalloc()) == 0){
     acquire(&ptable.lock);
     p->pid = 0;
@@ -171,12 +213,12 @@ found:
   }
   sp = p->kstack + KSTACKSIZE;
 
-  // Leave room for trap frame.
+  // leave room for trap frame
   sp -= sizeof *p->tf;
   p->tf = (struct trapframe*)sp;
 
-  // Set up new context to start executing at forkret,
-  // which returns to trapret.
+  // set up new context to start executing at forkret
+  // which returns to trapret
   sp -= sizeof(uptr);
   *(uptr*)sp = (uptr)trapret;
 
@@ -189,7 +231,7 @@ found:
 }
 
 //PAGEBREAK: 32
-// Set up first user process.
+// set up first user process
 void
 userinit(void)
 {
@@ -262,7 +304,7 @@ forkin(int job)
   struct proc *np;
   struct proc *curproc = myproc();
 
-  // Allocate process.
+  // allocate process
   if((np = allocproc()) == 0){
     return -1;
   }
@@ -316,11 +358,15 @@ forkin(int job)
     if(curproc->ofile[i])
       np->ofile[i] = filedup(curproc->ofile[i]);
   np->closeexec = curproc->closeexec;
+  np->fdsoft = curproc->fdsoft;
+  np->fdhard = curproc->fdhard;
   np->cwd = idup(curproc->cwd);
   if(curproc->ctty)
     np->ctty = filedup(curproc->ctty);
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
+  np->argvlen = curproc->argvlen;
+  memmove(np->argvdata, curproc->argvdata, np->argvlen);
 
   pid = np->pid;
 
@@ -364,7 +410,7 @@ procexit(int status)
   ttyrestore();
   dropctty();
 
-  // Close all open files.
+  // close all open files
   for(fd = 0; fd < NOFILE; fd++){
     if(curproc->ofile[fd]){
       fileclose(curproc->ofile[fd]);
@@ -381,7 +427,7 @@ procexit(int status)
 
   curproc->xstatus = curproc->killed ? curproc->killed : status;
 
-  // Pass abandoned children to init.
+  // pass abandoned children to init
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
     if(p->parent == curproc){
       p->parent = initproc;
@@ -390,7 +436,7 @@ procexit(int status)
     }
   }
 
-  // Jump into the scheduler, never to return.
+  // jump into the scheduler never to return
   curproc->state = ZOMBIE;
   child_event(curproc);
   sched();
@@ -417,6 +463,10 @@ procsetid(int id, int group)
     } else {
       if(id && !p->uid && !p->gid)
         p->gid = id;
+      if(p->uid != id){
+        p->argvlen = 0;
+        memset(p->argvdata, 0, sizeof(p->argvdata));
+      }
       p->uid = id;
     }
     result = 0;
@@ -450,6 +500,8 @@ reap(struct proc *p)
   p->pid = 0;
   p->parent = 0;
   p->name[0] = 0;
+  p->argvlen = 0;
+  memset(p->argvdata, 0, sizeof(p->argvdata));
   p->killed = 0;
   p->state = UNUSED;
   return pid;
@@ -523,7 +575,7 @@ scheduler(void)
 
     cli();
 
-    // Loop over process table looking for process to run.
+    // loop over process table looking for process to run
     acquire(&ptable.lock);
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->state != RUNNABLE)
@@ -531,7 +583,7 @@ scheduler(void)
 
       // Switch to chosen process.  It is the process's job
       // to release ptable.lock and then reacquire it
-      // before jumping back to us.
+      // before jumping back to us
       ran = 1;
       c->intena = 1;
       c->proc = p;
@@ -547,7 +599,7 @@ scheduler(void)
       p->fpvalid = 1;
       switchkvm();
 
-      // Process is done running for now.
+      // process is done running for now
       // It should have changed its p->state before coming back.
       c->proc = 0;
     }
@@ -585,7 +637,7 @@ sched(void)
   mycpu()->intena = intena;
 }
 
-// Give up the CPU for one scheduling round.
+// give up the cpu for one scheduling round
 void
 yield(void)
 {
@@ -604,7 +656,7 @@ forkret(void)
   release(&ptable.lock);
 
   if (first) {
-    // Some initialization functions must be run in the context
+    // some initialization functions must be run in the context
     // of a regular process (e.g., they call sleep), and thus cannot
     // be run from main().
     first = 0;
@@ -616,18 +668,18 @@ forkret(void)
 #else
     iinit();
 #endif
+    usbinit();
     ext2init();
     myproc()->cwd = namei("/");
     ext2mountdata();
-    usbinit();
     uhciinit();
   }
 
   // Return to "caller", actually trapret (see allocproc).
 }
 
-// Atomically release lock and sleep on chan.
-// Reacquires lock when awakened.
+// atomically release lock and sleep on chan
+// reacquires lock when awakened
 static int
 sleep1(void *chan, struct spinlock *lk, int interruptible)
 {
@@ -658,7 +710,7 @@ sleep1(void *chan, struct spinlock *lk, int interruptible)
     p->chan = 0;
   }
 
-  // Reacquire original lock.
+  // reacquire original lock
   if(lk != &ptable.lock){  //DOC: sleeplock2
     release(&ptable.lock);
     acquire(lk);
@@ -679,8 +731,8 @@ sleepintr(void *chan, struct spinlock *lk)
 }
 
 //PAGEBREAK!
-// Wake up all processes sleeping on chan.
-// The ptable lock must be held.
+// wake up all processes sleeping on chan
+// the ptable lock must be held
 static void
 wakeup1(void *chan)
 {
@@ -691,7 +743,7 @@ wakeup1(void *chan)
       p->state = RUNNABLE;
 }
 
-// Wake up all processes sleeping on chan.
+// wake up all processes sleeping on chan
 void
 wakeup(void *chan)
 {
@@ -1166,6 +1218,7 @@ signalexec(void)
 
   acquire(&ptable.lock);
   p->insignal = 0;
+  p->execed = 1;
   for(i = 1; i < NSIG; i++){
     if(p->handlers[i] > 1)
       p->handlers[i] = 0;
@@ -1184,9 +1237,18 @@ signalreturn(void)
 
   if(!p->insignal)
     return -1;
+  // validate even our kernel owned saved frame before returning to user mode
+  // never restore privileged flags from a user supplied frame
+  struct trapframe *saved = &p->sigframe;
+  if((saved->cs != ((SEG_UCODE << 3) | DPL_USER)
+      ) || saved->ss != ((SEG_UDATA << 3) | DPL_USER) ||
+     (saved->eflags & ((3U << 12) | (1U << 14) | (1U << 17))) ||
+     saved->eip >= p->sz || saved->esp > p->sz ||
+     !userpage(p->pgdir, saved->eip, 0))
+    return -1;
   acquire(&ptable.lock);
-  *p->tf = p->sigframe;
-  p->sigmask = p->sigoldmask;
+  *p->tf = *saved;
+  p->sigmask = p->sigoldmask & ~((1U << SIGKILL) | (1U << SIGSTOP));
   p->insignal = 0;
   release(&ptable.lock);
   fpurestore(p->fpsignal);
@@ -1225,19 +1287,12 @@ again:
       status |= 0x80;
     procexit(status);
   }
+  // a handler or trampoline may have been unmapped since registration
+  if(handler >= p->sz || p->sigtramp >= p->sz ||
+     !userpage(p->pgdir, handler, 0) || !userpage(p->pgdir, p->sigtramp, 0))
+    procexit(SIGSEGV);
   // enter the handler as if user code had called it its return path
   // restores the saved registers and resumes the interrupted code
-#ifdef P9_KERNEL64
-  int native = USER_NATIVE(tf);
-  if(native){
-    uptr trampoline = p->sigtramp;
-    if(tf->esp < 144 || tf->esp > p->sz)
-      procexit(SIGSEGV);
-    sp = ((tf->esp - 128) & ~15UL) - sizeof(uptr);
-    if(copyout(p->pgdir, sp, &trampoline, sizeof(trampoline)) < 0)
-      procexit(SIGSEGV);
-  } else
-#endif
   {
     frame[0] = p->sigtramp;
     frame[1] = sig;
@@ -1254,12 +1309,11 @@ again:
   p->sigmask |= p->handlermask[sig] | (1U << sig);
   p->insignal = 1;
   release(&ptable.lock);
-#ifdef P9_KERNEL64
-  if(native)
-    tf->edi = sig;
-#endif
   tf->esp = sp;
   tf->eip = handler;
+  // on entry to a signal handler enter a c handler with tf df and ac
+  // clear the original user flags are retained in the saved frame
+  tf->eflags &= ~((1U << 8) | (1U << 10) | (1U << 18));
 }
 
 int
@@ -1296,4 +1350,54 @@ signalmask(int mode, uint mask)
     p->sigmask = mask;
   release(&ptable.lock);
   return old;
+}
+
+int
+pgroup(int op, int pid, int group)
+{
+  struct proc *self=myproc(), *p, *q;
+  int rc=-P9_ESRCH;
+  if(pid<0 || (op==P9_PG_SET && group<0)) return -P9_EINVAL;
+  if(!pid) pid=self->pid;
+  acquire(&ptable.lock);
+  for(p=ptable.proc;p<ptable.proc+NPROC;p++)
+    if(p->state>=SLEEPING && p->pid==pid) break;
+  if(p==ptable.proc+NPROC) goto out;
+  if(op==P9_PG_GET){ rc=p->pgid; goto out; }
+  if(op==P9_SID_GET){ rc=p->sid; goto out; }
+  if(op!=P9_PG_SET){ rc=-P9_EINVAL; goto out; }
+  if(p!=self && p->parent!=self) goto out;
+  if(p!=self && p->execed){ rc=-P9_EACCES; goto out; }
+  if(p->sid!=self->sid || p->sid==p->pid){ rc=-P9_EPERM; goto out; }
+  if(!group) group=pid;
+  if(group!=pid){
+    for(q=ptable.proc;q<ptable.proc+NPROC;q++)
+      if(q->state>=SLEEPING && q->sid==self->sid && q->pgid==group) break;
+    if(q==ptable.proc+NPROC){ rc=-P9_EPERM; goto out; }
+  }
+  p->pgid=group;
+  rc=0;
+out:
+  release(&ptable.lock);
+  return rc;
+}
+
+int
+sigstate(int op, int restore, struct p9_sigstate *state)
+{
+  struct proc *p=myproc();
+  int rc=0;
+  acquire(&ptable.lock);
+  if(op==P9_SIGSTATE_GET){
+    state->mask=p->sigmask;
+    state->active=p->insignal;
+  } else if(op==P9_SIGSTATE_PENDING){
+    state->mask=p->pending & p->sigmask;
+    state->active=0;
+  } else if(op==P9_SIGSTATE_RESTORE && (state->active==0 || (state->active==1 && p->insignal))){
+    if(!state->active) p->insignal=0;
+    if(restore) p->sigmask=state->mask & (((1U<<NSIG)-2)&~((1U<<SIGKILL)|(1U<<SIGSTOP)));
+  } else rc=-P9_EINVAL;
+  release(&ptable.lock);
+  return rc;
 }

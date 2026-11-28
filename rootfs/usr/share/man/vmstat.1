@@ -1,0 +1,18 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    vmstat - report process memory and disk activity
+
+SYNOPSIS
+    vmstat [interval [count]]
+
+DESCRIPTION
+    Report runnable and sleeping processes, used and free physical memory
+    in KiB, disk commands, transferred sectors, flushes and errors per
+    second. The first row averages disk counters since boot. Subsequent
+    rows report changes over the elapsed whole seconds. Without arguments
+    print one row. With an interval in seconds print continuously unless
+    count is supplied. CPU time and paging counters are not available.
+    The disk counts describe native storage commands, not file operations.
+
+SEE ALSO
+    free(1), ps(1), sysctl(1), df(1)

@@ -86,7 +86,7 @@ exitiputtest(void)
 //    if((ip = namei(path)) == 0)
 //      return -1;
 //    {
-//      int i;
+// int i
 //      for(i = 0; i < 10000; i++)
 //        yield();
 //    }
@@ -142,6 +142,31 @@ opentest(void)
     exit();
   }
   printf(stdout, "open test ok\n");
+}
+
+static void
+devnulltest(void)
+{
+  char c;
+  int fd = open("/dev/null", O_WRONLY | O_CREATE | O_TRUNC);
+  if(fd < 0 || write(fd, "test", 4) != 4){
+    printf(stdout, "dev null redirect failed\n");
+    exit();
+  }
+  close(fd);
+  fd = open("/dev/null", O_RDONLY);
+  if(fd < 0 || read(fd, &c, 1) != 0){
+    printf(stdout, "dev null read failed\n");
+    exit();
+  }
+  close(fd);
+  fd = open("/dev/null", O_CREATE | O_EXCL | O_WRONLY);
+  if(fd >= 0){
+    close(fd);
+    printf(stdout, "dev null exclusive open succeeded\n");
+    exit();
+  }
+  printf(stdout, "dev null test ok\n");
 }
 
 void
@@ -474,7 +499,7 @@ mem(void)
   }
 }
 
-// More file system tests
+// more file system tests
 
 // two processes write to the same file descriptor
 // is the offset shared? does inode locking work?
@@ -530,7 +555,7 @@ sharedfd(void)
 }
 
 // four processes write different files at the same
-// time, to test block allocation.
+// time to test block allocation
 void
 fourfiles(void)
 {
@@ -873,7 +898,7 @@ concreate(void)
 }
 
 // another concurrent link/unlink/create test,
-// to look for deadlocks.
+// to look for deadlocks
 void
 linkunlink()
 {
@@ -1136,7 +1161,7 @@ subdir(void)
   printf(1, "subdir ok\n");
 }
 
-// test writes that are larger than the log.
+// test writes that are larger than the log
 void
 bigwrite(void)
 {
@@ -1376,8 +1401,8 @@ iref(void)
 }
 
 // test that fork fails gracefully
-// the forktest binary also does this, but it runs out of proc entries first.
-// inside the bigger usertests binary, we run out of memory first.
+// the forktest binary also does this but it runs out of proc entries first
+// inside the bigger usertests binary we run out of memory first
 void
 forktest(void)
 {
@@ -1511,7 +1536,7 @@ sbrktest(void)
     wait();
   }
 
-  // if we run the system out of memory, does it clean up the last
+  // if we run the system out of memory does it clean up the last
   // failed allocation?
   if(pipe(fds) != 0){
     printf(1, "pipe() failed\n");
@@ -1528,7 +1553,7 @@ sbrktest(void)
     if(pids[i] != -1)
       read(fds[0], &scratch, 1);
   }
-  // if those failed allocations freed up the pages they did allocate,
+  // if those failed allocations freed up the pages they did allocate
   // we'll be able to allocate here
   c = sbrk(4096);
   for(i = 0; i < sizeof(pids)/sizeof(pids[0]); i++){
@@ -1548,7 +1573,6 @@ sbrktest(void)
   printf(stdout, "sbrk test OK\n");
 }
 
-#ifndef P9_USER64
 void
 validateint(int *p)
 {
@@ -1561,24 +1585,12 @@ validateint(int *p)
       "a" (SYS_sleep), "n" (T_SYSCALL), "c" (p) :
       "ebx");
 }
-#endif
 
 void
 validatetest(void)
 {
   printf(stdout, "validate test\n");
-#ifdef P9_USER64
-  // make sure a wide pointer cannot wrap onto valid user memory
-  char byte = 'x';
-  int fd = open("/dev/zero", O_RDONLY);
-  if(fd < 0 || read(fd, (void*)((uptr)&byte | (1UL << 32)), 1) >= 0 || byte != 'x'){
-    printf(stdout, "read accepted a pointer outside the user address space\n");
-    exitstatus(1);
-  }
-  close(fd);
-#endif
   for(uptr p = 0; p <= 1100*1024; p += 4096){
-#ifndef P9_USER64
     int pid;
     if((pid = fork()) == 0){
       // try to crash the kernel by passing in a badly placed integer
@@ -1589,7 +1601,6 @@ validatetest(void)
     sleep(0);
     kill(pid);
     wait();
-#endif
 
     // try to crash the kernel by passing in a bad string pointer
     if(link("nosuchfile", (char*)p) != -1){
@@ -1655,7 +1666,7 @@ bigargtest(void)
 }
 
 // what happens when the file system runs out of blocks?
-// answer: balloc panics, so this test is not useful.
+// answer balloc panics so this test is not useful
 void
 fsfull()
 {
@@ -1836,6 +1847,7 @@ run_tests(void)
   validatetest();
 
   opentest();
+  devnulltest();
   writetest();
   writetest1();
   createtest();

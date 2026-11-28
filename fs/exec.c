@@ -8,7 +8,6 @@
 #include "defs.h"
 #include "x86.h"
 #include "elf.h"
-#include "fat.h"
 #include "stat.h"
 #include "mode.h"
 #include "fs.h"
@@ -80,49 +79,27 @@ pushvector(pde_t *pgdir, uint *sp, uint bottom, char **items, uint *addrs)
   return count;
 }
 
+struct image_file { uint offset, size; };
+
 struct image {
-  struct fatslice file;
+  struct image_file file;
   uint entry, phoff, phnum, phsize;
-  int native;
 };
 
 static int
-slice_read(struct inode *ip, struct fatslice f, uint off, void *dst, uint count)
+slice_read(struct inode *ip, struct image_file f, uint off, void *dst, uint count)
 {
   return off <= f.size && count <= f.size-off &&
          readi(ip, dst, f.offset+off, count) == (int)count;
 }
 
 static int
-slice_valid(struct fatslice f, uint size)
-{
-  return f.offset >= sizeof(struct fatheader) && !(f.offset % P9_FAT_ALIGN) &&
-         f.offset <= size && f.size && f.size <= size-f.offset;
-}
-
-static int
-image_header(struct inode *ip, uint magic, struct image *image)
+image_header(struct inode *ip, struct image *image)
 {
   uchar ident[7];
-  struct fatslice file = {0, ip->size};
-  int selected = 0;
-
-  if(magic == P9_FAT_MAGIC){
-    struct fatheader fat;
-    if(!slice_read(ip, file, 0, &fat, sizeof(fat)) || fat.version != P9_FAT_VERSION ||
-       !slice_valid(fat.slice32, file.size) || !slice_valid(fat.slice64, file.size) ||
-       fat.slice32.offset + fat.slice32.size > fat.slice64.offset)
-      return 0;
-#ifdef P9_KERNEL64
-    file = fat.slice64;
-    selected = 2;
-#else
-    file = fat.slice32;
-    selected = 1;
-#endif
-  }
+  struct image_file file = {0, ip->size};
   if(!slice_read(ip, file, 0, ident, sizeof(ident)) ||
-     memcmp(ident, "\177ELF", 4) || (selected && ident[4] != selected) ||
+     memcmp(ident, "\177ELF", 4) || ident[4] != 1 ||
      ident[5] != 1 || ident[6] != 1)
     return 0;
   image->file = file;
@@ -137,20 +114,6 @@ image_header(struct inode *ip, uint magic, struct image *image)
     image->phoff = elf.phoff;
     image->phnum = elf.phnum;
     image->phsize = elf.phentsize;
-#ifdef P9_KERNEL64
-  } else if(ident[4] == 2){
-    struct elfhdr64 elf;
-    if(!slice_read(ip, file, 0, &elf, sizeof(elf)) ||
-       elf.machine != 62 || elf.type != 2 || elf.version != 1 ||
-       elf.ehsize != sizeof(elf) || elf.phentsize != sizeof(struct proghdr64) ||
-       elf.entry >= FILEMAP_BASE || elf.phoff < sizeof(elf) || elf.phoff > file.size)
-      return 0;
-    image->entry = elf.entry;
-    image->phoff = elf.phoff;
-    image->phnum = elf.phnum;
-    image->phsize = elf.phentsize;
-    image->native = 1;
-#endif
   } else {
     return 0;
   }
@@ -160,32 +123,14 @@ image_header(struct inode *ip, uint magic, struct image *image)
 static int
 image_segment(struct inode *ip, const struct image *image, uint off, struct proghdr *ph)
 {
-#ifdef P9_KERNEL64
-  if(image->native){
-    struct proghdr64 wide;
-    if(!slice_read(ip, image->file, off, &wide, sizeof(wide)))
-      return 0;
-    if(wide.type != ELF_PROG_LOAD){
-      ph->type = wide.type;
-      return 1;
-    }
-    if(wide.off > image->file.size || wide.filesz > image->file.size-wide.off ||
-       wide.vaddr >= FILEMAP_BASE || wide.memsz >= FILEMAP_BASE-wide.vaddr)
-      return 0;
-    *ph = (struct proghdr){ .type = wide.type, .flags = wide.flags,
-                           .vaddr = wide.vaddr, .memsz = wide.memsz,
-                           .off = wide.off, .filesz = wide.filesz };
-    return 1;
-  }
-#endif
   return slice_read(ip, image->file, off, ph, sizeof(*ph));
 }
 
 static int
-copy_stack(pde_t *pgdir, uint *stack, uint bottom, char **argv, char **envp, int native)
+copy_stack(pde_t *pgdir, uint *stack, uint bottom, char **argv, char **envp )
 {
   uint cells[4+MAXARG+1+MAXENV+1], sp = *stack;
-  uint base = native ? 1 : 4, framesize, envbase;
+  uint base = 4, framesize, envbase;
   int argc, envc;
 
   argc = pushvector(pgdir, &sp, bottom, argv, cells + base);
@@ -196,21 +141,6 @@ copy_stack(pde_t *pgdir, uint *stack, uint bottom, char **argv, char **envp, int
   if(envc < 0)
     return 0;
 
-#ifdef P9_KERNEL64
-  if(native){
-    uptr wide[1+MAXARG+1+MAXENV+1];
-    int count = envbase + envc + 1;
-    cells[0] = argc;
-    for(int i = 0; i < count; i++)
-      wide[i] = cells[i];
-    framesize = count * sizeof(uptr);
-    if(framesize > sp - bottom)
-      return 0;
-    sp = (sp-framesize) & ~15U;
-    if(sp < bottom || copyout(pgdir, sp, wide, framesize) < 0)
-      return 0;
-  } else
-#endif
   {
     framesize = (envbase + envc + 1) * sizeof(uint);
     if(framesize > sp - bottom)
@@ -253,7 +183,7 @@ execimage(char *path, char **argv, char **envp, int scripts)
     goto bad;
 
   n = readi(ip, (char*)&magic, 0, sizeof(magic));
-  if(n != sizeof(magic) || (magic != ELF_MAGIC && magic != P9_FAT_MAGIC)){
+  if(n != sizeof(magic) || magic != ELF_MAGIC){
     if(!scripts || n < 2)
       goto bad;
     n = readi(ip, script, 0, sizeof(script) - 1);
@@ -269,13 +199,13 @@ execimage(char *path, char **argv, char **envp, int scripts)
     return shebang(script, path, argv, envp);
   }
 
-  if(!image_header(ip, magic, &image))
+  if(!image_header(ip, &image))
     goto bad;
 
   if((pgdir = setupkvm()) == 0)
     goto bad;
 
-  // Load program into memory.
+  // load program into memory
   sz = 0;
   for(i=0, off=image.phoff; i<image.phnum; i++, off+=image.phsize){
     if(!image_segment(ip, &image, off, &ph))
@@ -318,14 +248,29 @@ execimage(char *path, char **argv, char **envp, int scripts)
   // keep arguments and environment within the top page
   bottom = sz - PGSIZE;
 
-  if(!copy_stack(pgdir, &sp, bottom, argv, envp, image.native))
+  if(!copy_stack(pgdir, &sp, bottom, argv, envp))
     goto bad;
 
-  // Save program name for debugging.
+  // save program name for debugging
   for(last=s=path; *s; s++)
     if(*s == '/')
       last = s+1;
-  setprocname(last);
+  char *page = uva2ka(pgdir, (char*)(uptr)bottom);
+  if(!page)
+    goto bad;
+  uint *frame = (uint*)(page + sp - bottom);
+  char *savedargv[MAXARG+1];
+  for(i = 0; i < frame[1]; i++){
+    uint start = frame[4+i] - bottom;
+    uint pos = start;
+    while(pos < PGSIZE && page[pos])
+      pos++;
+    if(pos == PGSIZE || start >= PGSIZE)
+      goto bad;
+    savedargv[i] = page + start;
+  }
+  savedargv[i] = 0;
+  setprocimage(last, savedargv);
 
   // replace the old address space once the new image is ready
   fbunmapuser(curproc);
@@ -338,10 +283,6 @@ execimage(char *path, char **argv, char **envp, int scripts)
   fpuexec();
   memset(curproc->tf, 0, sizeof(*curproc->tf));
   curproc->tf->cs = (SEG_UCODE << 3) | DPL_USER;
-#ifdef P9_KERNEL64
-  if(image.native)
-    curproc->tf->cs = (SEG_UCODE64 << 3) | DPL_USER;
-#endif
   curproc->tf->ss = (SEG_UDATA << 3) | DPL_USER;
   curproc->tf->ds = curproc->tf->es = curproc->tf->ss;
   curproc->tf->eip = image.entry;

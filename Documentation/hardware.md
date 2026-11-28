@@ -5,7 +5,7 @@
 Project9 boots through a 32-bit x86 BIOS using the BTX loader and a
 supported ATA or AHCI disk. The loader queries the BIOS memory
 map and uses the contiguous usable range containing the kernel, up to
-the kernel's 224 MiB ceiling. This boot path needs at least 8 MiB of
+the kernel's 1 GiB direct-map ceiling. This boot path needs at least 8 MiB of
 contiguous extended memory. The kernel discovers enabled processors
 and legacy interrupt overrides from a validated ACPI MADT. It can
 also use a firmware MP table. A machine with neither table uses the
@@ -55,7 +55,7 @@ uses legacy BIOS.
 ## PCI storage and USB
 
 Project9 enumerates PCI functions at startup. The storage driver uses
-polled ATA on legacy IDE and polled DMA on AHCI SATA. The AHCI path
+polled ATA on compatibility and native PCI IDE and polled DMA on AHCI SATA. The AHCI path
 supports SATA disks with 512-byte logical sectors. It uses bounded
 command waits and the filesystem flushes the drive at its durability
 boundaries.
@@ -76,12 +76,29 @@ An empty `hw.usb=` means no supported storage device is active. For a
 bare-metal test, plug a flash drive directly into a port and keep the
 `pci:` and `usb:` console messages. A host startup failure points to
 the controller. A port probe failure names the stage the device reached.
+An EHCI port routed to a companion controller may not be usable for
+storage. UHCI mass storage is not supported. A successful probe on a
+different port is sufficient for boot.
 
-The raw USB file interface is read-only and uses signed 32-bit byte
-offsets. Partition mounts, writable USB media, hubs, xHCI, and
-OHCI/EHCI HID are pending. The ATA/AHCI installer does not select USB
-volumes. The BIOS loader can still start the existing RAM-live
-USB path independently of the native USB drivers.
+For root write failures, record the `disk:` backend and the `usb:` SCSI
+opcode and sense key or the controller transfer status. Opcode `0x2a`
+is WRITE(10) and `0x35` is SYNCHRONIZE CACHE. The driver allows up to
+30 seconds per write or flush packet, clears recoverable endpoint stalls,
+and does not suppress flush failures unless MODE SENSE explicitly
+reports that the write cache is disabled. If the direct boot fails, use
+RAM rescue with fresh media rather than repeatedly booting a possibly
+unclean USB filesystem. An AHCI port with signature `0xeb140101` is an
+ATAPI device, not a failed hard disk.
+
+The raw USB file interface remains read-only and uses signed 32-bit byte
+offsets. The matching Project9 boot partition can now be mounted as a
+writable root with SCSI read write and cache flush commands. Arbitrary USB
+partition mounts, hubs, xHCI, and OHCI/EHCI HID remain unsupported.
+A separate supported USB disk connected at boot can be authorized as an
+installation target; this path is experimental. The active boot disk is
+protected. RAM rescue is available independently of native USB
+storage. Direct USB root and the revised ATA/AHCI paths require guest and
+physical validation before use with valuable data.
 
 Run `python3 tools/storage-test.py --usb` to exercise both USB
 controllers in QEMU with disposable read-only test disks, including

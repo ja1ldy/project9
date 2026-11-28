@@ -1,17 +1,20 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 #include "diskuser.h"
+#include "p9newfs.h"
 
 int
 main(int argc, char **argv)
 {
   struct diskinfo disk;
   uchar mbr[DC_SECTOR];
-  int id, write = argc == 3 && !strcmp(argv[1], "-iy");
-  uint count;
+  int id, write = (argc == 3 || argc == 5) && !strcmp(argv[1], "-iy");
+  uint count, mib = 0;
 
-  if((argc != 2 && !write) || (id = diskid(argv[argc-1], 0)) < 0){
-    printf(2, "usage: fdisk [-iy] disk\n");
+  if((argc != 2 && !write) ||
+     (argc == 5 && (strcmp(argv[2], "-m") || parseuint(argv[3], &mib) < 0 || !mib || mib > 2097151U)) ||
+     (id = diskid(argv[argc-1], 0)) < 0){
+    printf(2, "usage: fdisk [-iy [-m MiB]] disk\n");
     return 2;
   }
   if(diskctl(DC_INFO, id, 0, 1, &disk) < 0){
@@ -23,14 +26,24 @@ main(int argc, char **argv)
            disk.sectors, disk.first, disk.count);
     return 0;
   }
-  if(!(disk.flags & DC_TEST) || disk.sectors <= DC_START + DC_MIN){
+  if(!(disk.flags & DC_READY) ||
+     (disk.flags & (DC_BOOT_DISK | DC_ACTIVE)) || disk.sectors == ~0U || disk.sectors <= DC_START + DC_MIN){
     printf(2, "fdisk: target is protected or too small\n");
     return 1;
   }
   count = disk.sectors - DC_START - 1;
-  if(count > DC_LIMIT)
-    count = DC_LIMIT;
-  count &= ~7U;
+  if(mib){
+    if(mib * 2048U > count){
+      printf(2, "fdisk: requested partition exceeds disk capacity\n");
+      return 1;
+    }
+    count = mib * 2048U;
+  }
+  count = p9f_partition(count);
+  if(count < DC_MIN){
+    printf(2, "fdisk: insufficient space for ext2 metadata\n");
+    return 1;
+  }
   memset(mbr, 0, sizeof(mbr));
   mbr[446] = 0x80;
   mbr[447] = mbr[451] = 0xfe;
@@ -40,7 +53,12 @@ main(int argc, char **argv)
   dput(mbr+458, count, 4);
   mbr[510] = 0x55;
   mbr[511] = 0xaa;
+  if(diskctl(DC_AUTHORIZE, id, 0, 1, &disk) < 0){
+    printf(2, "fdisk: kernel refused target authorization\n");
+    return 1;
+  }
   if(diskctl(DC_MBR, id, 0, 1, mbr) < 0){
+    diskctl(DC_REVOKE, id, 0, 1, &disk);
     printf(2, "fdisk: could not write the partition table\n");
     return 1;
   }

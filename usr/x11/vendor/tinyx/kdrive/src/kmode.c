@@ -247,7 +247,7 @@ static const KdMonitorTiming kdMonitorTimings[] = {
 
 #define NUM_MONITOR_TIMINGS (sizeof kdMonitorTimings/sizeof kdMonitorTimings[0])
 
-static const int kdNumMonitorTimings = NUM_MONITOR_TIMINGS;
+static const int kdNumMonitorTimings __attribute__((unused)) = NUM_MONITOR_TIMINGS;
 
 const KdMonitorTiming *KdFindMode(KdScreenInfo * screen,
 				  Bool(*supported) (KdScreenInfo *,

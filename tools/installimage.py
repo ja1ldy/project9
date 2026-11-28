@@ -10,9 +10,28 @@ import struct
 import subprocess
 import tempfile
 import zlib
+from p9journal import require_idle, replay
 
 SECTOR = 512
 ALIGNMENT = 2048
+
+
+def root_superblock(root, offset=0):
+    with root.open("rb") as source:
+        source.seek(offset + 1024)
+        superblock = source.read(120)
+    if len(superblock) != 120 or superblock[56:58] != b"\x53\xef":
+        raise ValueError(f"{root} is not an ext2 root")
+    return superblock
+
+
+def require_clean_root(superblock):
+    state, = struct.unpack_from("<H", superblock, 58)
+    creator, = struct.unpack_from("<I", superblock, 72)
+    if creator != 0:
+        raise ValueError(f"root ext2 creator OS {creator} is unsupported (expected Linux/0)")
+    if state != 1:
+        raise ValueError(f"root ext2 state 0x{state:04x} is not clean; stop QEMU and use --recover-to NEW_IMAGE IMAGE")
 
 
 def create(output, boot, root, *, replace=True):
@@ -21,11 +40,9 @@ def create(output, boot, root, *, replace=True):
     count = root_size // SECTOR
     if boot_size < SECTOR or root_size < 2048 or root_size % SECTOR or first + count >= 2**32:
         raise ValueError("boot or ext2 image does not fit the install disk")
-    with root.open("rb") as source:
-        source.seek(1024)
-        superblock = source.read(120)
-    if superblock[56:58] != b"\x53\xef":
-        raise ValueError("install disk requires an ext2 root")
+    require_idle(root)
+    superblock = root_superblock(root)
+    require_clean_root(superblock)
     tag = zlib.crc32(superblock[104:120])
     with tempfile.NamedTemporaryFile(prefix=".install-", dir=output.parent, delete=False) as target:
         scratch = Path(target.name)
@@ -85,12 +102,15 @@ def extract(image, output):
 
 def check(image, e2fsck):
     if partition(image) is None:
+        require_idle(image)
         subprocess.run([e2fsck, "-fn", image], check=True)
         return
     with tempfile.TemporaryDirectory(prefix=".check-", dir=image.resolve().parent) as tmp:
         root = Path(tmp) / "root.img"
         extract(image, root)
+        require_idle(root)
         subprocess.run([e2fsck, "-fn", root], check=True)
+        require_clean_root(root_superblock(root))
 
 
 def recover(image, output, e2fsck):
@@ -114,15 +134,19 @@ def recover(image, output, e2fsck):
             root = work / "root.img" if bounds else copy
             if bounds:
                 extract(copy, root)
+            if replay(root):
+                print("Project9: rolled back interrupted native journal on recovery copy", flush=True)
             status = subprocess.run([e2fsck, "-pf", root]).returncode
             if status not in (0, 1, 2, 3):
                 raise ValueError("automatic repair did not complete use e2fsck on an offline copy")
             subprocess.run([e2fsck, "-fn", root], check=True)
+            require_idle(root)
             with root.open("rb") as repaired:
                 repaired.seek(1024)
                 superblock = repaired.read(120)
-                if superblock[56:60] != b"\x53\xef\x01\x00":
-                    raise ValueError("repaired filesystem is not clean ext2")
+                if len(superblock) != 120 or superblock[56:58] != b"\x53\xef":
+                    raise ValueError("repaired filesystem is not ext2")
+                require_clean_root(superblock)
                 if bounds:
                     offset, length = bounds
                     if root.stat().st_size != length:
@@ -144,7 +168,7 @@ def recover(image, output, e2fsck):
             os.close(directory)
 
 
-def refresh(image, boot):
+def refresh(image, boot, require_journal=False):
     if not image.is_file() or image.is_symlink():
         raise ValueError("refresh requires a regular Project9 install image")
     with image.open("r+b") as locked:
@@ -157,6 +181,8 @@ def refresh(image, boot):
         with tempfile.TemporaryDirectory(prefix=".refresh-", dir=image.resolve().parent) as tmp:
             root = Path(tmp) / "root.img"
             extract(image, root)
+            if require_journal and not require_idle(root):
+                raise ValueError("existing image lacks native journal; preserve it and build a fresh image in another directory")
             create(image, boot, root)
 
 
@@ -167,6 +193,7 @@ if __name__ == "__main__":
     action.add_argument("--refresh", action="store_true")
     action.add_argument("--recover-to", type=Path, metavar="NEW_IMAGE")
     p.add_argument("--e2fsck", default="e2fsck")
+    p.add_argument("--require-journal", action="store_true", help="refuse refreshing legacy images without native journal")
     p.add_argument("output", type=Path)
     p.add_argument("boot", type=Path, nargs="?")
     p.add_argument("root", type=Path, nargs="?")
@@ -177,7 +204,7 @@ if __name__ == "__main__":
         elif args.check and not args.boot:
             check(args.output, args.e2fsck)
         elif args.refresh and args.boot and not args.root:
-            refresh(args.output, args.boot)
+            refresh(args.output, args.boot, require_journal=args.require_journal)
         elif not (args.check or args.refresh or args.recover_to) and args.boot and args.root:
             create(args.output, args.boot, args.root)
         else:

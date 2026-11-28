@@ -1,0 +1,16 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    ping - send IPv4 ICMP echo requests
+
+SYNOPSIS
+    ping [-c count] host
+
+DESCRIPTION
+    Send ICMP echo requests to an IPv4 address or DNS host name.
+    Print each response and a packet count summary. Without count,
+    continue until interrupted. Addresses outside the directly
+    connected subnet use the configured default gateway. Configure
+    the network using dhclient or ifconfig and route before use.
+    Only one active ping operation is supported at a time.
+    Timing resolution is one kernel timer tick (10 milliseconds).
+    Return success if at least one reply was received.

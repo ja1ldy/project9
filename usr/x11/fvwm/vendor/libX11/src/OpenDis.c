@@ -36,7 +36,7 @@ in this Software without prior written authorization from The Open Group.
 #include "Xxcbint.h"
 #else /* !USE_XCB */
 #include <X11/Xtrans/Xtrans.h>
-#include <X11/extensions/bigreqstr.h>
+#include <X11/extensions/bigreqsproto.h>
 #endif /* USE_XCB */
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>

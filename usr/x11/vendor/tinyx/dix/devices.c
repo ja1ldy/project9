@@ -1202,8 +1202,8 @@ ProcBell(ClientPtr client)
         newpercent = base + newpercent;
     else
         newpercent = base - newpercent + stuff->percent;
-        (*keybd->kbdfeed->BellProc) (newpercent, keybd,
-                                     (pointer) &keybd->kbdfeed->ctrl, 0);
+    (*keybd->kbdfeed->BellProc) (newpercent, keybd,
+                                (pointer) &keybd->kbdfeed->ctrl, 0);
     return Success;
 }
 

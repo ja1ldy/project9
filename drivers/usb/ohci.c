@@ -106,7 +106,8 @@ packet(struct usbhost *h, uint addr, uint ep, uint max, uint direction,
   __sync_synchronize();
   d->ed[0] = addr | (ep << 7) | (max << 16);
   r[COMMAND] = 2;
-  for(int i = 0; i < 50; i++){
+  uint timeout = h->timeout_ticks ? h->timeout_ticks : 50;
+  for(uint i = 0; i < timeout; i++){
     uint done = d->ed[2];
     if((done & ~15U) == V2P(d->tail) || (done & 1)){
       __sync_synchronize();
@@ -116,8 +117,12 @@ packet(struct usbhost *h, uint addr, uint ep, uint max, uint direction,
       if(!(r[INTR_STATUS] & 2))
         break;
       r[INTR_STATUS] = 2;
-      if((done & 1) || d->td[0] >> 28)
+      if(d->td[0] >> 28 == 4)
+        return USB_STALL;
+      if((done & 1) || d->td[0] >> 28){
+        cprintf("usb: ohci endpoint %d transfer failed descriptor 0x%x\n", ep, d->td[0]);
         return -1;
+      }
       uint remaining = d->td[1];
       if(remaining && (remaining < physical || remaining > physical+n))
         return -1;

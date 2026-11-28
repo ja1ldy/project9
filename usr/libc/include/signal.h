@@ -16,6 +16,7 @@ struct sigaction {
   int sa_flags;
 };
 int sigaction(int, const struct sigaction *, struct sigaction *) __asm__("p9_sigaction");
+int sigpending(sigset_t *);
 int sigprocmask(int, const sigset_t *, sigset_t *);
 int sigemptyset(sigset_t *), sigfillset(sigset_t *), sigaddset(sigset_t *, int);
 int sigdelset(sigset_t *, int), sigismember(const sigset_t *, int);

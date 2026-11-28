@@ -44,9 +44,9 @@ int flags)  /* DoRed, DoGreen, DoBlue */
 {
     unsigned int nbytes;
     register xStoreNamedColorReq *req;
-    XcmsCCC ccc;
-    XcmsColor cmsColor_exact;
-    XColor scr_def;
+    XcmsCCC ccc __attribute__((unused));
+    XcmsColor cmsColor_exact __attribute__((unused));
+    XColor scr_def __attribute__((unused));
 
 #ifdef XCMS
     /*

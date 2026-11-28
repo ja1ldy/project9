@@ -31,7 +31,7 @@ long
 sysconf(int name)
 {
   switch(name){
-  case _SC_OPEN_MAX: return NOFILE;
+  case _SC_OPEN_MAX: return getdtablesize();
   case _SC_PAGESIZE: return getpagesize();
   default: errno = EINVAL; return -1;
   }

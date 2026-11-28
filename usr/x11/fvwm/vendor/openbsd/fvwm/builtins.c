@@ -174,7 +174,7 @@ void FocusOn(FvwmWindow *t,Bool FocusByMouse)
   int dx,dy;
   int cx,cy;
 #endif
-  int x,y;
+  int x __attribute__((unused)),y __attribute__((unused));
 
   if(t == (FvwmWindow *)0)
     return;
@@ -551,7 +551,7 @@ void destroy_menu(XEvent *eventp,Window w,FvwmWindow *tmp_win,
   MenuRoot *mr;
   MenuRoot *mrContinuation;
 
-  char *token, *rest;
+  char *token, *rest __attribute__((unused));
 
   rest = GetNextToken(action,&token);
   if (!token)
@@ -1795,8 +1795,8 @@ static void NewMenuStyle(XEvent *eventp,Window w,FvwmWindow *tmp_win,
   char *name;
   char *option = NULL;
   char *optstring = NULL;
-  char *nextarg;
-  char *args;
+  char *nextarg __attribute__((unused));
+  char *args = NULL;
   char *arg1;
   MenuStyle *ms;
   MenuStyle *tmpms;
@@ -4593,6 +4593,8 @@ void DirectionFunc(XEvent *eventp,Window junk,FvwmWindow *tmp_win,
       offset = (his_y < 0) ? -his_y : his_y;
       distance = (dir == 3 || dir == 7) ? -his_x : his_x;
       break;
+    default:
+      continue;
     }
 
     /* Target must be in given direction. */

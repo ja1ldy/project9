@@ -17,14 +17,18 @@ static inline int
 diskid(const char *name, int part)
 {
   uint id = 0;
-  int sata;
+  int type;
 
   if(strlen(name) >= 5 && name[0] == '/' && name[1] == 'd' && name[2] == 'e' && name[3] == 'v' && name[4] == '/')
     name += 5;
-  if((name[0] != 'h' && name[0] != 's') || name[1] != 'd')
-    return -1;
-  sata = name[0] == 's';
-  name += 2;
+  if(name[0] == 'u' && name[1] == 's' && name[2] == 'b'){
+    type = DC_USB;
+    name += 3;
+  } else {
+    if((name[0] != 'h' && name[0] != 's') || name[1] != 'd') return -1;
+    type = name[0] == 's' ? DC_AHCI : DC_ATA;
+    name += 2;
+  }
   if(*name < '0' || *name > '9')
     return -1;
   for(; *name >= '0' && *name <= '9'; name++){
@@ -34,7 +38,8 @@ diskid(const char *name, int part)
   }
   if(part ? (strcmp(name, "a") && strcmp(name, "p1")) : *name)
     return -1;
-  return sata ? (id < DC_MAX-4 ? id+4 : -1) : id < 4 ? id : -1;
+  if(type == DC_USB) return id < DC_MAX-DC_USB_BASE ? (int)id+DC_USB_BASE : -1;
+  return type == DC_AHCI ? (id < DC_USB_BASE-4 ? (int)id+4 : -1) : id < 4 ? (int)id : -1;
 }
 
 static inline int

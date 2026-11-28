@@ -89,7 +89,7 @@ void ProcessNewStyle(XEvent *eventp,
                      char *text,
                      int *Module)
 {
-  char *line;
+  char *line __attribute__((unused));
   char *restofline,*tmp;
   name_list *nptr;
   int butt;                             /* work area for button number */
@@ -350,6 +350,7 @@ void ProcessNewStyle(XEvent *eventp,
           } else {                   /* Not 4 numeric args dje */
             char geom_string[25];    /* bigger than =32767x32767+32767+32767 */
             int geom_flags;
+            unsigned int geom_width = 0, geom_height = 0;
             GETWORD;                    /* read in 1 word w/o advancing */
             if(len > 0 && len < 24) {   /* if word found, not too long */
               strncpy(geom_string,restofline,len); /* copy and null term */
@@ -357,8 +358,10 @@ void ProcessNewStyle(XEvent *eventp,
               geom_flags=XParseGeometry(geom_string,
                                         &IconBoxes->IconBox[0],
                                         &IconBoxes->IconBox[1], /* x/y */
-                                        &IconBoxes->IconBox[2],
-                                        &IconBoxes->IconBox[3]); /* width/ht */
+                                        &geom_width,
+                                        &geom_height); /* width/ht */
+              IconBoxes->IconBox[2] = geom_width <= 0x7fffffffU ? (int)geom_width : 0;
+              IconBoxes->IconBox[3] = geom_height <= 0x7fffffffU ? (int)geom_height : 0;
               if (IconBoxes->IconBox[2] == 0) { /* zero width ind invalid */
                 fvwm_msg(ERR,"ProcessNewStyle",
                 "IconBox requires 4 numbers or geometry! Invalid string <%s>.",

@@ -6,19 +6,22 @@ Boot the [release image](release.md) and choose a numbered entry.
 
 | Key | Kernel | Root |
 | --- | --- | --- |
-| **1** | x86 (32-bit) | Disk |
-| **2** | x86 (32-bit) | Live in RAM |
-| **3** | x86_64 (64-bit) | Disk |
-| **4** | x86_64 (64-bit) | Live in RAM |
+| **1** | i386 | Disk |
+| **2** | i386 | Direct Live disk (writable installer media) |
+| **3** | i386 | RAM rescue (source unchanged) |
 
-The default is x86_64 disk boot when the CPU and image support it.
-Otherwise the menu shows the two x86 entries and defaults to x86 disk
-boot. Use the keyboard arrows to change the selection and Enter to boot.
+The default is disk boot. Use the keyboard arrows to change the selection and Enter to boot.
 Moving the selection stops the three-second countdown. Space pauses or
 resumes it. Escape opens the loader prompt and R restarts the machine.
 
-At the loader prompt, `boot` and `live` select x86, while `boot64`
-and `live64` select x86_64. Use `menu` to return, `reboot` to restart,
+At the loader prompt, `boot`, `live` and `ram` select disk, direct Live
+and RAM rescue modes respectively. `text` boots from disk and `textram`
+boots with a RAM root while keeping VGA text mode. These diagnostic modes
+skip VESA and Bochs framebuffer initialization; X11 is unavailable in
+these modes. Loader progress is visible before graphics initialization.
+In diagnostic mode, the bottom row shows `1` at kernel entry, `2` after
+paging is enabled, and the current early kernel initialization stage.
+Use `menu` to return, `reboot` to restart,
 or `help` to list the commands.
 `-display none -serial mon:stdio` presents the numbered keys and prompt
 over QEMU's serial console. Both the
@@ -30,7 +33,7 @@ back to VGA graphics or a BIOS text menu. The compiled artwork in
 run-length encoded bitmaps. The first is a 336 by 84 title. The second
 is a 252 by 84 version of the supplied `boot/pc/logo.png`. Each run
 contains a count and palette index and stays within a row. The menu uses
-the existing Gallant glyphs and returns to text mode before the kernel
+the existing Spleen glyphs and returns to text mode before the kernel
 sets up the guest display.
 
 ## Boot chain
@@ -45,8 +48,8 @@ through BTX for the kernel handoff.
 | --- | --- |
 | 0 | BIOS boot sector |
 | 1 through 96 | FreeBSD BTX and the Project9 loader client |
-| 127 | Payload size and optional ELF64 offset and size |
-| 128 onward | ELF32 kernel and optional sector-aligned ELF64 payload |
+| 127 | ELF32 payload magic and size |
+| 128 onward | ELF32 kernel |
 
 The FreeBSD code is from the supplied source revision
 `b5bff921452e4dcbe6c50f82ed4c7c07881d68e4`. The sources in
@@ -60,44 +63,46 @@ This boot image targets x86 BIOS with extended disk reads and VGA
 or serial output. It uses fixed boot disk sectors. FreeBSD's full
 loader, UEFI, and filesystem browsing are outside this port.
 
-## Boot x86_64
+## Kernel diagnostics
 
-If an x86_64 boot fails, the loader tries x86 in the same disk or live mode.
-
-The ELF64 kernel uses four-level paging and 64-bit interrupt
-and scheduler entry code. It shares the Project9 filesystem,
-console, and device drivers with i386. ELF32 processes still use
-the existing stack syscall ABI. Native ELF64 processes use the
-register ABI described in [the multiarch guide](hybrid.md). Both
-modes share the ext2 root and can run the existing i386 SDK output. The direct RAM map still
-uses the original physical memory limit.
-
-```sh
-qemu-system-x86_64 -cpu qemu64 -m 192 -smp 2 -nographic -snapshot \
-  -drive file=release/dev/install.img,format=raw
-```
-
-At the shell run `sysctl hw.machine` and `sysctl hw.ncpu`. The
-x86_64 kernel reports `hw.machine=x86_64`. Run `arch` to see which
-slice ran inside the process. The 32-bit kernel reports `hw.machine=i386`.
-
-Use the disposable QEMU regression images for storage and USB tests.
-
-```sh
-python3 tools/storage-test.py --x86-64 --require-smp
-python3 tools/storage-test.py --x86-64 --usb
-```
-
-The entry code adapts the transition from the supplied
-[xv6 x86_64 port](xv6-x86_64-LICENSE.txt).
+The kernel reports its physical end and memory limit, page directory,
+BIOS disk and partition geometry, framebuffer details when available,
+processor discovery, APIC IDs and interrupt setup. The allocator reports
+readiness after reserved RAM-root pages have been excluded. PCI enumeration
+and filesystem mount messages report detected devices and root status.
 
 ## Install disk
 
 `install.img` places the BTX loader and kernel ahead of an aligned MBR
 partition containing the ext2 root. The loader reads from the BIOS
 boot drive. In persistent mode the kernel locates the matching
-partition on ATA or AHCI storage. In live mode the loader copies the
-partition into reserved RAM before entering the kernel.
+partition on ATA, AHCI or supported USB storage. Direct Live disk boot
+uses the same writable root and allows the installer. It does
+not copy the filesystem or reserve its size in memory. RAM rescue copies
+the partition into reserved RAM and requires an image of at most 128 MiB
+and sufficient contiguous memory. Use at least 192 MiB for RAM rescue with the default image.
+Direct boot is intended for lower memory use; a minimum practical RAM
+configuration and USB boot timing have not yet been measured.
+The kernel maps the contiguous BIOS-reported usable memory range containing
+the kernel, up to a 1 GiB physical-address ceiling. RAM beyond holes or
+that ceiling is not allocated.
+
+New images have one 128 MiB root partition, including a 4 MiB
+native undo journal. The same `install.img` supports all three boot choices:
+
+```sh
+make ARCH=i386
+qemu-system-i386 -m 192 -smp 2 -serial mon:stdio \
+  -drive file=build/i386/install.img,format=raw
+```
+
+Select 2 for direct Live boot or 3 for RAM rescue. RAM rescue replays a
+pending journal in RAM, without modifying the source disk. Direct modes
+replay pending transactions on the media itself. Existing larger partitions
+must use a direct boot mode. Do not remove direct boot media while running.
+On a non-x86 host, Make automatically probes supported cross-toolchain
+prefixes including `i686-linux-gnu-`. Set `TOOLPREFIX` to override
+and use QEMU TCG, not KVM.
 
 See the [release and installation guide](release.md) for writing the
 image to USB or disk and the [ext2 guide](ext2.md) for importing a previous `fs.img`.

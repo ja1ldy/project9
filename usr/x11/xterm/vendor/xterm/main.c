@@ -784,7 +784,7 @@ extern struct utmp *getutid();
 #endif /* AIXV3 */
 
 #else /* not USE_SYSV_UTMP */
-static char etc_utmp[] = UTMP_FILENAME;
+static char etc_utmp[] __attribute__((unused)) = UTMP_FILENAME;
 #endif /* USE_SYSV_UTMP */
 
 #if defined(USE_LASTLOG) && defined(USE_STRUCT_LASTLOG)
@@ -823,7 +823,7 @@ static Atom mit_console;
 #endif /* TIOCCONS */
 
 #ifndef USE_SYSV_UTMP
-static int tslot;
+static int tslot __attribute__((unused));
 #endif /* USE_SYSV_UTMP */
 static sigjmp_buf env;
 
@@ -3253,7 +3253,7 @@ get_pty(int *pty, char *from GCC_UNUSED)
 }
 
 static void
-set_pty_permissions(uid_t uid, unsigned gid, unsigned mode)
+__attribute__((unused)) set_pty_permissions(uid_t uid, unsigned gid, unsigned mode)
 {
 #ifdef USE_TTY_GROUP
     struct group *ttygrp;
@@ -3420,7 +3420,7 @@ static const char *const vtterm[] =
 
 /* ARGSUSED */
 static void
-hungtty(int i GCC_UNUSED)
+__attribute__((unused)) hungtty(int i GCC_UNUSED)
 {
     DEBUG_MSG("handle:hungtty\n");
     siglongjmp(env, 1);
@@ -3620,7 +3620,7 @@ set_owner(char *device, unsigned uid, unsigned gid, unsigned mode)
  * after the null.  This fills the unused part of the result with nulls.
  */
 static void
-copy_filled(char *target, const char *source, size_t len)
+__attribute__((unused)) copy_filled(char *target, const char *source, size_t len)
 {
     size_t used = 0;
     while (used < len) {
@@ -4088,7 +4088,7 @@ spawnXTerm(XtermWidget xw, unsigned line_speed)
     TTYSIZE_STRUCT ts;
 #endif
     struct passwd pw;
-    char *login_name = NULL;
+    char *login_name __attribute__((unused)) = NULL;
 #ifndef USE_UTEMPTER
 #ifdef HAVE_UTMP
     struct UTMP_STR utmp;
@@ -5579,7 +5579,10 @@ spawnXTerm(XtermWidget xw, unsigned line_speed)
     /*
      * still in parent (xterm process)
      */
-#ifdef USE_SYSV_SIGHUP
+#ifdef PROJECT9
+    /* xinit hangs up the client group before stopping the X server. */
+    signal(SIGHUP, Exit);
+#elif defined(USE_SYSV_SIGHUP)
     /* hung sh problem? */
     signal(SIGHUP, SIG_DFL);
 #else

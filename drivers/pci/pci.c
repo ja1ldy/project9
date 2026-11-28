@@ -3,6 +3,7 @@
 #include "types.h"
 #include "defs.h"
 #include "pci.h"
+#include "netdev.h"
 #include "usbhost.h"
 #include "x86.h"
 
@@ -48,11 +49,22 @@ pciinit(void)
         if(!fn && (pciread(&d, 12) & 0x00800000))
           functions = 8;
         d.class = pciread(&d, 8) >> 8;
-        cprintf("pci: %x:%x.%x id %x class %x\n", bus, slot, fn, d.id, d.class);
+        cprintf("pci: %x:%x.%x vendor 0x%x product 0x%x class 0x%x\n",
+                bus, slot, fn, d.id & 0xffff, d.id >> 16, d.class);
+        if(d.id == 0x10051af4)
+          vrngfound(&d);
         if(d.id == 0x11111234)
           emulator_vga = 1;
-        if(d.class == 0x010601)
+        if((d.class >> 8) == 0x0101)
+          atafound(&d);
+        if((d.class >> 8) == 0x0106 && (d.class & 255) == 1)
           ahcifound(&d);
+        if(d.id == 0x100e8086 || d.id == 0x100f8086)
+          emfound(&d);
+        if(d.id == 0x816810ec)
+          refound(&d);
+        if(d.id == 0x816910ec)
+          cprintf("re: rtl8169 not supported\n");
         if(d.class == 0x0c0300)
           uhcifound(&d);
         if(d.class == 0x0c0310)

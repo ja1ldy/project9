@@ -1,0 +1,19 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    dhclient - acquire and renew IPv4 configuration by DHCP
+
+SYNOPSIS
+    dhclient [-b] [em0 | re0]
+
+DESCRIPTION
+    Obtain an IPv4 lease, netmask, default gateway and first DNS server.
+    Root access and an active ethernet link are required. If no interface
+    is specified the active device is selected. A second invocation
+    renews an existing lease using its current address. With -b the
+    client stays running and renews halfway through the lease, trying
+    the known server then a broadcast request. Failed renewals leave
+    the old lease active until expiry unless the server returns NAK.
+    Use /etc/net.conf containing dhcp for automatic startup via init.
+    Do not run a second client while that service is active. DHCP
+    option overload, conflict detection and server supplied T1 and T2
+    timers are not supported.

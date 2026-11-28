@@ -1,20 +1,18 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-// Memory layout
+// memory layout
 
-#define EXTMEM  0x100000            // Start of extended memory
-#define PHYSTOP 0xE000000           // Top physical memory
-#define DEVSPACE 0xFE000000         // Other devices are at high addresses
+#define BOOT_MAP_LIMIT 0x800000
+
+#define EXTMEM  0x100000            // start of extended memory
+#define PHYSTOP 0x40000000         // Maximum contiguous RAM supported (1 GiB)
+#define IO_VIRT 0xFC000000          // start of dynamic mmio virtual window
+#define DEVSPACE 0xFE000000         // other devices are at high addresses
 
 // Key addresses for address space layout (see kmap in vm.c for layout)
-#define KERNBASE 0x80000000         // First kernel virtual address
-#ifdef P9_KERNEL64
-#define KERNVIRT 0xffffffff80000000
-#define MMIOVIRT(pa) (0xffffffff00000000UL | (pa))
-#else
+#define KERNBASE 0x80000000         // first kernel virtual address
 #define KERNVIRT KERNBASE
 #define MMIOVIRT(pa) (pa)
-#endif
 #define KERNLINK (KERNVIRT+EXTMEM)
 
 #define V2P(a) ((uint)((uptr)(a) - KERNVIRT))

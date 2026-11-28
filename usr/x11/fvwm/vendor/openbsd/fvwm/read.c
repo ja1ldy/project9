@@ -53,7 +53,7 @@ static void ReadSubFunc(XEvent *eventp,Window junk,FvwmWindow *tmp_win,
   char *option;                         /* optional arg to read */
   char *rest,*tline,line[1024];
   FILE *fd;
-  int thisfileno;
+  int thisfileno __attribute__((unused));
   char missing_quiet;                   /* missing file msg control */
   char *cmdname;
   size_t len;

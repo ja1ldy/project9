@@ -47,7 +47,7 @@
 
 
 #ifndef lint
-static char sccsid[] = "@(#)fvwm.c " VERSION " fvwm";
+static char sccsid[] __attribute__((unused)) = "@(#)fvwm.c " VERSION " fvwm";
 #endif
 
 int master_pid;			/* process number of 1st fvwm process */
@@ -1492,7 +1492,7 @@ void Done(int restart, char *command)
 
     {
       char *my_argv[10];
-      int i,done,j;
+      int i,done __attribute__((unused)),j;
 
       i=0;
       j=0;
