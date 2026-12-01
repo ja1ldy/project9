@@ -1,0 +1,10 @@
+#ifndef PKSH_PCONFIG_H
+#define PKSH_PCONFIG_H
+#define HAVE_CURSES 1
+#define HAVE_REALLOCARRAY 1
+#define HAVE_STRLCAT 1
+#define HAVE_STRLCPY 1
+#define HAVE_SETRESUID 1
+#define HAVE_SETRESGID 1
+#define _PW_NAME_LEN 14
+#endif

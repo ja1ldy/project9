@@ -1,0 +1,16 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    netping - test raw ethernet connectivity using ARP and ICMP
+
+SYNOPSIS
+    netping source-ip destination-ip [next-hop-ip]
+
+DESCRIPTION
+    Send a single IPv4 echo request through the active ethernet interface after resolving the
+    destination or next hop by ARP. Root access is required. Choose a
+    source address reserved for this machine on the connected network.
+    Do not run concurrently with another raw ethernet consumer.
+    This diagnostic is not a kernel IP stack or DHCP client.
+    When IPv4 is active the kernel owns the interface. Use ping instead,
+    or disable the configuration with ifconfig interface down before using
+    this raw diagnostic.

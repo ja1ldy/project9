@@ -1,0 +1,9 @@
+#ifndef P9_ICONV_CONFIG_H
+#define P9_ICONV_CONFIG_H
+#define ICONV_CONST
+#define WORDS_LITTLEENDIAN 1
+#define ENABLE_EXTRA 0
+#define HAVE_MBRTOWC 0
+#define HAVE_WCRTOMB 0
+#define HAVE_MBSINIT 0
+#endif

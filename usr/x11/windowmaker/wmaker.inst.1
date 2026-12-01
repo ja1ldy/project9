@@ -1,0 +1,14 @@
+.TH WMAKER.INST 1 "November 2026" "Project9"
+.SH NAME
+wmaker.inst \- install initial Window Maker user defaults
+.SH SYNOPSIS
+.B wmaker.inst
+.RB [ \-\-batch ]
+.SH DESCRIPTION
+Creates a GNUstep user directory and copies missing defaults from
+/etc/WindowMaker. Existing regular configuration files are preserved.
+Window Maker invokes this program automatically when necessary.
+.SH ENVIRONMENT
+WMAKER_USER_ROOT overrides the default directory $HOME/GNUstep.
+.SH SEE ALSO
+wmaker(1), WPrefs(1)

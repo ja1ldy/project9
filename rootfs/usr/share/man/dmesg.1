@@ -1,0 +1,16 @@
+dmesg - display retained kernel diagnostics
+
+SYNOPSIS
+    dmesg
+
+DESCRIPTION
+    Print a non-destructive snapshot of the most recent 8192 bytes of
+    kernel diagnostic text. Each new line is prefixed by the kernel tick
+    counter and severity (0 emergency through 7 debug). Old bytes are
+    overwritten on wraparound, so the first line may be incomplete.
+    The log contains kernel messages, not terminal input or user output.
+    Root privileges are required. Pledge and unveil deny the log syscall.
+    The buffer is volatile and is not preserved across reboot.
+
+SEE ALSO
+    sysctl(1), reboot(1)

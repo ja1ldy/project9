@@ -1,0 +1,4 @@
+/bin/netstart
+if test -f /etc/rc.local; then
+    /bin/sh /etc/rc.local
+fi

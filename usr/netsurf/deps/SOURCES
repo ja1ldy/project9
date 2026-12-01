@@ -1,0 +1,4 @@
+zlib https://github.com/madler/zlib.git a28e8d5acad59823917e4e556a87584a803ac15e
+libpng https://github.com/pnggroup/libpng.git e88e1735a26788df76a570c59d1183c883e71401
+libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo.git 5b2e0e9269f1fff760d867be97b7ba5f79188227
+libwebp https://github.com/webmproject/libwebp.git d7bc35d2a5df1e5dac63c07936acce0f8b20079b

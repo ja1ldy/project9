@@ -1,0 +1,41 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+doas - run a permitted command as root
+
+SYNOPSIS
+    doas [-u root] [--] command [argument ...]
+    doas [-u root] -s
+
+DESCRIPTION
+    The native implementation authenticates the current user at the
+    physical foreground console and executes a permitted static ELF
+    program as root. It does not use setuid binaries. Root may run a
+    trusted executable without authentication. The kernel checks policy
+    in /etc/doas.conf, replaces the environment, starts in / with umask
+    077, and closes descriptors above 2. Symlinks, writable-by-others
+    executable paths and scripts are not permitted. Bare command names
+    are searched in /bin, /usr/bin and /usr/X11/bin, not the caller's
+    PATH. poweroff and /bin/poweroff map to /bin/halt. -s requests
+    /bin/pksh without arguments; -u root selects the only supported
+    target user.
+
+    This is not the OpenBSD implementation. The policy is a strict
+    subset: permit or deny, a user name or :numeric_gid, optional
+    as root, optionally cmd and an absolute command path. Optional args
+    followed by exact literal arguments restricts the argument vector.
+    An empty args list permits no arguments. Without args the rule
+    permits any arguments to that command. Without cmd, the rule applies
+    to every trusted command. Last matching rule wins.
+    Unrecognized syntax denies the entire request. Blank lines and
+    comments starting with # are accepted; quoting and passwordless
+    rules are not supported. The default policy permits nothing.
+
+EXAMPLES
+    permit alice cmd /bin/id args
+    permit :7350 as root
+    permit alice cmd /bin/poweroff args
+
+    The second rule grants unrestricted root command access to members of
+    group 7350. Grant it only to trusted administrators.
+
+SEE ALSO
+    usermod(1), passwd(1), id(1)

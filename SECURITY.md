@@ -1,0 +1,27 @@
+# Security
+
+Project9 is an experimental operating system. It has not received an
+independent security audit. Do not use it to hold sensitive data or expose it
+as an Internet-facing service. Use trusted release images and disposable test
+storage. The desktop can run without root within the single local login
+session. Raw input is enabled only during graphics mode; applications in
+the same login session are trusted with console access. The native `doas` is
+restricted to the physical foreground console and explicit command policies;
+it is disabled for ordinary users by default. Its privilege boundary remains
+experimental and has not received independent review. Separate real, effective
+and saved IDs are implemented, but the kernel is not fully POSIX-compliant.
+Opt-in `pledge` restrictions are experimental and retain authority over
+previously opened descriptors and mappings; see [pledge](Documentation/pledge.md).
+Process kernel stacks have unmapped adjacent guard pages; the bootstrap and
+secondary CPU scheduler stacks do not. Overflow may cause a fatal double
+fault or reset; a separate emergency fault stack is not implemented. See
+[Update 9](Documentation/stability-update-9.md).
+
+Report a suspected vulnerability privately to a maintainer if possible. Do
+not include passwords, private keys, entropy seeds or real user data in a
+report. Include the source revision, affected component, reproduction steps,
+and the observed impact. Coordinate disclosure of exploitable issues before
+publishing detailed reproductions. No security response SLA is promised.
+
+See [accounts](Documentation/accounts.md), [entropy](Documentation/entropy-tls.md)
+and [filesystem recovery](NATIVE-RECOVERY.md) for specific limitations.

@@ -1,0 +1,19 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NC(1)
+
+NAME
+    nc - connect standard input and output to a TCP stream
+
+SYNOPSIS
+    nc host port
+    nc -l local-ip port
+
+DESCRIPTION
+    Connect to an IPv4 TCP endpoint using the experimental active-open
+    transport. End of standard input closes the sending direction.
+    The command exits when the remote endpoint closes or an error occurs.
+    UDP mode, TLS and other netcat options are not implemented.
+
+    nc -l local-ip port accepts one TCP connection on an explicitly
+    configured local IPv4 address. Do not expose experimental listeners
+    to untrusted networks. Wildcard binding is not supported.

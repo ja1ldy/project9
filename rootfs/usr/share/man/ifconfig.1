@@ -1,0 +1,19 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    ifconfig - inspect or configure the active ethernet interface
+
+SYNOPSIS
+    ifconfig [-a | em0 | re0]
+    ifconfig interface inet address netmask mask
+    ifconfig interface dns address
+    ifconfig interface down
+
+DESCRIPTION
+    Display the current IPv4 address, netmask, gateway, DNS server and
+    remaining DHCP lease. Root may also inspect raw hardware counters.
+    Configuration changes require root. Assigning an address clears
+    the previous route and DNS settings. Use route to set the gateway.
+    Down removes the IPv4 configuration and returns the active interface to raw mode.
+    Configuration is in kernel memory and is not restored on reboot.
+    Intel em0 and experimental Realtek re0 are supported, one at a time.
+    For automatic configuration see dhclient.

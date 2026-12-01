@@ -1,0 +1,39 @@
+startx - start an X11 session
+
+SYNOPSIS
+    startx [client [args]] [-- [server] [:display] [args]]
+    startx --fvwm [client [args]]
+    startx --help
+
+DESCRIPTION
+    Start Tiny-X through xinit. With no client argument, xinit reads
+    XINITRC if set, otherwise $HOME/.xinitrc. The system fallback is
+    /etc/X11/xinit/xinitrc. The supplied file selects Window Maker by default.
+
+    Edit $HOME/.xinitrc to choose the session. For example:
+
+        exec /usr/X11/bin/fvwm -f /etc/fvwmrc
+
+    For the default Window Maker session, use:
+
+        exec /usr/X11/bin/wmaker
+
+    Keep the window manager in the foreground with exec. Its exit ends
+    the session. The supplied selector defaults to wm=wmaker. Set wm=fvwm
+    to select FVWM instead.
+
+    XSERVERRC or $HOME/.xserverrc can select a server script. The system
+    default /etc/X11/xinit/xserverrc launches Tiny-X. Arguments following
+    -- select the server and its arguments. For example:
+
+        startx xterm -- :0
+
+    startx --fvwm explicitly selects FVWM, with an optional extra client.
+    Run from the local console login. Root privileges are not required.
+    The local display uses a protected Unix socket, not xauth cookies.
+
+    If a crashed session leaves a socket behind, confirm that no server
+    is running before removing /tmp/.X11-unix/X0.
+
+SEE ALSO
+    tinyx(1), xinit(1), netsurf(1)

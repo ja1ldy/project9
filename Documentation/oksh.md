@@ -1,0 +1,51 @@
+# Native oksh 7.9
+
+The portable Korn shell from the supplied oksh 7.9 release is vendored under
+`usr/oksh/vendor/oksh-7.9`. The upstream parser, interpreter, builtins, job
+control, emacs and vi editors are built using the Project9 SDK and statically
+linked for i386. Upstream source notices and manuals are retained.
+
+The port is opt-in until it passes guest runtime qualification. Build and
+release with the same option:
+
+```
+make check-oksh
+make -j4 PKSH=oksh
+make PKSH=oksh release
+```
+
+`/bin/pksh` is then oksh and `/bin/sh` points to it. The original shell is
+installed as `/bin/pksh-legacy`. Build with `PKSH=legacy` (the default) to
+return to the old shell. No network fetch or host libc linkage is needed.
+The upstream history file is `~/.oksh_history`, not the old shell's history.
+
+The kernel changes add foreground process group ioctls, atomic signal waiting,
+alarm delivery and tick-based CPU time accounting. The SDK adds password
+record enumeration, terminal process group functions and exclusive history
+locking. Temporary files are created exclusively with mode 0600; when trusted
+entropy is unavailable, names are predictable, but existing files cannot be
+opened or overwritten by this creation path. Only use trusted temporary
+file directories. `ftruncate` supports zero length, not arbitrary resizing.
+
+Project9 still has a single uid/gid credential model, fixed limits on process
+counts, argument and environment sizes and descriptors, restricted signals,
+no nested caught signal delivery and no access-time tracking. CPU and most
+other resource limits and changing process priority are not implemented.
+This is not a claim of complete POSIX conformance or a security audit.
+
+The host test builds the upstream sources in a temporary directory and runs
+scripting and PTY job-control tests using the host kernel. The native build
+uses the Project9 kernel ABI instead and must be tested in a guest. On a
+fresh test install run:
+
+```
+print "$OKSH_VERSION"
+pksh /usr/share/doc/oksh/smoke.sh
+sleep 60
+```
+
+Stop sleep with Ctrl-Z, run `jobs`, `bg`, `fg`, then Ctrl-C. Check command
+history after logging out and back in, both editors, `startx` and an xterm,
+`doas id`, a reboot and a clean shutdown. Do not replace a valuable installed
+system before this qualification. The full upstream reference and notices
+are installed under `/usr/share/doc/oksh`.

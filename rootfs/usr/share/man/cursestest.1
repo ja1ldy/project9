@@ -1,0 +1,16 @@
+.Dd November 27, 2026
+.Dt CURSESTEST 1
+.Os Project9
+.Sh NAME
+.Nm cursestest
+.Nd exercise the OpenBSD narrow-character curses port
+.Sh SYNOPSIS
+.Nm
+.Sh DESCRIPTION
+.Nm
+initializes the terminal, draws a screen, accepts arrow keys, and restores
+terminal state on exit. Press q to exit.
+The port uses the supplied OpenBSD ncurses source and compiled terminfo data.
+The installer continues to use the native library until this port is
+validated in the guest. Wide-character support and the on-target terminfo
+compiler are not available.

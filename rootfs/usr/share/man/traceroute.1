@@ -1,0 +1,13 @@
+TRACEROUTE(1)
+
+NAME
+    traceroute - trace an IPv4 route using ICMP echo probes
+
+SYNOPSIS
+    traceroute [-m max-hops] host
+
+DESCRIPTION
+    Send an echo probe with an increasing IPv4 time to live and report
+    each responding router. One probe is sent per hop. The default is
+    thirty hops. An asterisk denotes no reply. Some routers and virtual
+    network backends do not return time exceeded messages.

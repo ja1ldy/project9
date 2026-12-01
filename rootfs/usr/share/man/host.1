@@ -1,0 +1,14 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    host - look up IPv4 addresses
+
+SYNOPSIS
+    host name
+
+DESCRIPTION
+    Resolve a name using the configured DNS server and show up to
+    four A records. The resolver follows CNAME records and supports
+    localhost and numeric IPv4 addresses. The DNS server is selected
+    from the active DHCP or static configuration or the first usable
+    nameserver entry in /etc/resolv.conf. Only classic UDP DNS is
+    supported. Truncated replies and IPv6 lookups are unsupported.

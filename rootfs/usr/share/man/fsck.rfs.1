@@ -1,0 +1,16 @@
+NAME
+    fsck.rfs - verify an offline RockFS partition
+
+SYNOPSIS
+    fsck.rfs partition
+
+DESCRIPTION
+    Verify the idle journal, superblock, allocation maps, block ownership,
+    directories and link counts of an inactive RockFS v1 or v2 partition.
+    Version 2 also verifies group descriptor, bitmap and allocated core inode
+    checksums, redundant primary and the entire sector checksum table and all
+    covered sectors when enabled. Supports 1024, 2048 and 4096-byte blocks and supported inode
+    sizes. Does not repair or clear pending journals. Use the host
+    tools/rockfs.py check, recover, repair-header or repair-blocks command on a saved offline image for
+    an independent ext2 structure check, copy-only journal/header recovery or
+    reference-backed sector repair.

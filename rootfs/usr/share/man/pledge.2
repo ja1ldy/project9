@@ -1,0 +1,43 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+pledge - permanently restrict process syscall operations
+
+SYNOPSIS
+    #include <unistd.h>
+    int pledge(const char *promises, const char *execpromises);
+
+DESCRIPTION
+    An explicit list of space-separated promise names enables a kernel
+    allowlist. Supported promises are stdio, rpath, wpath, cpath, proc,
+    exec, id, tty, inet and unix. An empty string surrenders all promises.
+    Restrictions
+    cannot be widened, even by root. Fork inherits both sets, and successful
+    exec intersects the current set with the exec set. Null arguments
+    preserve their corresponding set, subject to further reductions.
+
+    stdio allows operations on existing descriptors and ordinary runtime
+    services. rpath, wpath and cpath control pathname reads, writes and
+    creation/removal. proc, exec, id and tty allow the corresponding process,
+    executable, identity and terminal operations. Combined operations can
+    require more than one promise. Unknown promises are rejected.
+
+    inet permits IPv4 socket operations and read-only IPv4 configuration.
+    unix permits Unix-domain socket operations. Unix bind also needs cpath;
+    Unix connect also needs rpath. Explicit socket operations check the
+    actual descriptor family. Ordinary read/write on already connected
+    sockets remains possible with stdio. dns is not implemented.
+
+    No pledge permits new device opens, doas, installer operations, raw
+    network configuration or reboot. Previously acquired descriptors and mappings retain their
+    authority. Drop privileged credentials and close privileged descriptors
+    before using pledge as a defense against untrusted input. This is not a
+    full OpenBSD pledge implementation. See unveil(2) for the separate
+    regular-file object sandbox.
+
+RETURN VALUES
+    Zero on success. The SDK returns -1 with EPERM on attempted widening,
+    EINVAL for unknown promises, or EFAULT for an invalid or unterminated
+    argument. Disallowed known syscalls return negative EACCES in the native
+    ABI rather than automatically terminating the process.
+
+SEE ALSO
+    doas(1), man(1), open(2)

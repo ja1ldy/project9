@@ -1,0 +1,704 @@
+/*
+ * Copyright 2010 Vincent Sanders <vince@netsurf-browser.org>
+ *
+ * This file is part of NetSurf.
+ *
+ * NetSurf is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; version 2 of the License.
+ *
+ * NetSurf is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+/**
+ * \file
+ *
+ * file scheme URL handling. Based on the data fetcher by Rob Kendrick
+ *
+ * output dates and directory ordering are affected by the current locale
+ */
+
+#include "utils/config.h"
+
+#include <stdlib.h>
+#include <ctype.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <stdio.h>
+#include <stdarg.h>
+#ifdef HAVE_MMAP
+#include <sys/mman.h>
+#endif
+#include <libwapcaplet/libwapcaplet.h>
+
+#include "netsurf/inttypes.h"
+#include "utils/nsurl.h"
+#include "utils/dirent.h"
+#include "utils/corestrings.h"
+#include "utils/messages.h"
+#include "utils/utils.h"
+#include "utils/log.h"
+#include "utils/time.h"
+#include "utils/ring.h"
+#include "utils/file.h"
+#include "netsurf/fetch.h"
+#include "desktop/gui_internal.h"
+
+#include "content/fetch.h"
+#include "content/fetchers.h"
+#include "dirlist.h"
+#include "file.h"
+
+/* project9 provides file timestamps through a separate syscall */
+struct p9_file_stat { struct stat st; time_t st_mtime; };
+static int p9_file_stat(const char *path, struct p9_file_stat *st)
+{
+    if (stat(path, &st->st) < 0) return -1;
+    st->st_mtime = 0;
+    (void)filemtime(path, &st->st_mtime);
+    return 0;
+}
+
+/* Maximum size of read buffer */
+#define FETCH_FILE_MAX_BUF_SIZE (64 * 1024)
+
+/** Context for a fetch */
+struct fetch_file_context {
+	struct fetch_file_context *r_next, *r_prev;
+
+	struct fetch *fetchh; /**< Handle for this fetch */
+
+	bool aborted; /**< Flag indicating fetch has been aborted */
+	bool locked; /**< Flag indicating entry is already entered */
+
+	nsurl *url; /**< The full url the fetch refers to */
+	char *path; /**< The actual path to be used with open() */
+
+	time_t file_etag; /**< Request etag for file (previous st.m_time) */
+	int fd;
+	size_t remaining;
+	bool started;
+};
+
+static struct fetch_file_context *ring = NULL;
+
+/** issue fetch callbacks with locking */
+static inline bool fetch_file_send_callback(const fetch_msg *msg,
+		struct fetch_file_context *ctx)
+{
+	ctx->locked = true;
+	fetch_send_callback(msg, ctx->fetchh);
+	ctx->locked = false;
+
+	return ctx->aborted;
+}
+
+static bool fetch_file_send_header(struct fetch_file_context *ctx,
+		const char *fmt, ...)
+{
+	fetch_msg msg;
+	char header[64];
+	va_list ap;
+	int len;
+
+	va_start(ap, fmt);
+	len = vsnprintf(header, sizeof header, fmt, ap);
+	va_end(ap);
+
+	if (len >= (int)sizeof(header) || len < 0) {
+		return false;
+	}
+
+	msg.type = FETCH_HEADER;
+	msg.data.header_or_data.buf = (const uint8_t *) header;
+	msg.data.header_or_data.len = len;
+
+	return fetch_file_send_callback(&msg, ctx);
+}
+
+/** callback to initialise the file fetcher. */
+static bool fetch_file_initialise(lwc_string *scheme)
+{
+	return true;
+}
+
+/** callback to initialise the file fetcher. */
+static void fetch_file_finalise(lwc_string *scheme)
+{
+}
+
+static bool fetch_file_can_fetch(const nsurl *url)
+{
+	return true;
+}
+
+/** callback to set up a file fetch context. */
+static void *
+fetch_file_setup(struct fetch *fetchh,
+		 nsurl *url,
+		 bool only_2xx,
+		 bool downgrade_tls,
+		 const char *post_urlenc,
+		 const struct fetch_multipart_data *post_multipart,
+		 const char **headers)
+{
+	struct fetch_file_context *ctx;
+	int i;
+	nserror ret;
+
+	ctx = calloc(1, sizeof(*ctx));
+	if (ctx == NULL)
+		return NULL;
+	ctx->fd = -1;
+
+	ret = guit->file->nsurl_to_path(url, &ctx->path);
+	if (ret != NSERROR_OK) {
+		free(ctx);
+		return NULL;
+	}
+
+	ctx->url = nsurl_ref(url);
+
+	/* Scan request headers looking for If-None-Match */
+	for (i = 0; headers[i] != NULL; i++) {
+		if (strncasecmp(headers[i], "If-None-Match:",
+				SLEN("If-None-Match:")) != 0) {
+			continue;
+		}
+
+		/* If-None-Match: "12345678" */
+		const char *d = headers[i] + SLEN("If-None-Match:");
+
+		/* Scan to first digit, if any */
+		while (*d != '\0' && (*d < '0' || '9' < *d))
+			d++;
+
+		/* Convert to time_t */
+		if (*d != '\0') {
+			ret = nsc_snptimet(d, strlen(d), &ctx->file_etag);
+			if (ret != NSERROR_OK) {
+				NSLOG(fetch, WARNING,
+						"Bad If-None-Match value");
+			}
+		}
+	}
+
+	ctx->fetchh = fetchh;
+
+	RING_INSERT(ring, ctx);
+
+	return ctx;
+}
+
+/** callback to free a file fetch */
+static void fetch_file_free(void *ctx)
+{
+	struct fetch_file_context *c = ctx;
+	if (c->fd >= 0) close(c->fd);
+	nsurl_unref(c->url);
+	free(c->path);
+	free(ctx);
+}
+
+/** callback to start a file fetch */
+static bool fetch_file_start(void *ctx)
+{
+	((struct fetch_file_context *)ctx)->started = true;
+	return true;
+}
+
+/** callback to abort a file fetch */
+static void fetch_file_abort(void *ctx)
+{
+	struct fetch_file_context *c = ctx;
+
+	/* To avoid the poll loop having to deal with the fetch context
+	 * disappearing from under it, we simply flag the abort here.
+	 * The poll loop itself will perform the appropriate cleanup.
+	 */
+	c->aborted = true;
+}
+
+static int fetch_file_errno_to_http_code(int error_no)
+{
+	switch (error_no) {
+	case ENAMETOOLONG:
+		return 400;
+	case EACCES:
+		return 403;
+	case ENOENT:
+		return 404;
+	default:
+		break;
+	}
+
+	return 500;
+}
+
+static void fetch_file_process_error(struct fetch_file_context *ctx, int code)
+{
+	fetch_msg msg;
+	char buffer[1024];
+	const char *title;
+	char key[8];
+
+	/* content is going to return error code */
+	fetch_set_http_code(ctx->fetchh, code);
+
+	/* content type */
+	if (fetch_file_send_header(ctx, "Content-Type: text/html"))
+		goto fetch_file_process_error_aborted;
+
+	snprintf(key, sizeof key, "HTTP%03d", code);
+	title = messages_get(key);
+
+	snprintf(buffer, sizeof buffer, "<html><head><title>%s</title></head>"
+			"<body><h1>%s</h1>"
+			"<p>Error %d while fetching file %s</p></body></html>",
+			title, title, code, nsurl_access(ctx->url));
+
+	msg.type = FETCH_DATA;
+	msg.data.header_or_data.buf = (const uint8_t *) buffer;
+	msg.data.header_or_data.len = strlen(buffer);
+	if (fetch_file_send_callback(&msg, ctx))
+		goto fetch_file_process_error_aborted;
+
+	msg.type = FETCH_FINISHED;
+	fetch_file_send_callback(&msg, ctx);
+
+fetch_file_process_error_aborted:
+	return;
+}
+
+
+/** Process object as a regular file */
+static bool fetch_file_read_chunk(struct fetch_file_context *ctx)
+{
+    fetch_msg msg;
+    if (ctx->remaining) {
+        size_t size = ctx->remaining < FETCH_FILE_MAX_BUF_SIZE ?
+            ctx->remaining : FETCH_FILE_MAX_BUF_SIZE;
+        uint8_t *buf = malloc(size);
+        if (!buf) {
+            msg.type = FETCH_ERROR;
+            msg.data.error = "Unable to allocate file buffer";
+            fetch_file_send_callback(&msg, ctx);
+            return true;
+        }
+        ssize_t got;
+        do { got = read(ctx->fd, buf, size); } while (got < 0 && errno == EINTR);
+        if (got <= 0) {
+            free(buf);
+            msg.type = FETCH_ERROR;
+            msg.data.error = got == 0 ? "Unexpected EOF reading file" : "Error reading file";
+            fetch_file_send_callback(&msg, ctx);
+            return true;
+        }
+        ctx->remaining -= got;
+        msg.type = FETCH_DATA;
+        msg.data.header_or_data.buf = buf;
+        msg.data.header_or_data.len = got;
+        bool aborted = fetch_file_send_callback(&msg, ctx);
+        free(buf);
+        if (aborted) return true;
+        if (ctx->remaining) return false;
+    }
+    msg.type = FETCH_FINISHED;
+    fetch_file_send_callback(&msg, ctx);
+    return true;
+}
+
+static bool fetch_file_process_plain(struct fetch_file_context *ctx,
+                                     struct p9_file_stat *fdstat)
+{
+    fetch_msg msg;
+    if (ctx->file_etag != 0 && ctx->file_etag == fdstat->st_mtime) {
+        fetch_set_http_code(ctx->fetchh, 304);
+        msg.type = FETCH_NOTMODIFIED;
+        fetch_file_send_callback(&msg, ctx);
+        return true;
+    }
+    ctx->fd = open(ctx->path, O_RDONLY);
+    if (ctx->fd < 0) {
+        fetch_file_process_error(ctx, fetch_file_errno_to_http_code(errno));
+        return true;
+    }
+    ctx->remaining = fdstat->st.st_size;
+    fetch_set_http_code(ctx->fetchh, 200);
+    if (fetch_file_send_header(ctx, "Content-Type: %s", guit->fetch->filetype(ctx->path)) ||
+        fetch_file_send_header(ctx, "Content-Length: %" PRIsizet, ctx->remaining) ||
+        (fdstat->st_mtime != 0 && fetch_file_send_header(ctx, "ETag: \"%10" PRId64 "\"", (int64_t)fdstat->st_mtime)))
+        return true;
+    return fetch_file_read_chunk(ctx);
+}
+
+static char *gen_nice_title(char *path)
+{
+	char *nice_path, *cnv, *tmp;
+	char *title;
+	int title_length;
+
+	/* Convert path for display */
+	nice_path = malloc(strlen(path) * SLEN("&amp;") + 1);
+	if (nice_path == NULL) {
+		return NULL;
+	}
+
+	/* Escape special HTML characters */
+	for (cnv = nice_path, tmp = path; *tmp != '\0'; tmp++) {
+		if (*tmp == '<') {
+			*cnv++ = '&';
+			*cnv++ = 'l';
+			*cnv++ = 't';
+			*cnv++ = ';';
+		} else if (*tmp == '>') {
+			*cnv++ = '&';
+			*cnv++ = 'g';
+			*cnv++ = 't';
+			*cnv++ = ';';
+		} else if (*tmp == '&') {
+			*cnv++ = '&';
+			*cnv++ = 'a';
+			*cnv++ = 'm';
+			*cnv++ = 'p';
+			*cnv++ = ';';
+		} else {
+			*cnv++ = *tmp;
+		}
+	}
+	*cnv = '\0';
+
+	/* Construct a localised title string */
+	title_length = (cnv - nice_path) + strlen(messages_get("FileIndex"));
+	title = malloc(title_length + 1);
+
+	if (title == NULL) {
+		free(nice_path);
+		return NULL;
+	}
+
+	/* Set title to localised "Index of <nice_path>" */
+	snprintf(title, title_length, messages_get("FileIndex"), nice_path);
+
+	free(nice_path);
+
+	return title;
+}
+
+/**
+ * Generate an output row of the directory listing.
+ *
+ * \param ctx The file fetching context.
+ * \param ent current directory entry.
+ * \param even is the row an even row.
+ * \param buffer The output buffer.
+ * \param buffer_len The space available in the output buffer.
+ * \return NSERROR_OK or error code on faliure.
+ */
+static nserror
+process_dir_ent(struct fetch_file_context *ctx,
+		 struct dirent *ent,
+		 bool even,
+		 char *buffer,
+		 size_t buffer_len)
+{
+	nserror ret;
+	char *urlpath = NULL; /* buffer for leaf entry path */
+	struct p9_file_stat ent_stat; /* stat result of leaf entry */
+	char datebuf[64]; /* buffer for date text */
+	char timebuf[64]; /* buffer for time text */
+	nsurl *url;
+
+	/* skip hidden files */
+	if (ent->d_name[0] == '.') {
+		return NSERROR_BAD_PARAMETER;
+	}
+
+	ret = netsurf_mkpath(&urlpath, NULL, 2, ctx->path, ent->d_name);
+	if (ret != NSERROR_OK) {
+		return ret;
+	}
+
+	if (p9_file_stat(urlpath, &ent_stat) != 0) {
+		ent_stat.st.st_mode = 0;
+		datebuf[0] = 0;
+		timebuf[0] = 0;
+	} else {
+		/* Get date in output format. a (day of week) and b
+		 * (month) are both affected by the locale
+		 */
+		if (strftime((char *)&datebuf, sizeof datebuf, "%a %d %b %Y",
+			     localtime(&ent_stat.st_mtime)) == 0) {
+			datebuf[0] = '-';
+			datebuf[1] = 0;
+		}
+
+		/* Get time in output format */
+		if (strftime((char *)&timebuf, sizeof timebuf, "%H:%M",
+			     localtime(&ent_stat.st_mtime)) == 0) {
+			timebuf[0] = '-';
+			timebuf[1] = 0;
+		}
+	}
+
+	ret = guit->file->path_to_nsurl(urlpath, &url);
+	if (ret != NSERROR_OK) {
+		free(urlpath);
+		return ret;
+	}
+
+	if (S_ISREG(ent_stat.st.st_mode)) {
+		/* regular file */
+		dirlist_generate_row(even,
+				     false,
+				     url,
+				     ent->d_name,
+				     guit->fetch->filetype(urlpath),
+				     ent_stat.st.st_size,
+				     datebuf, timebuf,
+				     buffer, buffer_len);
+	} else if (S_ISDIR(ent_stat.st.st_mode)) {
+		/* directory */
+		dirlist_generate_row(even,
+				     true,
+				     url,
+				     ent->d_name,
+				     messages_get("FileDirectory"),
+				     -1,
+				     datebuf, timebuf,
+				     buffer, buffer_len);
+	} else {
+		/* something else */
+		dirlist_generate_row(even,
+				     false,
+				     url,
+				     ent->d_name,
+				     "",
+				     -1,
+				     datebuf, timebuf,
+				     buffer, buffer_len);
+	}
+
+	nsurl_unref(url);
+	free(urlpath);
+
+	return NSERROR_OK;
+}
+
+/**
+ * Comparison function for sorting directories.
+ *
+ * Correctly orders non zero-padded numerical parts.
+ * ie. produces "file1, file2, file10" rather than "file1, file10, file2".
+ *
+ * \param d1 first directory entry
+ * \param d2 second directory entry
+ */
+static int dir_sort_alpha(const struct dirent **d1, const struct dirent **d2)
+{
+	const char *s1 = (*d1)->d_name;
+	const char *s2 = (*d2)->d_name;
+
+	while (*s1 != '\0' && *s2 != '\0') {
+		if ((*s1 >= '0' && *s1 <= '9') &&
+				(*s2 >= '0' && *s2 <= '9')) {
+			int n1 = 0,  n2 = 0;
+			while (*s1 >= '0' && *s1 <= '9') {
+				n1 = n1 * 10 + (*s1) - '0';
+				s1++;
+			}
+			while (*s2 >= '0' && *s2 <= '9') {
+				n2 = n2 * 10 + (*s2) - '0';
+				s2++;
+			}
+			if (n1 != n2) {
+				return n1 - n2;
+			}
+			if (*s1 == '\0' || *s2 == '\0')
+				break;
+		}
+		if (tolower(*s1) != tolower(*s2))
+			break;
+
+		s1++;
+		s2++;
+	}
+
+	return tolower(*s1) - tolower(*s2);
+}
+
+static void fetch_file_process_dir(struct fetch_file_context *ctx,
+				   struct p9_file_stat *fdstat)
+{
+	fetch_msg msg;
+	char buffer[1024]; /* Output buffer */
+	bool even = false; /* formatting flag */
+	char *title; /* pretty printed title */
+	nserror err; /* result from url routines */
+	nsurl *up; /* url of parent */
+
+	struct dirent **listing = NULL; /* directory entry listing */
+	int i; /* directory entry index */
+	int n; /* number of directory entries */
+
+	n = scandir(ctx->path, &listing, 0, dir_sort_alpha);
+	if (n < 0) {
+		fetch_file_process_error(ctx,
+			fetch_file_errno_to_http_code(errno));
+		return;
+	}
+
+	/* fetch is going to be successful */
+	fetch_set_http_code(ctx->fetchh, 200);
+
+	/* force no-cache */
+	if (fetch_file_send_header(ctx, "Cache-Control: no-cache"))
+		goto fetch_file_process_dir_aborted;
+
+	/* content type */
+	if (fetch_file_send_header(ctx, "Content-Type: text/html"))
+		goto fetch_file_process_dir_aborted;
+
+	msg.type = FETCH_DATA;
+	msg.data.header_or_data.buf = (const uint8_t *) buffer;
+
+	/* directory listing top */
+	dirlist_generate_top(buffer, sizeof buffer);
+	msg.data.header_or_data.len = strlen(buffer);
+	if (fetch_file_send_callback(&msg, ctx))
+		goto fetch_file_process_dir_aborted;
+
+	/* directory listing title */
+	title = gen_nice_title(ctx->path);
+	dirlist_generate_title(title, buffer, sizeof buffer);
+	free(title);
+	msg.data.header_or_data.len = strlen(buffer);
+	if (fetch_file_send_callback(&msg, ctx))
+		goto fetch_file_process_dir_aborted;
+
+	/* Print parent directory link */
+	err = nsurl_parent(ctx->url, &up);
+	if (err == NSERROR_OK) {
+		if (nsurl_compare(ctx->url, up, NSURL_COMPLETE) == false) {
+			/* different URL; have parent */
+			dirlist_generate_parent_link(nsurl_access(up),
+					buffer, sizeof buffer);
+
+			msg.data.header_or_data.len = strlen(buffer);
+			fetch_file_send_callback(&msg, ctx);
+		}
+		nsurl_unref(up);
+
+		if (ctx->aborted)
+			goto fetch_file_process_dir_aborted;
+
+	}
+
+	/* directory list headings */
+	dirlist_generate_headings(buffer, sizeof buffer);
+	msg.data.header_or_data.len = strlen(buffer);
+	if (fetch_file_send_callback(&msg, ctx))
+		goto fetch_file_process_dir_aborted;
+
+	for (i = 0; i < n; i++) {
+
+		err = process_dir_ent(ctx, listing[i], even, buffer,
+				       sizeof(buffer));
+
+		if (err == NSERROR_OK) {
+			msg.data.header_or_data.len = strlen(buffer);
+			if (fetch_file_send_callback(&msg, ctx))
+				goto fetch_file_process_dir_aborted;
+
+			even = !even;
+		}
+	}
+
+	/* directory listing bottom */
+	dirlist_generate_bottom(buffer, sizeof buffer);
+	msg.data.header_or_data.len = strlen(buffer);
+	if (fetch_file_send_callback(&msg, ctx))
+		goto fetch_file_process_dir_aborted;
+
+	msg.type = FETCH_FINISHED;
+	fetch_file_send_callback(&msg, ctx);
+
+fetch_file_process_dir_aborted:
+
+	if (listing != NULL) {
+		for (i = 0; i < n; i++) {
+			free(listing[i]);
+		}
+		free(listing);
+	}
+}
+
+
+/* process a file fetch */
+static bool fetch_file_process(struct fetch_file_context *ctx)
+{
+    struct p9_file_stat fdstat;
+    if (ctx->fd >= 0) return fetch_file_read_chunk(ctx);
+    if (p9_file_stat(ctx->path, &fdstat) != 0) {
+        fetch_file_process_error(ctx, fetch_file_errno_to_http_code(errno));
+        return true;
+    }
+    if (S_ISDIR(fdstat.st.st_mode)) {
+        fetch_file_process_dir(ctx, &fdstat);
+        return true;
+    }
+    if (S_ISREG(fdstat.st.st_mode)) return fetch_file_process_plain(ctx, &fdstat);
+    fetch_file_process_error(ctx, 501);
+    return true;
+}
+
+static void fetch_file_poll(lwc_string *scheme)
+{
+    unsigned count;
+    RING_GETSIZE(struct fetch_file_context, ring, count);
+    if (count > 8) count = 8;
+    while (ring && count--) {
+        struct fetch_file_context *c = ring;
+        RING_REMOVE(ring, c);
+        if (c->locked || (!c->started && !c->aborted)) {
+            RING_INSERT(ring, c);
+            continue;
+        }
+        if (c->aborted || fetch_file_process(c)) {
+            fetch_remove_from_queues(c->fetchh);
+            fetch_free(c->fetchh);
+        } else {
+            RING_INSERT(ring, c);
+        }
+    }
+}
+
+nserror fetch_file_register(void)
+{
+	lwc_string *scheme = lwc_string_ref(corestring_lwc_file);
+	const struct fetcher_operation_table fetcher_ops = {
+		.initialise = fetch_file_initialise,
+		.acceptable = fetch_file_can_fetch,
+		.setup = fetch_file_setup,
+		.start = fetch_file_start,
+		.abort = fetch_file_abort,
+		.free = fetch_file_free,
+		.poll = fetch_file_poll,
+		.finalise = fetch_file_finalise
+	};
+
+	return fetcher_add(scheme, &fetcher_ops);
+}

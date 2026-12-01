@@ -1,0 +1,36 @@
+unveil - restrict pathname operations to existing regular-file objects
+
+SYNOPSIS
+    #include <unistd.h>
+    int unveil(const char *path, const char *permissions);
+
+DESCRIPTION
+    This Project9 subset accepts up to eight existing regular-file objects.
+    Permissions are r (read, stat, access) and x (execute), or both. An
+    empty permission string removes authority for that object. The first
+    successful rule restricts subsequent pathname operations. Additional
+    rules can be installed until unveil(NULL, NULL) locks the policy.
+    A locked policy cannot be changed. A child or successful exec inherits
+    the rules in locked form. Locking an empty policy denies pathname opens.
+
+    Rules pin resolved inode identities, not pathname strings. A hard link
+    or symlink resolving to an authorized object can access that same object
+    if normal directory and file permissions allow it. Replacing a pathname
+    with another inode does not grant access to the replacement. A renamed
+    authorized object remains authorized. This is not OpenBSD path semantics.
+
+    Directory rules, new device opens, pathname writes, creation, deletion,
+    namespace mutation and new sockets are not permitted. Existing descriptors
+    and mappings retain their authority; close unwanted descriptors first.
+    Other system calls are restricted to audited runtime operations. Use
+    pledge as an additional independent restriction. Pledged callers need
+    rpath to configure or lock unveil.
+
+RETURN VALUES
+    Zero on success, -1 on SDK error. EPERM indicates a locked or widening
+    rule. EINVAL indicates an unsupported permission or object type. EACCES
+    indicates denied access, ENOENT a missing registration target, ENOSPC a
+    full rule table, and EFAULT an invalid or unterminated user string.
+
+SEE ALSO
+    pledge(2), open(2)

@@ -1,0 +1,11 @@
+NAME
+    rfsinfo - display mounted RockFS volume information
+
+SYNOPSIS
+    rfsinfo [path]
+
+DESCRIPTION
+    Display the RockFS version, block and inode counts, metadata checksum
+    feature, redundant primary, sector checksum feature and mount-option status for the volume containing path (default /).
+    This queries the kernel; it does not scan or repair filesystem contents.
+    A non-RockFS or faulted volume returns an error.

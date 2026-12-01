@@ -1,0 +1,21 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NETSTART(1)
+
+NAME
+    netstart - configure network interfaces from /etc/net.conf
+
+SYNOPSIS
+    netstart
+
+DESCRIPTION
+    Run by init in a child process. The default configuration is manual.
+    Use a single line containing dhcp to obtain and renew an IPv4 lease,
+    or static address netmask gateway nameserver to configure the active interface.
+    Use 0.0.0.0 for an absent gateway or nameserver. The dhcp client
+    remains in the foreground of its own process to renew its lease.
+    Restart the system after changing /etc/net.conf; do not start two
+    simultaneous DHCP clients. Intel em0 and experimental Realtek re0 are supported.
+
+    Automatic network diagnostics are appended to /var/netstart.log
+    rather than written over the login prompt. The log must be a
+    private regular file owned by root.

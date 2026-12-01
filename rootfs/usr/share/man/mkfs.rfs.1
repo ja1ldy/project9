@@ -1,0 +1,14 @@
+NAME
+    mkfs.rfs - create a RockFS v2 filesystem
+
+SYNOPSIS
+    mkfs.rfs partition
+
+DESCRIPTION
+    Format a kernel-authorized inactive installation target using the native
+    4096-byte block layout, redundant primary, sector checksum table and
+    mandatory undo journal. Reads the full filesystem to initialize checksums;
+    formatting large disks may be slow. All existing contents
+    of the target partition are destroyed. The installation workflow requires
+    explicit authorization and rejects the boot disk and active filesystems.
+    Use the installer for complete partitioning and BIOS boot setup.

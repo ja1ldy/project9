@@ -1,0 +1,14 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+NAME
+    route - display or configure the IPv4 default route
+
+SYNOPSIS
+    route [-n] [show]
+    route add default gateway
+    route delete default
+
+DESCRIPTION
+    Show the loopback route the directly connected IPv4 subnet and
+    the default gateway if configured. Root can change the gateway.
+    The gateway must be on the configured subnet. Arbitrary static
+    routes and IP forwarding are not supported.
