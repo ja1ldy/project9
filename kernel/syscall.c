@@ -134,6 +134,7 @@ argstr(int n, char **pp)
 
 extern int sys_unveil(void);
 extern int sys_klogread(void);
+extern int sys_pfctl(void);
 extern int sys_chdir(void);
 extern int sys_close(void);
 extern int sys_dup(void);
@@ -341,6 +342,7 @@ static int (*syscalls[])(void) = {
 [SYS_sigactionx] sys_sigactionx,
 [SYS_sigaction2] sys_sigaction2,
 [SYS_klogread] sys_klogread,
+[SYS_pfctl] sys_pfctl,
 [SYS_fork]    sys_fork,
 [SYS_exit]    sys_exit,
 [SYS_wait]    sys_wait,

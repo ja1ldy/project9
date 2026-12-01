@@ -108,7 +108,8 @@ main(void)
   CHECK(pledgeallows(PROM_RPATH, SYS_unveil, 0));
   CHECK(!pledgeallows(PROM_STDIO, SYS_unveil, 0));
   CHECK(!pledgeallows(PROM_ALL, SYS_klogread, 0));
-  CHECK(!pledgeallows(PROM_ALL, SYS_klogread + 1, 0));
+  CHECK(!pledgeallows(PROM_ALL, SYS_pfctl, 0));
+  CHECK(!pledgeallows(PROM_ALL, SYS_pfctl + 1, 0));
   puts("pledge parser monotonic policy argument gates and default denial tests passed");
   return 0;
 }

@@ -47,7 +47,6 @@ static int tcpwaitsave(struct tcp *s)
   }
   return 0;
 }
-static uint tcpport=49152;
 
 static uint tcpchecksum(uint src,uint dst,const uchar *p,uint n)
 {
@@ -142,11 +141,13 @@ static int tcpsyn(uint src,uint dst,uint sport,uint dport,uint seq,const uchar *
     if(tcpconn[i].listener==l)count++;
     if(!tcpconn[i].state && !s)s=&tcpconn[i];
   }
-  if(!s || count>=l->limit)return 0;
+  if(!s || count>=l->limit || !pfallow(PF_IN,PF_TCP,dport))return 0;
+  uint sequence;
+  if(randombytes(&sequence,sizeof sequence)<0)return 0;
   memset(s,0,sizeof *s);s->state=TCP_SYN_RECEIVED;s->listener=l;
   s->local=dst;s->remote=src;s->port=dport;s->rport=sport;s->mss=mss;
   s->window=ip4get16(p+14);s->rcv=seq+1;
-  s->snd=(++net.serial*2654435761U)^ticks^(src<<8)^sport^dport;
+  s->snd=sequence;
   tcpqueue(s,TCP_SYN|TCP_ACK,0);tcpschedule(s);return 1;
 }
 static int tcpinput(uint src,uint dst,const uchar *p,uint n)
@@ -239,16 +240,21 @@ int tcpopen(struct tcp **out,uint dst,uint port,int nonblock)
   if(!ip4unicast(dst) || !port)return -P9_EINVAL;
   acquire(&net.lock);struct tcp *s=0;
   if(!net.cfg.address || dst==net.cfg.address){release(&net.lock);return -P9_ENETUNREACH;}
+  if(!pfallow(PF_OUT,PF_TCP,port)){release(&net.lock);return -P9_EACCES;}
   for(int i=0;i<TCP_COUNT;i++)if(!tcpconn[i].state){s=&tcpconn[i];break;}
   if(!s){release(&net.lock);return -P9_ENFILE;}
-  uint candidate;
-  for(;;){int busy=0;candidate=tcpport++;if(tcpport>65535)tcpport=49152;
+  uint nonce[2],candidate=0;
+  if(randombytes(nonce,sizeof nonce)<0){release(&net.lock);return -P9_EAGAIN;}
+  for(uint i=0;i<TCP_COUNT+TCP_LISTENERS+TCP_WAIT_COUNT+1;i++){
+    int busy=0;candidate=49152+((nonce[0]+i)&16383);
     for(int i=0;i<TCP_COUNT;i++)if(tcpconn[i].state && tcpconn[i].port==candidate)busy=1;
     for(int i=0;i<TCP_LISTENERS;i++)if(tcplisteners[i].port==candidate)busy=1;
     if(!busy && !tcpwaitbusy(candidate))break;
+    candidate=0;
   }
+  if(!candidate){release(&net.lock);return -P9_EADDRINUSE;}
   memset(s,0,sizeof *s);s->state=TCP_OPENING;s->local=net.cfg.address;s->remote=dst;s->port=candidate;s->rport=port;s->mss=TCP_DEFAULT_MSS;
-  s->snd=(++net.serial*2654435761U)^ticks^(dst<<8)^candidate;
+  s->snd=nonce[1];
   tcpqueue(s,TCP_SYN,0);tcpschedule(s);
   if(nonblock && s->state==TCP_OPENING){*out=s;release(&net.lock);return -P9_EINPROGRESS;}
   while(s->state==TCP_OPENING){release(&net.lock);int r=pause_tick();acquire(&net.lock);if(r<0){tcpfail(s,P9_EINTR);break;}}

@@ -142,3 +142,5 @@
 #define SYS_sigaction2 128
 
 #define SYS_klogread 129
+
+#define SYS_pfctl 130

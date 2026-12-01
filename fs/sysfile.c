@@ -2066,6 +2066,28 @@ sys_ip4config(void)
 }
 
 int
+sys_pfctl(void)
+{
+  struct proc *p=myproc();
+  struct pf_status status;
+  int op;
+  char *data;
+
+  if(p->uid)
+    return -P9_EPERM;
+  if(argint(0,&op)<0 || (op!=PF_GET && op!=PF_SET))
+    return -P9_EINVAL;
+  if(argptrwrite(1,&data,sizeof status)<0)
+    return -P9_EFAULT;
+  if(op==PF_SET && copyin(p->pgdir,&status,(uint)(uptr)data,sizeof status)<0)
+    return -P9_EFAULT;
+  int r=pfconfigure(op,&status);
+  if(!r && copyout(p->pgdir,(uint)(uptr)data,&status,sizeof status)<0)
+    return -P9_EFAULT;
+  return r;
+}
+
+int
 sys_ip4echo(void)
 {
   char *data; struct ip4echo echo;

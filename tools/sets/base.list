@@ -298,6 +298,9 @@ f usr/share/man/netping.1
 f bin/cksum
 f usr/share/man/cksum.1
 f bin/dhclient
+f bin/pfctl
+f etc/pf.conf
+f usr/share/man/pfctl.1
 f bin/route
 f bin/ping
 f bin/host

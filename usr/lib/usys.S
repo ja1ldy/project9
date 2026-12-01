@@ -145,3 +145,5 @@ SYSCALL(pledge)
 SYSCALL(unveil)
 
 SYSCALL(klogread)
+
+SYSCALL(pfctl)

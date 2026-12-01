@@ -76,6 +76,7 @@ main(void)
   CHECK(!unveilallows(SYS_randomctl, RANDOM_SEED) && !unveilallows(SYS_diskctl, 0));
   CHECK(!unveilallows(SYS_getprocargv, 0) && !unveilallows(9999, 0));
   CHECK(!unveilallows(SYS_klogread, 0));
+  CHECK(!unveilallows(SYS_pfctl, 0));
   unveilfree(&child);
   unveilfree(&p);
   for(int i = 0; i < UNVEIL_MAX + 1; i++)

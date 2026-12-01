@@ -14,6 +14,16 @@
 #include "core.h"
 #include "tty.h"
 
+static void
+core_registers(struct trapframe *out, const struct trapframe *tf)
+{
+  *out = *tf;
+  /* pusha records a kernel stack address and segment pushes can leave padding */
+  out->oesp = 0;
+  out->padding1 = out->padding2 = out->padding3 = out->padding4 = 0;
+  out->padding5 = out->padding6 = 0;
+}
+
 // write the trap frame and as much user memory as one xv6 file can hold
 int
 coredump(struct trapframe *tf)
@@ -62,7 +72,7 @@ coredump(struct trapframe *tf)
   header.saved_size = 64 * 1024 - sizeof(header);
   if(header.saved_size > p->sz)
     header.saved_size = p->sz;
-  header.registers = *tf;
+  core_registers(&header.registers, tf);
   if(filewrite(&out, (char*)&header, sizeof(header)) != sizeof(header))
     goto done;
 

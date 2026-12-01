@@ -66,6 +66,9 @@ static int configure(const char *requested)
   if(bind(fd,(struct sockaddr*)&local,sizeof local)<0 || setsockopt(fd,SOL_SOCKET,SO_BROADCAST,&yes,sizeof yes)<0){perror("dhclient: socket setup");close(fd);return 1;}
   if(!old.lease && p9_ip4config(IP4_SET,&cfg)<0){perror("dhclient: configure");close(fd);return 1;}
   unsigned int xid=(unsigned int)time(0)^(unsigned int)uptime()*2654435761U^((unsigned int)getpid()<<16)^ip4get32(ni.mac+2);
+  /* explicit dhcp bootstrap remains available before trusted entropy */
+  unsigned int nonce;
+  if(getentropy(&nonce,sizeof nonce)==0)xid=nonce;
   struct dhcp_offer offer={0};
   int result=-1;
   if(old.lease && old.address){

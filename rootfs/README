@@ -15,6 +15,10 @@ Open xterm and run netsurf -f x when NetSurf and X11 are installed.
 The default hostname is my.domain; vi, ex and view use nvi when installed.
 The optional /bin/oksh executable does not replace the default PKSH.
 
+The IPv4 flow filter is enabled by default. Root can inspect it with
+pfctl -s and load /etc/pf.conf with pfctl -f /etc/pf.conf. New inbound
+services need explicit rules; this is not a complete PF implementation.
+
 EXT2 is the default filesystem; RockFS is experimental. Use rfsinfo to
 inspect a mounted RockFS volume. Use fsck.rfs only on an inactive volume.
 Use sync and poweroff for a clean shutdown. The /install entry point is

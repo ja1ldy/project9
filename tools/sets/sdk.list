@@ -23,6 +23,7 @@ f include/project9/devices.h
 f include/project9/fcntl.h
 f include/project9/ioctl.h
 f include/project9/p9abi.h
+f include/project9/p9pf.h
 f include/project9/p9records.h
 f include/project9/param.h
 f include/project9/procinfo.h

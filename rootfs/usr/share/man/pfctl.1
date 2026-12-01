@@ -1,0 +1,29 @@
+NAME
+    pfctl - configure the native IPv4 flow filter
+
+SYNOPSIS
+    pfctl -s | -e | -d
+    pfctl -f file
+
+DESCRIPTION
+    The kernel enables the filter by default, blocking new unsolicited
+    inbound IPv4 flows and permitting outbound flows. Root may inspect
+    the policy with -s, enable or disable it with -e or -d, or atomically
+    load a ruleset with -f.
+
+    Configuration must be a root-owned regular file not writable by group
+    or others, at most 4096 bytes, containing at most 32 rules. Each line
+    contains pass or block, then in or out, then any, tcp, udp or icmp.
+    TCP and UDP rules may end with a decimal destination port from 1 to
+    65535. Comments begin with a hash. The last matching rule wins.
+
+    Existing TCP connections retain authority across policy changes. UDP
+    reply state is limited to eight entries per socket and expires after
+    30 seconds. Ruleset changes clear UDP state. Local traffic is exempt.
+    A privileged DHCP client can send requests and receive replies for
+    30 seconds after transmission. The filter does not authenticate
+    packets, filter raw Ethernet, provide NAT or implement OpenBSD PF
+    syntax or its complete feature set.
+
+SEE ALSO
+    ifconfig(1), dhclient(1)

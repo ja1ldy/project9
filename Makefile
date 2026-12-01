@@ -398,7 +398,7 @@ $(BUILD)/bin/forktest: $(BUILD)/user/forktest.o $(filter-out %/printf.o %/umallo
 
 SDK := $(BUILD)/sdk
 SDK_PUBLIC := $(shell find usr/libc/include -type f) $(addprefix usr/curses/openbsd/,curses.h term.h ncurses_dll.h unctrl.h termcap.h)
-SDK_NATIVE := procinfo.h random.h ip4.h ip4wire.h dnswire.h dhcpwire.h netdev.h local.h reboot.h cpufeatures.h param.h p9records.h syscall.h fcntl.h devices.h ioctl.h p9abi.h signal.h wait.h
+SDK_NATIVE := procinfo.h random.h p9pf.h ip4.h ip4wire.h dnswire.h dhcpwire.h netdev.h local.h reboot.h cpufeatures.h param.h p9records.h syscall.h fcntl.h devices.h ioctl.h p9abi.h signal.h wait.h
 SDK_INPUT := $(wildcard usr/libc/*.c)
 SDK_OBJECTS := $(patsubst usr/libc/%.c,$(BUILD)/usr/libc/%.o,$(SDK_INPUT)) $(BUILD)/usr/libc/sigjmp.o
 SDK_LEGACY := $(addprefix $(BUILD)/usr/lib/,env.o termios.o umalloc.o setjmp.o usys.o)
@@ -664,7 +664,7 @@ check-netping:
 	$(Q)$(BUILD)/netping-test
 
 # network utilities use the public socket and resolver interfaces
-NET_PROGS := $(addprefix $(BUILD)/bin/,dhclient ifconfig route ping host nc httpget netstart netstat wget traceroute ftp)
+NET_PROGS := $(addprefix $(BUILD)/bin/,pfctl dhclient ifconfig route ping host nc httpget netstart netstat wget traceroute ftp)
 $(NET_PROGS): $(BUILD)/bin/%: $(BUILD)/netuser/%.o $(SDK)/crt0.o $(SDK)/libc.a $(SDK)/user.ld
 	$(call quiet,LD,$@)
 	$(Q)mkdir -p $(@D)
@@ -869,3 +869,16 @@ check-installer-sets:
 	$(Q)$(HOSTCC) -O2 -idirafter include tools/pax-test.c $(BUILD)/pax-host.o -o $(BUILD)/pax-test
 	$(Q)$(PYTHON) tools/pax-links-test.py $(BUILD)/pax-test
 	$(Q)$(PYTHON) tools/installer-sets-test.py $(BUILD)/pax-test
+
+.PHONY: check-core-registers
+check-core-registers:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/core-register-test.c -Wl,--gc-sections -o $(BUILD)/core-register-test
+	$(Q)$(BUILD)/core-register-test
+
+.PHONY: check-firewall
+check-firewall: check-ipv4
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror tools/pfctl-test.c -o $(BUILD)/pfctl-test
+	$(Q)$(BUILD)/pfctl-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/pf-syscall-test.c -Wl,--gc-sections -o $(BUILD)/pf-syscall-test
+	$(Q)$(BUILD)/pf-syscall-test

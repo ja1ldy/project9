@@ -1,3 +1,6 @@
+if test -f /etc/pf.conf; then
+    /bin/pfctl -f /etc/pf.conf || exit 1
+fi
 /bin/netstart
 if test -f /etc/rc.local; then
     /bin/sh /etc/rc.local

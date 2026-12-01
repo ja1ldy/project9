@@ -17,6 +17,13 @@ secondary CPU scheduler stacks do not. Overflow may cause a fatal double
 fault or reset; a separate emergency fault stack is not implemented. See
 [Update 9](Documentation/stability-update-9.md).
 
+The experimental [IPv4 flow filter](Documentation/firewall.md) blocks new
+unsolicited inbound flows by default. It is not a complete PF port, cannot
+authenticate peer traffic and does not replace an external firewall or an
+independent audit. Root-controlled raw Ethernet is outside its scope.
+TCP and automatically assigned UDP ports need trusted entropy; DHCP can
+bootstrap before entropy is ready.
+
 Report a suspected vulnerability privately to a maintainer if possible. Do
 not include passwords, private keys, entropy seeds or real user data in a
 report. Include the source revision, affected component, reproduction steps,

@@ -32,6 +32,7 @@ make check-installer-sets check-new-userland check-xsession
 make check-rockfs check-native-journal check-ext2-buffer check-large-storage
 make check-usb-storage check-boot-root check-reboot check-ipv4
 make check-doas-policy check-sandbox check-resource
+make check-firewall check-core-registers
 python3 tools/windowmaker-font-test.py
 python3 tools/tinyx-image-test.py
 ```

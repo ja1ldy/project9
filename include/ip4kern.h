@@ -2,6 +2,8 @@
 #ifndef P9_IP4KERN_H
 #define P9_IP4KERN_H
 #include "ip4.h"
+#include "p9pf.h"
+int pfconfigure(int,struct pf_status *);
 struct udp;
 struct file;
 void ip4init(void);

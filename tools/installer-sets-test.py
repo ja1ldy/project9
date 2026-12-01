@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     assert sum(map(len, list(groups.values())[:-1])) == len(base)
     for required in ('bin/init','bin/login','bin/pksh','bin/sh','bin/passwd','bin/ed',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
-                     'etc/net.conf','etc/doas.conf','usr/share/terminfo/p/project9'):
+                     'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9'):
         assert required in groups['base'], required
     for optional in ('bin/netsurf','bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',

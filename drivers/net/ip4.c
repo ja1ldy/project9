@@ -1,6 +1,6 @@
+/* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 #define P9_RANDOM_KERNEL
 #include "random.h"
-/* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 #include "types.h"
 #include "defs.h"
 #include "spinlock.h"
@@ -12,10 +12,14 @@
 #include "netdev.h"
 #include "ip4kern.h"
 #include "ip4wire.h"
+#include "p9pf.h"
 
 #define NSOCK 8
 #define NQUEUE 2
 #define NARP 8
+#define UDP_STATES 8
+#define UDP_STATE_TTL (30*P9_HZ)
+struct udpstate { uint local, remote, port, until; };
 #define LOOP 0x7f000001U
 #define ARP_TTL (60*P9_HZ)
 #define ARP_WAIT P9_HZ
@@ -24,12 +28,15 @@ struct udp {
   int used, broadcast, head, count;
   uint address, port, remote, rport;
   struct datagram q[NQUEUE];
+  struct udpstate states[UDP_STATES];
+  uint dhcp_until;
+  int dhcp_active;
 };
 struct neighbor { uint address, stamp; int valid; uchar mac[6]; };
 static struct {
   struct spinlock lock;
   struct ip4config cfg;
-  uint deadline, serial, nextport;
+  uint deadline, serial;
   struct udp sockets[NSOCK];
   struct neighbor arp[NARP];
   struct { int busy, done, trace; uint address, id, seq, cookie, start, elapsed, ttl, packetid, responder, type, code; } ping;
@@ -45,6 +52,8 @@ static int usable(uint a,uint mask) {
   return ip4unicast(a) && (mask>=0xfffffffeU || ((a&~mask)!=0 && (a&~mask)!=~mask));
 }
 static int expired(uint now,uint end) { return (int)(now-end)>=0; }
+#include "pf.inc"
+
 static int pause_tick(void) {
   acquire(&tickslock);
   int r=sleepintr(&ticks,&tickslock);
@@ -53,7 +62,6 @@ static int pause_tick(void) {
 }
 void ip4init(void) {
   initlock(&net.lock,"ipv4");
-  net.nextport=49152;
 }
 int ip4active(void) {
   acquire(&net.lock);
@@ -75,6 +83,7 @@ static void expire(void) {
   if(net.cfg.lease && expired(ticks,net.deadline)){
     net.cfg.address=net.cfg.mask=net.cfg.gateway=net.cfg.dns=net.cfg.lease=0;
     memset(net.arp,0,sizeof net.arp);
+    pfclearudp();
     for(int i=0;i<NSOCK;i++) net.sockets[i].head=net.sockets[i].count=0;
   }
 }
@@ -98,6 +107,7 @@ int ip4configure(int cmd,struct ip4config *cfg) {
     net.deadline=ticks+cfg->lease*P9_HZ;
     memmove(net.mac,ni.mac,6);
     memset(net.arp,0,sizeof net.arp);
+    pfclearudp();
     for(int i=0;i<NSOCK;i++) net.sockets[i].head=net.sockets[i].count=0;
   } else { release(&net.lock); return -P9_EINVAL; }
   release(&net.lock);
@@ -153,11 +163,12 @@ static int ipout(const uchar *mac,uint dst,uint proto,const uchar *data,uint n) 
 }
 #include "tcp.inc"
 
-static int deliver(uint src,uint dst,uint sport,uint dport,const uchar *data,uint n) {
+static int deliver(uint src,uint dst,uint sport,uint dport,const uchar *data,uint n,int external) {
   for(int i=0;i<NSOCK;i++){
     struct udp *s=&net.sockets[i];
     if(!s->used || s->port!=dport || (s->address && s->address!=dst) ||
        (s->rport && (s->rport!=sport || s->remote!=src))) continue;
+    if(external && !pfudpinput(s,src,dst,sport)) return 0;
     if(s->count==NQUEUE) return 0;
     struct datagram *d=&s->q[(s->head+s->count)%NQUEUE];
     d->address=src;d->port=sport;d->length=n;memmove(d->data,data,n);
@@ -167,7 +178,9 @@ static int deliver(uint src,uint dst,uint sport,uint dport,const uchar *data,uin
 }
 static int input(int n) {
   uchar *f=net.rx,*p=f+14;
-  if(n<14 || (!equal(f,net.mac,6) && !equal(f,broadcast,6))) return 0;
+  static const uchar zero[6];
+  if(n<14 || (uint)n>sizeof net.rx || (!equal(f,net.mac,6) && !equal(f,broadcast,6)) ||
+     (f[6]&1) || equal(f+6,zero,6) || equal(f+6,net.mac,6)) return 0;
   if(ip4get16(f+12)==0x806){
     if(n<42 || !net.cfg.address || ip4get16(p)!=1 || ip4get16(p+2)!=0x800 || p[4]!=6 || p[5]!=4 ||
        !equal(f+6,p+8,6) || (p[8]&1) || equal(p+8,net.mac,6)) return 0;
@@ -176,7 +189,10 @@ static int input(int n) {
     struct neighbor *a=neighbor(src,0);
     if(op==1 || (op==2 && a && !a->valid && equal(p+18,net.mac,6) && equal(f,net.mac,6))){
       if(!a) a=neighbor(src,1);
-      a->valid=1; a->stamp=ticks;memmove(a->mac,p+8,6);
+      /* do not replace a live mapping from an unsolicited conflicting request */
+      if(!a->valid || (uint)(ticks-a->stamp)>=ARP_TTL || equal(a->mac,p+8,6)){
+        a->valid=1; a->stamp=ticks;memmove(a->mac,p+8,6);
+      }
       if(op==1) arpsend(src,p+8,1);
     }
     return 0;
@@ -187,7 +203,8 @@ static int input(int n) {
   uint src=ip4get32(p+12),dst=ip4get32(p+16),len=ip4get16(p+2)-h;
   int ours=net.cfg.address && dst==net.cfg.address;
   int bcast=dst==IP4_BROADCAST || (net.cfg.address && net.cfg.mask<0xfffffffeU && dst==(net.cfg.address|~net.cfg.mask));
-  if(!ip4unicast(src)) return 0;
+  if(!ip4unicast(src) || (net.cfg.address && (src==net.cfg.address ||
+     (!((src^net.cfg.address)&net.cfg.mask) && !usable(src,net.cfg.mask))))) return 0;
   uchar *data=p+h;
   if(p[9]==17 && len>=8){
     uint sport=ip4get16(data), dport=ip4get16(data+2), ulen=ip4get16(data+4);
@@ -195,11 +212,12 @@ static int input(int n) {
        (ip4get16(data+6) && ip4udpsum(src,dst,data,len))) return 0;
     if(!ours && !bcast && (net.cfg.address || sport!=67 || dport!=68 || !equal(f,net.mac,6))) return 0;
     if(!net.cfg.address && (sport!=67 || dport!=68)) return 0;
-    return deliver(src,dst,sport,dport,data+8,len-8);
+    return deliver(src,dst,sport,dport,data+8,len-8,1);
   }
   if(p[9]==6 && ours && equal(f,net.mac,6)) return tcpinput(src,dst,data,len);
   if(p[9]!=1 || !ours || !equal(f,net.mac,6) || len<8 || ip4sum(data,len)) return 0;
   if(data[0]==8 && !data[1]){
+    if(!pfallow(PF_IN,PF_ICMP,0)) return 0;
     memmove(net.tx+34,data,len); net.tx[34]=0; ip4put16(net.tx+36,0); ip4put16(net.tx+36,ip4sum(net.tx+34,len));
     ipout(f+6,src,1,net.tx+34,len);
   } else if(data[0]==0 && !data[1] && len==64 && net.ping.busy && !net.ping.done && src==net.ping.address &&
@@ -224,6 +242,7 @@ void ip4tick(void) {
   int notify=0;
   acquire(&net.lock);
   expire();
+  pfexpire();
   if(net.cfg.flags&IP4_ACTIVE){
     for(int i=0;i<64;i++){
       int n=emrecv((char*)net.rx,sizeof net.rx);
@@ -243,9 +262,12 @@ static int ip4probe(struct ip4echo *e,uint hops,struct ip4trace *trace) {
   if(net.cfg.address && e->address==net.cfg.address){ release(&net.lock);e->milliseconds=0;e->ttl=64;if(trace){trace->responder=e->address;trace->milliseconds=trace->type=trace->code=0;}return 0; }
   if(net.cfg.address && net.cfg.mask<0xfffffffeU && e->address==(net.cfg.address|~net.cfg.mask)){release(&net.lock);return -P9_EINVAL;}
   if(net.ping.busy){ release(&net.lock); return -P9_EBUSY; }
+  if(!pfallow(PF_OUT,PF_ICMP,0)){release(&net.lock);return -P9_EACCES;}
+  uint nonce[2];
+  if(randombytes(nonce,sizeof nonce)<0){release(&net.lock);return -P9_EAGAIN;}
   net.ping.busy=1; net.ping.done=0;net.ping.trace=!!trace; net.ping.address=e->address;
-  net.ping.id=(++net.serial)&65535; net.ping.seq=e->sequence&65535;
-  net.ping.cookie=ticks^(net.serial*2654435761U);
+  net.ping.id=nonce[0]&65535; net.ping.seq=e->sequence&65535;
+  net.ping.cookie=nonce[1];
   uint start=ticks; int result=-P9_ETIMEDOUT;
   for(;;){
     uchar mac[6],data[64]={8,0};
@@ -301,8 +323,10 @@ static int portfree(struct udp *s,uint address,uint port) {
 }
 static int autobind(struct udp *s) {
   if(s->port) return 0;
+  uint start;
+  if(randombytes(&start,sizeof start)<0) return -P9_EAGAIN;
   for(int i=0;i<NSOCK+1;i++){
-    uint port=net.nextport++; if(net.nextport>65535) net.nextport=49152;
+    uint port=49152+((start+i)&16383);
     if(portfree(s,s->address,port)){ s->port=port; return 0; }
   }
   return -P9_EADDRINUSE;
@@ -314,13 +338,17 @@ int udpbind(struct udp *s,uint address,uint port,int root) {
   else if(address && address!=LOOP && address!=net.cfg.address) r=-P9_EADDRNOTAVAIL;
   else if(port && port<1024 && !root) r=-P9_EACCES;
   else if(port && !portfree(s,address,port)) r=-P9_EADDRINUSE;
-  else { s->address=address; s->port=port; r=autobind(s); }
+  else {
+    uint old=s->address;
+    s->address=address; s->port=port; r=autobind(s);
+    if(r<0) s->address=old;
+  }
   release(&net.lock); return r;
 }
 int udpconnect(struct udp *s,uint address,uint port) {
   if(!port || (!ip4unicast(address) && address!=LOOP && address!=IP4_BROADCAST)) return -P9_EINVAL;
   acquire(&net.lock); int r=autobind(s);
-  if(!r){ s->remote=address; s->rport=port; s->head=s->count=0; }
+  if(!r){ s->remote=address; s->rport=port; s->head=s->count=0; memset(s->states,0,sizeof s->states); s->dhcp_active=0; }
   release(&net.lock); return r;
 }
 int udpbroadcast(struct udp *s,int enabled) {
@@ -335,20 +363,32 @@ int udpsend(struct udp *s,const char *data,int n,uint dst,uint port,int explicit
   if((dst==IP4_BROADCAST || (net.cfg.address && net.cfg.mask<0xfffffffeU && dst==(net.cfg.address|~net.cfg.mask))) && !s->broadcast){ r=-P9_EACCES; goto out; }
   if(dst==LOOP || (net.cfg.address && dst==net.cfg.address)){
     if(s->address && s->address!=dst){ r=-P9_EADDRNOTAVAIL; goto out; }
-    int notify=deliver(dst,dst,s->port,port,(const uchar*)data,n);
+    int notify=deliver(dst,dst,s->port,port,(const uchar*)data,n,0);
     release(&net.lock); if(notify) selectnotify(); return n;
   }
   if(s->address && s->address!=net.cfg.address){ r=-P9_EADDRNOTAVAIL; goto out; }
   if(!(net.cfg.flags&IP4_ACTIVE) || (!net.cfg.address && (s->port!=68 || port!=67 || dst!=IP4_BROADCAST))){ r=-P9_ENETUNREACH; goto out; }
   uint start=ticks;
   for(;;){
+    int dhcp=pfdhcp(s->port,port);
+    if(!dhcp && !pfallow(PF_OUT,PF_UDP,port)){r=-P9_EACCES;break;}
     uchar mac[6]; r=route(dst,mac);
     if(!r){
+      struct udpstate *state=0;
+      if(pf.config.enabled && !dhcp && ip4unicast(dst) &&
+         !(net.cfg.mask<0xfffffffeU && dst==(net.cfg.address|~net.cfg.mask))){
+        state=pfudpslot(s,dst,port);
+        if(!state){pf.full++;r=-P9_EAGAIN;break;}
+      }
       uchar *p=net.tx+34;
       ip4put16(p,s->port); ip4put16(p+2,port); ip4put16(p+4,n+8); ip4put16(p+6,0); memmove(p+8,data,n);
       uint sum=ip4udpsum(net.cfg.address,dst,p,n+8); ip4put16(p+6,sum?sum:65535);
       r=ipout(mac,dst,17,p,n+8);
-      if(r>=0){ r=n; break; }
+      if(r>=0){
+        if(dhcp){s->dhcp_active=1;s->dhcp_until=ticks+UDP_STATE_TTL;}
+        if(state)*state=(struct udpstate){net.cfg.address,dst,port,ticks+UDP_STATE_TTL};
+        r=n;break;
+      }
     }
     if(r!=-P9_EAGAIN || nonblock) break;
     if(ticks-start>=3*P9_HZ){ r=-P9_EHOSTUNREACH; break; }
