@@ -1,32 +1,50 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
-pksh - Project9 Korn shell
+pksh - Project9 native shell
 
 SYNOPSIS
     pksh [-c command [name [argument ...]]]
     pksh script [argument ...]
 
 DESCRIPTION
-    Project9 offers the original pksh and a native port of oksh 7.9.
-    An oksh build installs the upstream shell as /bin/pksh and /bin/sh.
-    /bin/pksh-legacy is the original interpreter and recovery shell.
-    In oksh, print "$OKSH_VERSION" reports the upstream version.
-    The upstream reference is /usr/share/doc/oksh/ksh.1.
+    The default PKSH is Project9's original interpreter. It supports
+    quotes, variables, pipelines, conditional lists, background jobs,
+    redirection, scripts and nested $(command) substitution. Trailing
+    newlines are removed from substitution output. Unquoted expansions
+    undergo IFS field splitting and pathname expansion. Quoted wildcards
+    are literal. Patterns support *, ? and bracket expressions; hidden
+    names require an explicit leading dot. set -f disables globbing.
+    $@ preserves quoted positional arguments; $* joins them using IFS.
+    $$ is the shell pid, $? the last status, and $! the last background pid.
+    Assignment-only commands return the last substitution status.
 
-    oksh supports functions, arrays, arithmetic and command substitution,
-    pattern matching, aliases, here documents and emacs and vi editing.
-    Use set -o vi or set -o emacs to choose editing mode.
-    Login shells read /etc/profile and ~/.profile. The default history
-    file for oksh is ~/.oksh_history, separate from ~/.pksh_history.
-    Do not enter passwords on command lines; history is plaintext.
-    The original pksh uses the simpler syntax described in the previous
-    Project9 shell manual and does not provide all Korn shell features.
-    In legacy pksh, Ctrl+K kills to the end of the line and Ctrl+Y yanks
-    the most recently killed text. Ctrl+U clears an overlong input line.
+BUILTINS
+    set -- [arguments ...], shift [count], wait [pid], jobs, fg, bg,
+    cd [-], read [-r] variable, export, unset, exec, exit, and umask.
+    wait accepts a tracked job pid or waits for tracked jobs. read -r
+    preserves backslashes. Failed builtin redirections restore descriptors;
+    successful argumentless exec retains its redirections.
 
-    The native oksh port is a development build. Resource limit support
-    is restricted to open file descriptors. Some POSIX signal, credential
-    and filesystem interfaces remain limited by the Project9 kernel.
+EDITING
+    Left/Right, Home/End, Up/Down, Ctrl+K (kill), Ctrl+Y (yank),
+    Alt+B/F (word movement), Alt+D (kill word), Ctrl+W (kill backward),
+    Ctrl+T (transpose), Ctrl+L (clear), Ctrl+R (prefix history recall),
+    Alt+. or Alt+_ (last history word). Tab completes a simple unquoted
+    token at line end. Ctrl+D on an empty line exits. History holds up to
+    64 entries and uses ~/.pksh_history. Do not enter secrets on command
+    lines; history is plaintext.
+
+LIMITS
+    Scripts are bounded to 256 KiB, expanded words and substitution
+    output to 2047 bytes, substitution nesting to eight, and argument
+    vectors to 32 entries. Input containing NUL is rejected. There is
+    no claim of full Korn shell or POSIX conformance; arithmetic,
+    functions, arrays, aliases, here documents and vi editing are absent.
+    The separate optional oksh 7.9 port has broader language support.
+    PKSH=legacy is the default build; PKSH=oksh is an opt-in alternative.
+
+TESTING
+    Run pksh /usr/share/doc/pksh/smoke.sh in a writable disposable directory.
 
 SEE ALSO
-    /usr/share/doc/oksh/ksh.1, /usr/share/doc/oksh/oksh.1
+    /usr/share/doc/oksh/ksh.1
     /usr/share/doc/oksh/smoke.sh

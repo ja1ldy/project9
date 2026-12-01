@@ -2,7 +2,7 @@
 
 # Commands and shell
 
-The default `PATH` is `/bin`. Add directories to `PATH` or use a command
+The default login profile sets `PATH` to `/bin:/usr/bin:/usr/X11/bin`. Add directories to `PATH` or use a command
 name with a slash, such as `./name`. The shell supports quotes, variables,
 pipelines, file and descriptor redirection, conditional lists, scripts,
 and background jobs. See the [v0.3 shell notes](history/v0.3.md#use-the-shell) or
@@ -15,8 +15,15 @@ from the cursor to the end of the line; Ctrl+Y inserts the last killed text.
 Alt+B and Alt+F move backward and forward by a word. Ctrl+W and
 Alt+Backspace kill the preceding word; Alt+D kills the following word.
 The same bindings accept Escape followed by the letter or Backspace.
-These use the bounded native editor and its existing kill buffer, not a
-replacement shell.
+Ctrl+T transposes characters, Ctrl+L clears the screen, Ctrl+R recalls
+a matching history prefix, and Alt+. or Alt+_ inserts the last
+whitespace-delimited history word. Tab completes a simple unquoted
+token at the end of a line. History entries use bounded dynamic storage.
+
+The original interpreter now supports nested `$(...)`, IFS field splitting,
+`$@`, `$*`, `$!`, `set --`, `shift`, `wait`, `read -r`, `cd -` and
+pathname patterns (`*`, `?`, brackets); `set -f` disables globbing.
+See [Update 19](stability-update-19.md) for limits and test instructions.
 
 | Added command | Usage |
 | --- | --- |

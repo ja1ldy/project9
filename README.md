@@ -74,7 +74,9 @@ Use matched archives and installation media from the same release.
 - Ext2 root with a private undo journal, ATA/AHCI and selected USB storage.
 - Experimental RockFS v1/v2 root images, v2 metadata and full-sector checksums, journal-integrated directory, indirect block and file-data integrity, redundant primary header, native formatting and checking, reference-backed copy-only recovery and read-only rescue.
 - IPv4 networking, DHCP, DNS, TLS clients and a NetSurf browser. The experimental [IPv4 flow filter](Documentation/firewall.md) blocks unsolicited new inbound flows by default.
-- Native pksh, nvi, Unix utilities, libc and development SDK.
+- Native pksh with bounded command substitution, field splitting, pathname
+  expansion, job status, history and completion; nvi, Unix utilities, libc
+  and development SDK.
 - Native text installer with minimal, desktop, server, development and custom profiles, optional application sets, capacity checks, and manual, DHCP or static IPv4 configuration.
 - Separate selectable native oksh 7.9 binary and optional default shell build (`make PKSH=oksh`); see [shell port](Documentation/oksh.md).
 - TinyX, Window Maker 0.96.0, WPrefs, FVWM, xterm, xcalc, xmem and X11 clients.
@@ -105,6 +107,13 @@ python3 tools/windowmaker-font-test.py
 python3 tools/tinyx-image-test.py
 ```
 
+Update 18 passed host and QEMU security regressions and the maintainer
+reported successful ThinkPad SL510 desktop and system tests. Update 19
+retains the original PKSH interpreter with selected oksh-derived behavior.
+Run `make check-pksh check-pksh-tilde check-pksh-interpreter` on the host
+and `pksh /usr/share/doc/pksh/smoke.sh` on a disposable guest. Native
+Update 19 runtime qualification remains pending.
+
 See [testing](Documentation/testing.md) for additional regressions.
 
 ## Documentation
@@ -117,7 +126,7 @@ See [testing](Documentation/testing.md) for additional regressions.
 | Userspace | [Accounts](Documentation/accounts.md), [shell](Documentation/userland.md), [libc](Documentation/libc.md), [terminal](Documentation/tty.md) |
 | Desktop | [X11](Documentation/desktop.md), [Window Maker](Documentation/windowmaker.md), [NetSurf](Documentation/netsurf.md) |
 | Tests and measurements | [Testing](Documentation/testing.md), [benchmarks](Documentation/benchmarks.md), [build diagnostics](Documentation/build-warnings.md) |
-| Stability development | [Update 18](Documentation/stability-update-18.md), [Update 17](Documentation/stability-update-17.md), [Update 16](Documentation/stability-update-16.md), [Update 15](Documentation/stability-update-15.md), [Update 14](Documentation/stability-update-14.md), [Update 13](Documentation/stability-update-13.md), [Update 12](Documentation/stability-update-12.md), [Update 11](Documentation/stability-update-11.md), [Update 10](Documentation/stability-update-10.md), [unveil](Documentation/unveil.md), [Update 9](Documentation/stability-update-9.md), [Update 8](Documentation/stability-update-8.md), [Update 7](Documentation/stability-update-7.md), [Update 6](Documentation/stability-update-6.md), [Update 5](Documentation/stability-update-5.md), [Update 4](Documentation/stability-update-4.md) |
+| Stability development | [Update 19](Documentation/stability-update-19.md), [Update 18](Documentation/stability-update-18.md), [Update 17](Documentation/stability-update-17.md), [Update 16](Documentation/stability-update-16.md), [Update 15](Documentation/stability-update-15.md), [Update 14](Documentation/stability-update-14.md), [Update 13](Documentation/stability-update-13.md), [Update 12](Documentation/stability-update-12.md), [Update 11](Documentation/stability-update-11.md), [Update 10](Documentation/stability-update-10.md), [unveil](Documentation/unveil.md), [Update 9](Documentation/stability-update-9.md), [Update 8](Documentation/stability-update-8.md), [Update 7](Documentation/stability-update-7.md), [Update 6](Documentation/stability-update-6.md), [Update 5](Documentation/stability-update-5.md), [Update 4](Documentation/stability-update-4.md) |
 | Development | [Contributing](CONTRIBUTING.md), [style](STYLE.md), [AI policy](AI-POLICY.md), [security](SECURITY.md) |
 
 Project9 contributions are licensed under ISC. The xv6 base and imported

@@ -178,8 +178,9 @@ initvars(void)
   if(getcwd(pwd, sizeof(pwd)) < 0)
     strcpy(pwd, "/");
   if(defaultvar("HOME", info.home) < 0 || defaultvar("USER", info.name) < 0 ||
+     defaultvar("LOGNAME", info.name) < 0 ||
      defaultvar("PATH", "/bin:/usr/bin:/usr/X11/bin") < 0 || defaultvar("SHELL", "/bin/pksh") < 0 || defaultvar("TERM", "project9") < 0 ||
-     setvar("PWD", pwd, 1) < 0)
+     setvar("IFS", " \t\n", 0) < 0 || setvar("PWD", pwd, 1) < 0)
     return -1;
   return 0;
 }
@@ -217,16 +218,20 @@ makeenv(char **env)
 
 struct expansion {
   char text[SH_WORD + 1];
-  uchar split[SH_WORD];
-  int used, quoted;
+  uchar split[SH_WORD], magic[SH_WORD];
+  uchar anchor[SH_WORD+1];
+  int used;
+  const char *ifs;
 };
 
 static int
-emit(struct expansion *e, char c, int split)
+emit(struct expansion *e, char c, int flags)
 {
   if(e->used == SH_WORD)
     return -1;
-  e->split[e->used] = split && (c == ' ' || c == '\t' || c == '\n');
+  e->magic[e->used] = flags != 0;
+  e->split[e->used] = (flags & 1) && strchr(e->ifs, c) ?
+    (c == ' ' || c == '\t' || c == '\n' ? 1 : 2) : 0;
   e->text[e->used++] = c;
   return 0;
 }
@@ -259,16 +264,57 @@ dollar(struct expansion *e, const char **cursor, int split)
   char number[16], *name;
   int n, i, result = 0;
 
+  int braced = *p == '{' && (p[1] == '@' || p[1] == '*') && p[2] == '}';
+
+  if(braced)
+    p++;
   switch(*p){
   case '?': value = decimal(sh_status, number); p++; break;
-  case '$': value = decimal(getpid(), number); p++; break;
+  case '$': value = decimal(sh_pid ? sh_pid : getpid(), number); p++; break;
+  case '!': if(sh_lastjob) value = decimal(sh_lastjob, number); p++; break;
   case '#': value = decimal(sh_poscount ? sh_poscount - 1 : 0, number); p++; break;
   case '*':
   case '@':
-    for(i = 1; i < sh_poscount; i++)
-      if((i > 1 && emit(e, ' ', split) < 0) || emitstr(e, sh_positionals[i], split) < 0)
+    {
+      const char *ifs = lookvar("IFS");
+      int separate = *p == '@';
+      char join = ifs ? *ifs : ' ';
+      for(i = 1; i < sh_poscount; i++){
+        if(i > 1){
+          if(separate){
+            if(emit(e, ' ', 0) < 0)
+              return -1;
+            e->split[e->used-1] = 3;
+          } else if(join && emit(e, join, split) < 0){
+            return -1;
+          }
+        }
+        if(!split)
+          e->anchor[e->used] = 1;
+        if(emitstr(e, sh_positionals[i], split) < 0)
+          return -1;
+      }
+      p++;
+    }
+    break;
+  case '(':
+    {
+      const char *end = sh_subend(p+1, 0);
+      char *output;
+      int rc;
+
+      if(!end || !(output = malloc(SH_WORD+1)))
         return -1;
-    p++;
+      rc = sh_capture(p+1, end-p-1, output, SH_WORD+1);
+      if(rc >= 0){
+        sh_substatus = rc;
+        rc = emitstr(e, output, split);
+      }
+      free(output);
+      if(rc < 0)
+        return -1;
+      p = end+1;
+    }
     break;
   case '{':
     start = ++p;
@@ -282,8 +328,10 @@ dollar(struct expansion *e, const char **cursor, int split)
       if(index < (uint)sh_poscount) value = sh_positionals[index];
       break;
     }
-    if(strchr("?#$", *p) && *p && p[1] == '}'){
-      value = decimal(*p == '?' ? sh_status : *p == '#' ? (sh_poscount ? sh_poscount-1 : 0) : getpid(), number);
+    if(strchr("?#$!", *p) && *p && p[1] == '}'){
+      if(*p != '!' || sh_lastjob)
+        value = decimal(*p == '?' ? sh_status : *p == '#' ? (sh_poscount ? sh_poscount-1 : 0) :
+                        *p == '!' ? sh_lastjob : sh_pid ? sh_pid : getpid(), number);
       p += 2;
       break;
     }
@@ -315,7 +363,7 @@ dollar(struct expansion *e, const char **cursor, int split)
       result = emit(e, '$', 0);
     }
   }
-  *cursor = p;
+  *cursor = p + braced;
   return value ? emitstr(e, value, split) : result;
 }
 
@@ -328,7 +376,11 @@ expand(const char *raw)
 
   if(!e)
     return 0;
-  e->used = e->quoted = 0;
+  e->used = 0;
+  e->ifs = lookvar("IFS");
+  if(!e->ifs)
+    e->ifs = " \t\n";
+  memset(e->anchor, 0, sizeof(e->anchor));
   if(*p == '~'){
     const char *end = p+1, *home = 0;
     struct p9_pwrecord pw;
@@ -342,8 +394,8 @@ expand(const char *raw)
         if(pwlookup(-1, name, &pw) == 0) home = pw.home;
       }
       if(home){
+        e->anchor[e->used] = 1;
         if(emitstr(e, home, 0) < 0) goto bad;
-        e->quoted = 1;
         p = end;
       }
     }
@@ -353,7 +405,7 @@ expand(const char *raw)
       q = 0;
     } else if(!q && (c == '\'' || c == '"')){
       q = c;
-      e->quoted = 1;
+      e->anchor[e->used] = 1;
     } else if(c == '\\' && q != '\'' &&
               (!q || (*p && strchr("\"\\$\n", *p)))){
       if(!*p)
@@ -364,7 +416,7 @@ expand(const char *raw)
     } else if(c == '$' && q != '\''){
       if(dollar(e, &p, q == 0) < 0)
         goto bad;
-    } else if(emit(e, c, 0) < 0){
+    } else if(emit(e, c, q ? 0 : 2) < 0){
       goto bad;
     }
   }
@@ -397,15 +449,20 @@ freeargs(char **words, int count)
   freeenv(words, count);
 }
 
+/* field states follow the IFS_WORD/IFS_WS/IFS_NWS/IFS_IWS transitions in
+ * oksh 7.9 eval.c, with quote anchors and explicit positional boundaries
+ */
 int
 expand_args(char *raw, char **words, int slots)
 {
+  enum { INITIAL, FIELD, WHITE, NONWHITE } state = INITIAL;
   struct expansion *e;
-  int i = 0, count = 0, start;
+  int i, count = 0, start = 0, emitfield, kind, n, offset, len;
 
-  if(!strcmp(raw, "\"$@\"") || !strcmp(raw, "$@")){
+  if(!strcmp(raw, "\"$@\"") || !strcmp(raw, "\"${@}\"")){
     for(i = 1; i < sh_poscount; i++){
-      if(count == slots || !(words[count] = copy(sh_positionals[i], strlen(sh_positionals[i]))))
+      if(count == slots || strlen(sh_positionals[i]) > SH_WORD ||
+         !(words[count] = copy(sh_positionals[i], strlen(sh_positionals[i]))))
         goto error;
       count++;
     }
@@ -413,22 +470,39 @@ expand_args(char *raw, char **words, int slots)
   }
   if(!(e = expand(raw)))
     return -1;
-  while(i < e->used){
-    while(i < e->used && e->split[i])
-      i++;
-    start = i;
-    while(i < e->used && !e->split[i])
-      i++;
-    if(i > start){
-      if(count == slots || !(words[count] = copy(e->text + start, i - start)))
-        goto release;
-      count++;
+  for(i = 0; i <= e->used; i++){
+    if(e->anchor[i] && state != FIELD){
+      start = i;
+      state = FIELD;
     }
-  }
-  if(!count && e->quoted){
-    if(!slots || !(words[0] = copy("", 0)))
-      goto release;
-    count = 1;
+    kind = i == e->used ? 4 : e->split[i];
+    if(kind == 0){
+      if(state != FIELD)
+        start = i;
+      state = FIELD;
+      continue;
+    }
+    emitfield = state == FIELD || (kind == 2 && state != WHITE);
+    if(emitfield){
+      offset = state == FIELD ? start : i;
+      len = i-offset;
+      n = sh_noglob ? 0 : sh_glob(e->text+offset, e->magic+offset, len, words+count, slots-count);
+      if(n < 0)
+        goto release;
+      if(n){
+        count += n;
+      } else {
+        if(count == slots || !(words[count] = copy(e->text+offset, len)))
+          goto release;
+        count++;
+      }
+    }
+    if(kind == 2)
+      state = NONWHITE;
+    else if(kind == 3)
+      state = INITIAL;
+    else if(state == FIELD)
+      state = WHITE;
   }
   free(e);
   return count;
@@ -439,4 +513,3 @@ error:
   freeargs(words, count);
   return -1;
 }
-

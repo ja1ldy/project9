@@ -7,16 +7,22 @@
 #include "fcntl.h"
 #include "tty.h"
 #include "ioctl.h"
+#include "p9abi.h"
 
 int sh_interactive;
 volatile int sh_interrupted;
 int sh_status;
+int sh_substatus;
+int sh_lastjob;
+int sh_pid;
+int sh_noglob;
 char **sh_positionals;
 int sh_poscount;
 
 static void
 interrupt(int sig)
 {
+  (void)sig;
   sh_interrupted = 1;
 }
 
@@ -50,37 +56,58 @@ runtext(const char *text, int final)
 }
 
 static int
-script(int fd)
+script(int fd, int owned)
 {
-  char *text;
-  int used = 0, n, i;
-  int limit = 256 * 1024;
+  char *text, *larger;
+  int used = 0, n, i, cap = 4096, status = 2;
+  const int limit = 256 * 1024;
 
-  if(!(text = malloc(limit+1))){
+  if(!(text = malloc(cap+1))){
     printf(2, "pksh: cannot allocate script buffer\n");
+    if(owned)
+      close(fd);
     return 2;
   }
-  while(used < limit && (n = read(fd, text + used, limit - used)) > 0)
-    used += n;
-  if(used == limit)
-    n = read(fd, text + used, 1);
-  if(n != 0){
-    printf(2, "pksh: cannot read script or script is too large\n");
-    free(text);
-    return 2;
-  }
-  if(fd != 0)
-    close(fd);
-  for(i = 0; i < used; i++)
-    if(text[i] == 0){
-      printf(2, "pksh: script contains a NUL byte\n");
+  for(;;){
+    if(used == cap && cap < limit){
+      larger = malloc(cap*2+1);
+      if(!larger){
+        printf(2, "pksh: cannot grow script buffer\n");
+        goto done;
+      }
+      memmove(larger, text, used);
       free(text);
-      return 2;
+      text = larger;
+      cap *= 2;
     }
+    n = read(fd, text+used, used == cap ? 1 : cap-used);
+    if(n == -P9_EINTR && !sh_interrupted)
+      continue;
+    if(n == 0)
+      break;
+    if(n < 0 || used == limit){
+      printf(2, "pksh: cannot read script or script is too large\n");
+      goto done;
+    }
+    for(i = 0; i < n; i++)
+      if(!text[used+i]){
+        printf(2, "pksh: script contains a NUL byte\n");
+        goto done;
+      }
+    used += n;
+  }
+  if(owned){
+    close(fd);
+    owned = 0;
+  }
   text[used] = 0;
   runtext(text, 1);
+  status = sh_status;
+done:
+  if(owned)
+    close(fd);
   free(text);
-  return sh_status;
+  return status;
 }
 
 static void
@@ -102,14 +129,14 @@ interactive(int login)
   if(login){
     char path[512];
     const char *home;
-    fd = open("/etc/profile", O_RDONLY);
-    if(fd >= 0) script(fd);
+    fd = open("/etc/profile", O_RDONLY | O_CLOEXEC);
+    if(fd >= 0) script(fd, 1);
     home = lookvar("HOME");
     if(home && strlen(home)+sizeof("/.profile") <= sizeof(path)){
       strcpy(path, home);
       strcpy(path+strlen(path), "/.profile");
-      fd = open(path, O_RDONLY);
-      if(fd >= 0) script(fd);
+      fd = open(path, O_RDONLY | O_CLOEXEC);
+      if(fd >= 0) script(fd, 1);
     }
   }
   pksh_history_init();
@@ -152,6 +179,11 @@ main(int argc, char **argv)
 {
   int fd;
 
+  if(geteuid() != getruid() || getegid() != getrgid()){
+    printf(2, "pksh: refusing mismatched real and effective credentials\n");
+    return 126;
+  }
+  sh_pid = getpid();
   if(initvars() < 0){
     printf(2, "pksh: could not initialize variables\n");
     return 2;
@@ -173,13 +205,13 @@ main(int argc, char **argv)
   if(argc > 1){
     sh_positionals = argv + 1;
     sh_poscount = argc - 1;
-    if((fd = open(argv[1], O_RDONLY)) < 0){
+    if((fd = open(argv[1], O_RDONLY | O_CLOEXEC)) < 0){
       printf(2, "pksh: cannot open %s\n", argv[1]);
       return 126;
     }
-    return script(fd);
+    return script(fd, 1);
   }
   if(isatty(0))
     interactive(argv[0] && argv[0][0] == '-');
-  return script(0);
+  return script(0, 0);
 }

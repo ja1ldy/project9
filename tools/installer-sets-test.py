@@ -53,6 +53,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     groups['sdk'] = sdk
     assert sum(map(len, list(groups.values())[:-1])) == len(base)
     for required in ('bin/init','bin/login','bin/pksh','bin/sh','bin/passwd','bin/ed',
+                     'usr/share/doc/pksh/smoke.sh',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
                      'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9'):
         assert required in groups['base'], required

@@ -4,6 +4,9 @@
  * the native Project9 termios interface and command parser.
  * kill to end of line and yank follow the x_kill and x_yank bindings in oksh 7.9.
  * word motion follows x_bword and x_fword from the same source.
+ * transpose and previous history word adapt x_transpose and x_prev_histword
+ * from oksh 7.9 emacs.c (Ron Natalie, Doug Kingston, Doug Gwyn, Lou Salkind,
+ * Eric Gisin and Marco Peereboom; see usr/oksh/vendor/oksh-7.9/LEGAL).
  */
 #include "sh.h"
 #include "user.h"
@@ -12,12 +15,12 @@
 
 #define HIST 64
 #define CTRL(c) ((c) - '@')
-static char history[HIST][SH_INPUT];
+static char *history[HIST];
 static unsigned first, count;
 static char draft[SH_INPUT];
 static char killed[SH_INPUT];
 
-enum { KEY_DELETE = 256, KEY_BWORD, KEY_FWORD, KEY_KILL_BWORD, KEY_KILL_FWORD };
+enum { KEY_DELETE = 256, KEY_BWORD, KEY_FWORD, KEY_KILL_BWORD, KEY_KILL_FWORD, KEY_LAST_WORD };
 
 static int
 wordchar(int c)
@@ -46,14 +49,21 @@ forwardword(const char *s, int pos, int len)
 int
 pksh_history_add(const char *s)
 {
-  if(!*s || strlen(s) >= SH_INPUT ||
+  char *entry;
+  uint size = strlen(s);
+
+  if(!size || size >= SH_INPUT ||
      (count && !strcmp(history[(first+count-1)%HIST], s)))
     return 0;
+  if(!(entry = malloc(size+1)))
+    return 0;
+  memmove(entry, s, size+1);
   if(count == HIST){
+    free(history[first]);
     first = (first+1)%HIST;
     count--;
   }
-  strcpy(history[(first+count++)%HIST], s);
+  history[(first+count++)%HIST] = entry;
   return 1;
 }
 
@@ -99,6 +109,7 @@ key(int c, int *esc, int *param)
     case 'b': return KEY_BWORD;
     case 'f': return KEY_FWORD;
     case 'd': return KEY_KILL_FWORD;
+    case '.': case '_': return KEY_LAST_WORD;
     case CTRL('H'): case 127: return KEY_KILL_BWORD;
     }
     return -1;
@@ -213,6 +224,75 @@ pksh_readline(char *s, int cap, int more)
           len -= end-start;
           pos = start;
         }
+      }
+      break;
+    case CTRL('I'):
+      if(pos == len && !overflow){
+        int size = sh_complete(s, pos, s+pos, cap-1-pos);
+        if(size > 0){
+          len += size;
+          pos = len;
+        } else {
+          s[len] = 0;
+          write(2, "\007", 1);
+        }
+      }
+      break;
+    case CTRL('R'):
+      {
+        int i, plen, size;
+        const char *h;
+        if(nav == (int)count)
+          strcpy(draft, s);
+        plen = strlen(draft);
+        for(i = nav-1; i >= 0; i--){
+          int j;
+          h = history[(first+i)%HIST];
+          for(j = 0; j < plen && h[j] == draft[j]; j++)
+            ;
+          if(j == plen){
+            size = strlen(h);
+            if(size > cap-2)
+              continue;
+            nav = i;
+            len = pos = size;
+            memmove(s, h, size+1);
+            overflow = 0;
+            break;
+          }
+        }
+        if(i < 0)
+          write(2, "\007", 1);
+      }
+      break;
+    case CTRL('T'):
+      if(pos && len >= 2 && (pos < len || pos >= 2)){
+        int at = pos == len ? pos-1 : pos;
+        char tmp = s[at-1];
+        s[at-1] = s[at];
+        s[at] = tmp;
+        pos = at+1;
+      }
+      break;
+    case CTRL('L'):
+      write(2, "\033[2J\033[H", 7);
+      break;
+    case KEY_LAST_WORD:
+      if(count){
+        const char *h = history[(first+count-1)%HIST];
+        int end = strlen(h), start, size;
+        while(end && (h[end-1] == ' ' || h[end-1] == '\t')) end--;
+        start = end;
+        while(start && h[start-1] != ' ' && h[start-1] != '\t') start--;
+        size = end-start;
+        if(size > cap-2-len){
+          overflow = 1;
+          break;
+        }
+        memmove(s+pos+size, s+pos, len-pos+1);
+        memmove(s+pos, h+start, size);
+        pos += size;
+        len += size;
       }
       break;
     case CTRL('K'):

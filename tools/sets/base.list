@@ -71,6 +71,8 @@ f usr/share/doc/oksh/oksh.1
 f usr/share/doc/oksh/sh.1
 f usr/share/doc/oksh/smoke.sh
 f usr/share/doc/oksh/NOTICES
+d usr/share/doc/pksh
+f usr/share/doc/pksh/smoke.sh
 l bin/sh
 f bin/sha256
 f bin/sleep

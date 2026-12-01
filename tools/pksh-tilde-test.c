@@ -6,9 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "p9records.h"
-int sh_interactive, sh_status, sh_poscount;
+int sh_interactive, sh_status, sh_poscount, sh_substatus, sh_pid, sh_lastjob, sh_noglob;
 volatile int sh_interrupted;
 char **sh_positionals;
+int sh_glob(const char *s,const unsigned char *m,int len,char **w,int slots){(void)s;(void)m;(void)len;(void)w;(void)slots;return 0;}
+int sh_capture(const char *s,unsigned int n,char *out,int cap){(void)s;(void)n;(void)out;(void)cap;return -1;}
 int accountinfo(int uid, void *out){(void)uid;(void)out;return -1;}
 int pwlookup(int uid, const char *name, struct p9_pwrecord *r){
   if(uid != -1 || strcmp(name,"root")) return -1;

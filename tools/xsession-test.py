@@ -59,7 +59,8 @@ int main(int argc, char **argv)
     subprocess.run(shlex.split(os.environ.get('HOSTCC', 'cc')) + [
         '-O2', '-I' + str(shim), '-I' + str(root / 'usr/shell'),
         '-idirafter', str(root / 'include'), str(parser_test),
-        str(root / 'usr/shell/parse.c'), '-o', str(parser)], check=True)
+        str(root / 'usr/shell/parse.c'), str(root / 'usr/shell/scan.c'),
+        '-o', str(parser)], check=True)
     for source in (rc, root / 'rootfs/etc/profile', root / 'rootfs/etc/rc'):
         subprocess.run([str(parser), str(source)], check=True)
     bad_rc = work / 'old-xinitrc'

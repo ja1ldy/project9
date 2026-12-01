@@ -607,6 +607,10 @@ check-pksh:
 	$(Q)$(BUILD)/pksh-history-test
 	@echo 'PKSH HISTORY HOST TESTS PASSED'
 
+.PHONY: check-pksh-interpreter
+check-pksh-interpreter:
+	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/pksh-interpreter-test.py
+
 .PHONY: check-new-userland
 check-new-userland:
 	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/new-userland-test.py
@@ -625,7 +629,8 @@ check-pksh-tilde:
 	$(Q)mkdir -p $(BUILD)
 	$(Q)$(HOSTCC) -O2 -fno-builtin -Iinclude -Iusr/shell -Dprintf=p9_test_printf \
 	  -c usr/shell/vars.c -o $(BUILD)/pksh-vars-host.o
-	$(Q)$(HOSTCC) -O2 -idirafter include tools/pksh-tilde-test.c $(BUILD)/pksh-vars-host.o -o $(BUILD)/pksh-tilde-test
+	$(Q)$(HOSTCC) -O2 -fno-builtin -Iinclude -Iusr/shell -c usr/shell/scan.c -o $(BUILD)/pksh-scan-host.o
+	$(Q)$(HOSTCC) -O2 -idirafter include tools/pksh-tilde-test.c $(BUILD)/pksh-scan-host.o $(BUILD)/pksh-vars-host.o -o $(BUILD)/pksh-tilde-test
 	$(Q)$(BUILD)/pksh-tilde-test
 
 .PHONY: check-large-storage

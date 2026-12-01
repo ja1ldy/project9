@@ -14,6 +14,9 @@ If installed, run startx for Window Maker, or startx --fvwm for FVWM.
 Open xterm and run netsurf -f x when NetSurf and X11 are installed.
 The default hostname is my.domain; vi, ex and view use nvi when installed.
 The optional /bin/oksh executable does not replace the default PKSH.
+PKSH supports command substitution, IFS splitting, pathname patterns,
+set --, wait, read -r and bounded interactive completion. Run
+pksh /usr/share/doc/pksh/smoke.sh in a writable disposable directory.
 
 The IPv4 flow filter is enabled by default. Root can inspect it with
 pfctl -s and load /etc/pf.conf with pfctl -f /etc/pf.conf. New inbound

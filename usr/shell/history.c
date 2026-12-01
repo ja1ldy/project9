@@ -45,7 +45,6 @@ pksh_history_init(void)
     enabled = 1;
     return;
   }
-  enabled = 1;
   /* skip the partial line after seeking to the history limit */
   size = lseek(fd, 0, SEEK_END);
   if(size < 0 || lseek(fd, size > 64*SH_INPUT ? size-64*SH_INPUT : 0, SEEK_SET) < 0){
@@ -72,6 +71,7 @@ pksh_history_init(void)
     }
   }
   close(fd);
+  enabled = remaining == 0;
 }
 
 void

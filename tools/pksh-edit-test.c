@@ -39,6 +39,14 @@ int sh_prompt(char *out, int cap, int more) {
   return n;
 }
 void pksh_history_save(const char *s) { (void)s; }
+int sh_complete(const char *s, int pos, char *out, int cap)
+{
+  if(pos == 7 && !strcmp(s, "echo fi") && cap > 9){
+    strcpy(out, "le\\ name ");
+    return 9;
+  }
+  return 0;
+}
 int ioctl(int fd, int request, void *out)
 {
   if(fd != 0 || request != TIOCGWINSZ) return -1;
@@ -95,6 +103,20 @@ int main(void)
   if(!check("one two\027\031\n", "one two\n", SH_INPUT, 8)) return 20;
   if(!check("one two\001\033dX\031\n", "Xone two\n", SH_INPUT, 9)) return 21;
   if(!check("one two\033\177X\n", "one X\n", SH_INPUT, 6)) return 22;
+  if(!check("ab\024\n", "ba\n", SH_INPUT, 3)) return 23;
+  if(!check("abcd\001\006\006\024\n", "acbd\n", SH_INPUT, 5)) return 24;
+  if(!check("echo previous-word   \n", "echo previous-word   \n", SH_INPUT, 22)) return 25;
+  if(!check("say \033.\n", "say previous-word\n", SH_INPUT, 18)) return 26;
+  if(!check("a\014b\n", "ab\n", SH_INPUT, 3)) return 27;
+  if(!check("echo fi\t\n", "echo file\\ name \n", SH_INPUT, 17)) return 30;
+  if(!check("prefix one\n", "prefix one\n", SH_INPUT, 11)) return 31;
+  if(!check("prefix two\n", "prefix two\n", SH_INPUT, 11)) return 32;
+  if(!check("prefix\022\022\n", "prefix one\n", SH_INPUT, 11)) return 33;
+  for(int i = 0; i < 80; i++){
+    char entry[4] = {'h', '0'+i/10, '0'+i%10, 0};
+    if(!pksh_history_add(entry)) return 28;
+  }
+  if(!check("\033[A\n", "h79\n", SH_INPUT, 4)) return 29;
   inject_interrupt = 1;
   if(!check("partial", "", SH_INPUT, -1)) return 12;
   return 0;

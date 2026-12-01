@@ -72,3 +72,14 @@ Run `make check-sandbox` for the host policy and checked-copy tests. Boot a
 disposable SDK test image and run `libctest pledge`, followed by `libctest`.
 Expect `PLEDGE TESTS PASSED`. Test `yes | head -1` to exercise the opted-in
 `yes` utility with an inherited pipe. See [Update 5](stability-update-5.md).
+
+## Native PKSH checks
+
+Run `make check-pksh check-pksh-tilde check-pksh-interpreter` on the host.
+Repeat with `P9_PKSH_UBSAN=1 make check-pksh-interpreter`. In a writable
+scratch directory on a disposable guest run
+`pksh /usr/share/doc/pksh/smoke.sh`. Test `sleep 30 | cat` with Ctrl-Z,
+`jobs`, `bg`, `fg` and Ctrl-C. Repeat from the console and an xterm, test
+Tab, Ctrl-R, Ctrl-T and history after login, then clean shutdown and reboot.
+Repeat on the ThinkPad SL510 after QEMU qualification. The host adapter
+cannot verify native terminal process group behavior.

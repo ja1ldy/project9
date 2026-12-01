@@ -33,6 +33,7 @@ make check-rockfs check-native-journal check-ext2-buffer check-large-storage
 make check-usb-storage check-boot-root check-reboot check-ipv4
 make check-doas-policy check-sandbox check-resource
 make check-firewall check-core-registers
+make check-pksh check-pksh-tilde check-pksh-interpreter
 python3 tools/windowmaker-font-test.py
 python3 tools/tinyx-image-test.py
 ```
@@ -41,3 +42,9 @@ Installer host tests exercise set dependencies, archive extraction and
 command ordering using fixtures. They do not replace native installation
 and independent boot tests. See `Documentation/installer.md` and
 `Documentation/rockfs.md` for the native workflow and format limits.
+
+The PKSH interpreter tests build the original interpreter using host ABI
+adapters and exercise its parser, evaluator, redirection, expansion, job
+status and completion. Set `P9_PKSH_UBSAN=1` to enable undefined-behavior
+checks. The installed `/usr/share/doc/pksh/smoke.sh` must also be run on
+a disposable native guest. Host adapters do not qualify kernel job control.

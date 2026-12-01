@@ -2,7 +2,11 @@
 
 #include "sh.h"
 #include "user.h"
+#ifdef P9_PKSH_HOST
+#include <setjmp.h>
+#else
 #include "setjmp.h"
+#endif
 
 enum token {
   END, WORD, NEWLINE, SEMI, AMP, BAR, LOGAND, LOGOR, LEFT, RIGHT, REDIR
@@ -59,12 +63,21 @@ discard_parse(void)
 static void
 next(void)
 {
-  const char *p = source;
+  const char *p = source, *end;
   int quote = 0;
   char c;
 
-  while(*p == ' ' || *p == '\t' || *p == '\r')
-    p++;
+  for(;;){
+    if(*p == ' ' || *p == '\t' || *p == '\r')
+      p++;
+    else if(*p == '\\' && p[1] == '\n'){
+      p += 2;
+      if(!*p)
+        fail("unfinished line continuation", 1);
+    } else {
+      break;
+    }
+  }
   if(*p == '#')
     while(*p && *p != '\n')
       p++;
@@ -107,6 +120,15 @@ next(void)
         p++;
         if(*p == '\n' && !p[1])
           fail("unfinished line continuation", 1);
+        continue;
+      }
+      if(c == '$' && p[1] == '(' && quote != '\''){
+        if(p[2] == '(')
+          fail("arithmetic expansion is not supported", 0);
+        end = sh_subend(p+2, 0);
+        if(!end)
+          fail("unclosed or deeply nested command substitution", 1);
+        p = end;
         continue;
       }
       if(quote){
@@ -433,6 +455,7 @@ parse(const char *text, struct command **result, const char **message)
     discard_parse();
     return failed;
   }
+  *result = 0;
   source = text;
   next();
   *result = list(0, 0);

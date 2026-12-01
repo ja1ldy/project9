@@ -9,6 +9,7 @@
 #define SH_ARGV MAXARG
 #define SH_WORD 2047
 #define SH_INPUT 4096
+#define SH_SUBDEPTH 8
 
 enum node { SIMPLE, GROUP, PIPE, AND, OR, BACK, IF, WHILE, UNTIL, FOR, NOT };
 enum redir_kind { READ_FILE, WRITE_FILE, APPEND_FILE, DUP_FD };
@@ -36,10 +37,19 @@ struct command {
 extern int sh_interactive;
 extern volatile int sh_interrupted;
 extern int sh_status;
+extern int sh_substatus;
+extern int sh_lastjob;
+extern int sh_pid;
+extern int sh_noglob;
 extern char **sh_positionals;
 extern int sh_poscount;
 
 int parse(const char *, struct command **, const char **);
+const char *sh_subend(const char *, int);
+int sh_capture(const char *, uint, char *, int);
+int sh_glob(const char *, const uchar *, int, char **, int);
+int sh_complete(const char *, int, char *, int);
+const char *sh_builtin_name(int);
 void discard_parse(void);
 
 int assignment(const char *);

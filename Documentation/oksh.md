@@ -16,7 +16,7 @@ make PKSH=oksh release
 
 `/bin/pksh` is then oksh and `/bin/sh` points to it. The original shell is
 installed as `/bin/pksh-legacy`. Build with `PKSH=legacy` (the default) to
-return to the old shell. No network fetch or host libc linkage is needed.
+return to the original, modernized PKSH interpreter. No network fetch or host libc linkage is needed.
 The upstream history file is `~/.oksh_history`, not the old shell's history.
 
 The kernel changes add foreground process group ioctls, atomic signal waiting,
@@ -27,11 +27,13 @@ entropy is unavailable, names are predictable, but existing files cannot be
 opened or overwritten by this creation path. Only use trusted temporary
 file directories. `ftruncate` supports zero length, not arbitrary resizing.
 
-Project9 still has a single uid/gid credential model, fixed limits on process
-counts, argument and environment sizes and descriptors, restricted signals,
-no nested caught signal delivery and no access-time tracking. CPU and most
-other resource limits and changing process priority are not implemented.
-This is not a claim of complete POSIX conformance or a security audit.
+Project9 has real, effective and saved credentials, bounded dynamic process
+and descriptor tables, and partial signal restart support. Nested caught
+signal delivery, most resource limits, and full POSIX behavior remain
+limited. This is not a security audit. Update 19 adapts selected upstream
+field splitting, descriptor saving and editor behavior to the original
+PKSH interpreter without changing the default shell. See
+[Update 19](stability-update-19.md).
 
 The host test builds the upstream sources in a temporary directory and runs
 scripting and PTY job-control tests using the host kernel. The native build
