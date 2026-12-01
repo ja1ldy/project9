@@ -2,7 +2,8 @@
 
 Project9 is an independent 32-bit x86 Unix-like operating system derived from
 xv6. It uses a native kernel and C library, a BIOS bootloader, a journaled ext2
-filesystem, and an X11 desktop. The current tree is a development release.
+filesystem, and an X11 desktop. The current tree is a development release. The `stable` branch is the public
+maintenance baseline; `current` is the active development branch.
 
 ## Build
 
@@ -49,13 +50,15 @@ if the installation must persist. Never use a valuable disk for a first test.
 
 - i386 SMP kernel, PS/2 input, framebuffer console and ACPI shutdown.
 - Ext2 root with a private undo journal, ATA/AHCI and selected USB storage.
-- Experimental RockFS v1/v2 root images, v2 metadata checksums and redundant primary header, native formatting and checking, copy-only recovery, read-only rescue, and opt-in installation.
+- Experimental RockFS v1/v2 root images, v2 metadata and full-sector checksums, journal-integrated directory, indirect block and file-data integrity, redundant primary header, native formatting and checking, reference-backed copy-only recovery and read-only rescue.
 - IPv4 networking, DHCP, DNS, TLS clients and a NetSurf browser.
 - Native pksh, nvi, Unix utilities, libc and development SDK.
-- Optional native oksh 7.9 shell build (`make PKSH=oksh`); see [shell port](Documentation/oksh.md).
+- Native text installer with minimal, desktop, server, development and custom profiles, optional application sets, capacity checks, and manual, DHCP or static IPv4 configuration.
+- Separate selectable native oksh 7.9 binary and optional default shell build (`make PKSH=oksh`); see [shell port](Documentation/oksh.md).
 - TinyX, Window Maker 0.96.0, WPrefs, FVWM, xterm, xcalc, xmem and X11 clients.
 - Real, effective and saved credentials, supplementary groups and restricted native `doas`.
-- Opt-in kernel syscall restrictions with [pledge](Documentation/pledge.md), including IPv4 and Unix-domain socket promises.
+- Opt-in kernel syscall restrictions with [pledge](Documentation/pledge.md), including IPv4 and Unix-domain socket promises, and [unveil](Documentation/unveil.md) regular-file object restrictions.
+- Compiler stack canaries, kernel stack guard pages, stack and mmap randomization, and POSIX signal restart for supported blocking operations.
 
 The i386 kernel has a 1984 MiB non-PAE direct-map ceiling. Hardware support is limited;
 UEFI, GPT, amd64 and full POSIX compatibility are not provided. The X server
@@ -72,7 +75,7 @@ and has not received independent security review. See [accounts](Documentation/a
 | Userspace | [Accounts](Documentation/accounts.md), [shell](Documentation/userland.md), [libc](Documentation/libc.md), [terminal](Documentation/tty.md) |
 | Desktop | [X11](Documentation/desktop.md), [Window Maker](Documentation/windowmaker.md), [NetSurf](Documentation/netsurf.md) |
 | Tests and measurements | [Testing](Documentation/testing.md), [benchmarks](Documentation/benchmarks.md), [build diagnostics](Documentation/build-warnings.md) |
-| Stability development | [Update 16](Documentation/stability-update-16.md), [Update 15](Documentation/stability-update-15.md), [Update 14](Documentation/stability-update-14.md), [Update 13](Documentation/stability-update-13.md), [Update 12](Documentation/stability-update-12.md), [Update 11](Documentation/stability-update-11.md), [Update 10](Documentation/stability-update-10.md), [unveil](Documentation/unveil.md), [Update 9](Documentation/stability-update-9.md), [Update 8](Documentation/stability-update-8.md), [Update 7](Documentation/stability-update-7.md), [Update 6](Documentation/stability-update-6.md), [Update 5](Documentation/stability-update-5.md), [Update 4](Documentation/stability-update-4.md) |
+| Stability development | [Update 17](Documentation/stability-update-17.md), [Update 16](Documentation/stability-update-16.md), [Update 15](Documentation/stability-update-15.md), [Update 14](Documentation/stability-update-14.md), [Update 13](Documentation/stability-update-13.md), [Update 12](Documentation/stability-update-12.md), [Update 11](Documentation/stability-update-11.md), [Update 10](Documentation/stability-update-10.md), [unveil](Documentation/unveil.md), [Update 9](Documentation/stability-update-9.md), [Update 8](Documentation/stability-update-8.md), [Update 7](Documentation/stability-update-7.md), [Update 6](Documentation/stability-update-6.md), [Update 5](Documentation/stability-update-5.md), [Update 4](Documentation/stability-update-4.md) |
 | Development | [Contributing](CONTRIBUTING.md), [style](STYLE.md), [AI policy](AI-POLICY.md), [security](SECURITY.md) |
 
 Project9 contributions are licensed under ISC. The xv6 base and imported

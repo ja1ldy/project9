@@ -17,6 +17,8 @@
 #include "../../include/p9hostname.h"
 #include "../../include/account.h"
 #include "../../include/mode.h"
+#include "../../include/ip4wire.h"
+#include "sets.h"
 
 extern int account(int, const char *, const char *, const char *);
 
@@ -179,7 +181,7 @@ accounts(void)
 {
   char answer[8];
   for(;;){
-    header("5. Account configuration");
+    header("6. Account configuration");
     line(4, "p: set root password and optionally create a local user");
     line(5, "n: defer account setup to first boot (default)");
     line(7, "accounts: ");
@@ -290,6 +292,37 @@ choose(void)
 }
 
 static int stage, stages;
+static volatile sig_atomic_t interrupted;
+
+static void
+cancel_install(int sig)
+{
+  (void)sig;
+  interrupted = 1;
+}
+static struct setsize sizes[SET_COUNT];
+static char network[80] = "manual";
+static const char *const profiles[] = {"minimal", "desktop", "server", "development", "custom"};
+
+static int run(char *const args[]);
+
+static int
+verify_sets(void)
+{
+  char archives[SET_COUNT][32];
+  char *args[SET_COUNT+6] = {"/bin/sha256", "-C", "SHA256SUMS", "sets.info", "xv6.img"};
+  for(int i = 0; i < SET_COUNT; i++){
+    snprintf(archives[i], sizeof(archives[i]), "%s.tar.gz", setnames[i]);
+    args[i+5] = archives[i];
+  }
+  if(run(args)) return -1;
+  FILE *f = fopen("sets.info", "r");
+  if(!f) return -1;
+  int bad = setread(f, sizes);
+  if(fclose(f) < 0) bad = -1;
+  return bad;
+}
+
 
 static const char *
 step_name(char *const args[])
@@ -299,7 +332,7 @@ step_name(char *const args[])
   if(!strcmp(args[0], "/bin/mkfs.rfs")) return "Create RockFS v2 filesystem";
   if(!strcmp(args[0], "/bin/mount")) return "Mount target filesystem";
   if(!strcmp(args[0], "/bin/pax"))
-    return !strcmp(args[2], "/sets/base.tar.gz") ? "Extract base system" : "Extract development SDK";
+    return args[2];
   if(!strcmp(args[0], "/bin/umount")) return "Unmount target filesystem";
   if(!strcmp(args[0], "/bin/fsck") || !strcmp(args[0], "/bin/fsck.rfs")) return "Verify filesystem offline";
   if(!strcmp(args[0], "/bin/installboot")) return "Install BIOS bootloader";
@@ -320,6 +353,9 @@ run(char *const args[])
   pid = fork();
   if(pid < 0){ perror("fork"); return -1; }
   if(!pid){
+    /* finish the current disk operation before honoring cancellation */
+    if(stages && (signal(SIGINT,SIG_IGN)==SIG_ERR || signal(SIGTERM,SIG_IGN)==SIG_ERR ||
+                  signal(SIGHUP,SIG_IGN)==SIG_ERR)) _exit(127);
     execve(args[0], args, environ);
     perror(args[0]);
     _exit(127);
@@ -340,6 +376,139 @@ run(char *const args[])
 }
 
 static int
+step(char *const args[])
+{
+  return interrupted || run(args) || interrupted ? -1 : 0;
+}
+
+static int
+choose_sets(unsigned int sectors, int rockfs, unsigned int *selected, int *profile)
+{
+  char input[32], text[128];
+  int choice = 1;
+  for(;;){
+    header("4. Select installation profile");
+    for(int i = 0; i < 5; i++){
+      if(i == choice) standout();
+      struct setsize budget = setbudget(setprofile(i), sizes);
+      snprintf(text, sizeof(text), "  %-12s %u MiB%s", profiles[i], (budget.blocks+255)/256,
+               i == 4 ? " starting with base" : setfits(sectors, rockfs, budget) ? "" : " (too large)");
+      line(4+i, text);
+      if(i == choice) standend();
+    }
+    line(LINES-4, "Up/down select   Enter accepts   q quit");
+    line(LINES-3, "Or type a profile name");
+    line(LINES-2, "profile: ");
+    int key = choice_input(input, sizeof(input)-1);
+    if(key == ERR || (key == OK && !strcmp(input,"q"))) return -1;
+    if(key == KEY_UP || key == KEY_DOWN){
+      choice = (choice + (key == KEY_UP ? 4 : 1))%5;
+      continue;
+    }
+    if(input[0]){
+      int i;
+      for(i = 0; i < 5; i++) if(!strcmp(input,profiles[i])) break;
+      if(i == 5) continue;
+      choice = i;
+    }
+    unsigned int mask = setprofile(choice);
+    if(choice == 4){
+      for(;;){
+        header("Custom components (base always installed)");
+        for(int i = 1; i < SET_COUNT; i += 2){
+          snprintf(text, sizeof(text), "[%c] %-12s [%c] %s",
+                   mask & SET_BIT(i) ? 'x' : ' ', setnames[i],
+                   i+1 < SET_COUNT && (mask & SET_BIT(i+1)) ? 'x' : ' ',
+                   i+1 < SET_COUNT ? setnames[i+1] : "");
+          if(i+1 == SET_COUNT) snprintf(text, sizeof(text), "[%c] %s", mask & SET_BIT(i) ? 'x' : ' ', setnames[i]);
+          line(4+i/2, text);
+        }
+        struct setsize budget = setbudget(mask,sizes);
+        snprintf(text,sizeof(text),"Budget: %u MiB%s", (budget.blocks+255)/256,
+                 setfits(sectors,rockfs,budget) ? "" : " (too large)");
+        line(10,text);
+        line(LINES-4,"Dependencies added/removed automatically");
+        line(LINES-3,"Type name to toggle, Enter done, q cancel");
+        line(LINES-2,"component: ");
+        if(inputline(input,sizeof(input)-1)==ERR || !strcmp(input,"q")) return -1;
+        if(!input[0]) break;
+        for(int i=1;i<SET_COUNT;i++) if(!strcmp(input,setnames[i])) mask=settoggle(mask,i);
+      }
+    }
+    if(setfits(sectors, rockfs, setbudget(mask, sizes))){
+      *selected = mask;
+      *profile = choice;
+      return 0;
+    }
+    header("Selected sets do not fit the target partition");
+    line(4,"Choose fewer components or a larger target");
+    line(6,"Press Enter to return to profiles");
+    if(inputline(input,sizeof(input)-1)==ERR) return -1;
+  }
+}
+
+static int
+network_setup(void)
+{
+  char input[16], addr[16], mask[16], gateway[16], dns[16];
+  for(;;){
+    header("5. Network configuration");
+    line(4,"manual: no automatic network configuration (default)");
+    line(5,"dhcp: request an IPv4 lease at startup");
+    line(6,"static: configure IPv4 address, mask, gateway and DNS");
+    line(8,"network: ");
+    if(inputline(input,sizeof(input)-1)==ERR || !strcmp(input,"q")) return -1;
+    if(!input[0] || !strcmp(input,"manual")) return 0;
+    if(!strcmp(input,"dhcp")){ strcpy(network,"dhcp"); return 0; }
+    if(strcmp(input,"static")) continue;
+    header("Static IPv4 configuration (0.0.0.0 for no gateway/DNS)");
+    line(4,"address: ");
+    if(inputline(addr,sizeof(addr)-1)==ERR) return -1;
+    line(5,"netmask: ");
+    if(inputline(mask,sizeof(mask)-1)==ERR) return -1;
+    line(6,"gateway: ");
+    if(inputline(gateway,sizeof(gateway)-1)==ERR) return -1;
+    line(7,"nameserver: ");
+    if(inputline(dns,sizeof(dns)-1)==ERR) return -1;
+    unsigned int a,m,g,d;
+    if(!ip4parse(addr,&a) && !ip4parse(mask,&m) && !ip4parse(gateway,&g) && !ip4parse(dns,&d) &&
+       ip4mask(m) && ip4unicast(a) && (m>=0xfffffffeU || ((a&~m) && (a&~m)!=~m)) &&
+       (!g || (ip4unicast(g) && g!=a && !((g^a)&m) && (m>=0xfffffffeU || ((g&~m) && (g&~m)!=~m)))) &&
+       (!d || ip4unicast(d))){
+      snprintf(network,sizeof(network),"static %s %s %s %s",addr,mask,gateway,dns);
+      return 0;
+    }
+    line(9,"Invalid IPv4 configuration. Press Enter to retry");
+    line(10," ");
+    if(inputline(input,sizeof(input)-1)==ERR) return -1;
+  }
+}
+
+static int
+review(unsigned int selected)
+{
+  char input[16], text[128];
+  header("7. Review selected installation components");
+  for(int i=0;i<SET_COUNT;i+=2){
+    snprintf(text,sizeof(text),"[%c] %-12s [%c] %s",
+             selected & SET_BIT(i)?'x':' ',setnames[i],
+             selected & SET_BIT(i+1)?'x':' ',setnames[i+1]);
+    line(4+i/2,text);
+  }
+  if(!strncmp(network,"static ",7)){
+    char a[16],m[16],g[16],d[16];
+    if(sscanf(network+7,"%15s %15s %15s %15s",a,m,g,d)!=4) return -1;
+    snprintf(text,sizeof(text),"IPv4 %s mask %s",a,m); line(10,text);
+    snprintf(text,sizeof(text),"gateway %s DNS %s",g,d); line(11,text);
+  } else {
+    snprintf(text,sizeof(text),"network: %s",network); line(10,text);
+  }
+  line(LINES-3,"Enter to review destructive confirmation; Esc cancels");
+  line(LINES-2,"review: ");
+  return inputline(input,sizeof(input)-1)==ERR || input[0] ? -1 : 0;
+}
+
+static int
 configure(const char *host)
 {
   FILE *f = fopen("/mnt/etc/hostname", "w");
@@ -348,6 +517,11 @@ configure(const char *host)
   bad = fprintf(f, "%s\n", host) < 0;
   if(fclose(f) < 0) bad = 1;
   if(bad){ fprintf(stderr, "install: cannot write hostname\n"); return -1; }
+  f = fopen("/mnt/etc/net.conf", "w");
+  if(!f){ perror("net.conf"); return -1; }
+  bad = fprintf(f, "%s\n", network) < 0;
+  if(fclose(f) < 0) bad = 1;
+  if(bad) return -1;
   if(rootpass[0] && account(ACCOUNT_TARGET | ACCOUNT_SETUP, "root", "", rootpass) < 0){
     fprintf(stderr, "install: cannot set target root password\n");
     return -1;
@@ -367,25 +541,34 @@ configure(const char *host)
 }
 
 static int
-install(const char *disk, char *part, const char *host, int withsdk, int small, int rockfs)
+install(const char *disk, char *part, const char *host, unsigned int selected, unsigned int mib, int rockfs)
 {
   char *partition[] = {"/bin/fdisk", "-iy", (char *)disk, NULL};
-  char *quick[] = {"/bin/fdisk", "-iy", "-m", "2048", (char *)disk, NULL};
+  char amount[16];
+  snprintf(amount, sizeof(amount), "%u", mib);
+  char *quick[] = {"/bin/fdisk", "-iy", "-m", amount, (char *)disk, NULL};
   char *format[] = {rockfs ? "/bin/mkfs.rfs" : "/bin/newfs", part, NULL};
   char *check[] = {rockfs ? "/bin/fsck.rfs" : "/bin/fsck", part, NULL};
   char *mount[] = {"/bin/mount", part, "/mnt", NULL};
   char *unmount[] = {"/bin/umount", "/mnt", NULL};
-  char *base[] = {"/bin/pax", "-rzf", "/sets/base.tar.gz", "-C", "/mnt", NULL};
-  char *sdk[] = {"/bin/pax", "-rzf", "/sets/sdk.tar.gz", "-C", "/mnt/usr", NULL};
   char *boot[] = {"/bin/installboot", "/sets/xv6.img", (char *)disk, NULL};
   char *sync[] = {"/bin/sync", NULL};
   int bad;
-  stages = 9 + withsdk;
+  stages = 8;
+  for(int i=0;i<SET_COUNT;i++) if(selected & SET_BIT(i)) stages++;
   stage = 0;
-  if(run(small ? quick : partition) || run(format) || run(mount)) return -1;
-  bad = run(base) || (withsdk && run(sdk)) || configure(host) || run(sync);
-  if(run(unmount) || bad) return -1;
-  if(run(check) || run(boot) || run(sync)) return -1;
+  if(step(mib ? quick : partition) || step(format) || interrupted || run(mount)) return -1;
+  bad = interrupted;
+  for(int i=0;i<SET_COUNT && !bad;i++){
+    if(!(selected & SET_BIT(i))) continue;
+    char path[48];
+    snprintf(path,sizeof(path),"/sets/%s.tar.gz",setnames[i]);
+    char *extract[] = {"/bin/pax", "-rzf", path, "-C", i==SET_SDK ? "/mnt/usr" : "/mnt", NULL};
+    bad = step(extract);
+  }
+  if(!bad) bad = interrupted || configure(host) || step(sync);
+  if(run(unmount) || bad || interrupted) return -1;
+  if(step(check) || step(boot) || step(sync)) return -1;
   return 0;
 }
 
@@ -395,7 +578,6 @@ main(int argc, char **argv)
   struct diskboot boot;
   struct diskinfo now;
   char disk[16], part[20], hostname[P9_HOSTNAME_MAX+1], input[64], expected[32], text[128];
-  char *verify[] = {"/bin/sha256", "-C", "SHA256SUMS", "base.tar.gz", "sdk.tar.gz", "xv6.img", NULL};
   (void)argv;
   if(argc != 1 || getuid() || diskctl(DC_BOOT, 0, 0, 1, &boot) < 0 || !boot.live || boot.identified != 1){
     fprintf(stderr, "install: requires root on uniquely identified live installation media\n"); return 1;
@@ -403,7 +585,7 @@ main(int argc, char **argv)
   if(!isatty(0) || !isatty(1)){
     fprintf(stderr, "install: requires an interactive terminal\n"); return 1;
   }
-  if(chdir("/sets") < 0 || run(verify)){
+  if(chdir("/sets") < 0 || verify_sets()){
     fprintf(stderr, "install: installation sets missing or invalid\n"); return 1;
   }
   if(chdir("/") < 0) return 1;
@@ -420,31 +602,39 @@ main(int argc, char **argv)
   name(&disks[id], disk, sizeof(disk));
   snprintf(part, sizeof(part), "%sp1", disk);
   int large = disks[id].sectors - DC_START - 1 >= 2048U*2048U;
-  int small = large, rockfs = 0;
+  unsigned int mib = large ? 2048 : 0;
+  int rockfs = 0;
   for(;;){
     header("2. Filesystem and boot configuration");
     line(4, "Ext2 (default) or experimental RockFS v2, BIOS boot");
     if(large){
-      if(small) standout();
+      if(mib) standout();
       line(6, "  2 GiB system partition (fast install)");
-      if(small) standend();
+      if(mib) standend();
     }
-    if(!small) standout();
+    if(!mib) standout();
     line(7, "  Full disk system partition");
-    if(!small) standend();
+    if(!mib) standend();
     if(large) line(9, "Fast layout leaves remaining space unallocated");
     line(LINES-4, "Up/down select   Enter accepts   q quit");
-    line(LINES-3, "ext2 / small / rfs / rfs-small (experimental)");
+    line(LINES-3, "ext2 / small / rfs / rfs-small / ext2 N / rfs N");
     line(LINES-2, "filesystem: ");
     int key = choice_input(input, sizeof(input)-1);
     if(key == ERR) return 1;
-    if(key == KEY_UP || key == KEY_DOWN){ if(large) small = !small; continue; }
+    if(key == KEY_UP || key == KEY_DOWN){ if(large) mib = mib ? 0 : 2048; continue; }
     if(!strcmp(input, "q")) return 1;
     if(!input[0]) break;
-    if(!strcmp(input, "ext2")){ small = 0; break; }
-    if(!strcmp(input, "rfs")){ rockfs = 1; small = 0; break; }
-    if(large && !strcmp(input, "rfs-small")){ rockfs = 1; small = 1; break; }
-    if(large && !strcmp(input, "small")){ small = 1; break; }
+    if(!strcmp(input, "ext2")){ mib = 0; break; }
+    if(!strcmp(input, "rfs")){ rockfs = 1; mib = 0; break; }
+    if(large && !strcmp(input, "rfs-small")){ rockfs = 1; mib = 2048; break; }
+    if(large && !strcmp(input, "small")){ mib = 2048; break; }
+    if(!strncmp(input,"ext2 ",5) || !strncmp(input,"rfs ",4)){
+      const char *p = input + (input[0]=='r' ? 4 : 5);
+      unsigned int n;
+      if(!setnumber(&p,(disks[id].sectors-DC_START-1)/2048,&n) && !*p && n>=16){
+        mib=n; rockfs=input[0]=='r'; break;
+      }
+    }
   }
   for(;;){
     header("3. System configuration");
@@ -456,50 +646,49 @@ main(int argc, char **argv)
     line(8, "Invalid hostname. Press Enter to retry");
     if(inputline(input, sizeof(input)-1) == ERR) return 1;
   }
-  int withsdk = 0;
-  for(;;){
-    header("4. Select installation sets");
-    line(4, "Base system includes the X11 desktop and Window Maker");
-    if(!withsdk) standout();
-    line(6, "  Base system only");
-    if(!withsdk) standend();
-    if(withsdk) standout();
-    line(7, "  Base system and SDK");
-    if(withsdk) standend();
-    line(LINES-4, "Up/down select   Enter accepts   q quit");
-    line(LINES-3, "Or type y for SDK or n for base only");
-    line(LINES-2, "sdk: ");
-    int key = choice_input(input, sizeof(input)-1);
-    if(key == ERR) return 1;
-    if(key == KEY_UP || key == KEY_DOWN){ withsdk = !withsdk; continue; }
-    if(!strcmp(input, "q")) return 1;
-    if(!input[0]) break;
-    if(!strcmp(input, "n")){ withsdk = 0; break; }
-    if(!strcmp(input, "y")){ withsdk = 1; break; }
-  }
-  if(accounts() < 0) return 1;
+  unsigned int selected;
+  int profile;
+  unsigned int sectors = mib ? mib*2048U : disks[id].sectors-DC_START-1;
+  if(choose_sets(sectors,rockfs,&selected,&profile)<0 || network_setup()<0) return 1;
+  if(accounts() < 0 || review(selected) < 0) return 1;
   header("WARNING: all existing data on the target will be lost");
   snprintf(text, sizeof(text), "disk: %s (%u MiB)  entire disk", disk, disks[id].sectors/2048);
   line(4, text);
-  snprintf(text, sizeof(text), "filesystem: %s   hostname: %s", rockfs ? "RockFS v2" : "ext2", hostname);
+  snprintf(text, sizeof(text), "filesystem: %s   partition: %u MiB", rockfs ? "RockFS v2" : "ext2", p9f_partition(sectors)/2048);
   line(5, text);
-  snprintf(text, sizeof(text), "partition: %u MiB (includes native journal)",
-           p9f_partition(small ? 2048U*2048U : disks[id].sectors-DC_START-1)/2048);
+  snprintf(text, sizeof(text), "hostname: %s", hostname);
   line(6, text);
+  struct setsize budget=setbudget(selected,sizes);
+  snprintf(text,sizeof(text),"profile: %s   budget: %u MiB",profiles[profile],(budget.blocks+255)/256);
+  line(7,text);
+  snprintf(text,sizeof(text),"network: %s",!strncmp(network,"static ",7)?"static IPv4":network);
+  line(8,text);
+  snprintf(text,sizeof(text),"accounts: %s%s",rootpass[0]?"root configured":"first boot",username[0]?" + local user":"");
+  line(9,text);
+  if(username[0]){
+    snprintf(text,sizeof(text),"user: %s   doas: %s",username,administrator?"full root access":"no");
+    line(10,text);
+  }
   snprintf(expected, sizeof(expected), "erase %s", disk);
   snprintf(text, sizeof(text), "Type exactly %s to continue", expected);
-  line(7, text);
-  line(8, withsdk ? "sets: base and SDK" : "sets: base only");
-  line(9, "confirmation: ");
+  line(11,text);
+  line(12,"confirmation: ");
   if(inputline(input, sizeof(input)-1) == ERR || strcmp(input, expected)) return 1;
   leave_screen();
   if(diskctl(DC_INFO, id, 0, 1, &now) < 0 || !eligible(&now) ||
      memcmp(&now, &disks[id], sizeof(now))){
     fprintf(stderr, "install: target changed; refusing to write\n"); return 1;
   }
+  struct sigaction action = { .sa_handler = cancel_install };
+  if(sigaction(SIGINT,&action,NULL)<0 || sigaction(SIGTERM,&action,NULL)<0 ||
+     sigaction(SIGHUP,&action,NULL)<0){
+    fprintf(stderr,"install: cannot establish cancellation handlers\n"); return 1;
+  }
   time_t started = time(NULL);
-  if(install(disk, part, hostname, withsdk, small, rockfs) < 0){
-    diskctl(DC_REVOKE, id, 0, 1, &now);
+  if(install(disk, part, hostname, selected, mib, rockfs) < 0){
+    if(diskctl(DC_REVOKE,id,0,1,&now)<0 && diskctl(DC_INFO,id,0,1,&now)==0 &&
+       (now.flags & DC_AUTHORIZED))
+      fprintf(stderr,"install: target remains authorized; reboot live media before retrying\n");
     fprintf(stderr, "install: incomplete installation; do not boot the target\n"); return 1;
   }
   time_t finished = time(NULL);

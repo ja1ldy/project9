@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as directory:
         path.chmod(0o755)
         return path
 
-    for name in ('fvwm', 'wmaker', 'tinyx', 'xinit'):
+    for name in ('fvwm', 'wmaker', 'tinyx', 'xinit', 'xterm', 'xclock'):
         stub(name)
 
     def run(source, args=(), wm=None):
@@ -71,7 +71,11 @@ int main(int argc, char **argv)
     assert result.returncode == 0 and result.stdout.splitlines() == ['fvwm', '-f', str(config)], result
     (bindir / 'wmaker').unlink()
     result = run(rc, wm='wmaker')
-    assert result.returncode == 1 and 'not installed' in result.stderr, result
+    assert result.returncode == 0 and result.stdout.splitlines() == ['fvwm', '-f', str(config)], result
+    (bindir / 'fvwm').unlink()
+    assert run(rc).stdout.strip() == 'xterm'
+    (bindir / 'xterm').unlink()
+    assert run(rc).stdout.strip() == 'xclock'
     result = run(rc, wm='invalid')
     assert result.returncode == 1 and 'unknown window manager' in result.stderr, result
     result = run(root / 'usr/x11/apps/.xserverrc', (':0', 'arg with spaces'))

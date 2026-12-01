@@ -268,6 +268,7 @@ $(ROOTFS): $(ROOTFS_INPUTS) usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERV
 	done; \
 	cp $(UPROGS) '$@.tmp/bin/'; \
 	cp '$(BUILD)/shell-legacy/pksh' '$@.tmp/bin/pksh-legacy'; \
+	$(if $(filter ext2,$(FILESYSTEM)),cp '$(BUILD)/shell-oksh/pksh' '$@.tmp/bin/oksh',:); \
 	mkdir -p '$@.tmp/usr/share/doc/oksh'; \
 	cp $(OKSH_DOCS) usr/oksh/smoke.sh usr/oksh/NOTICES '$@.tmp/usr/share/doc/oksh/'; \
 	ln -s pksh '$@.tmp/bin/sh'; \
@@ -533,7 +534,7 @@ include usr/netsurf/deps/curl.mk
 include usr/netsurf/browser/p9-build.mk
 
 ifeq ($(FILESYSTEM),ext2)
-$(BUILD)/usr/install/main.o: usr/install/main.c include/diskctl.h include/p9hostname.h $(SDK)/include/.ready $(wildcard usr/curses/openbsd/*.h)
+$(BUILD)/usr/install/main.o: usr/install/main.c usr/install/sets.h include/diskctl.h include/p9hostname.h include/p9newfs.h include/rfs.h include/ip4wire.h $(SDK)/include/.ready $(wildcard usr/curses/openbsd/*.h)
 	$(Q)mkdir -p $(@D)
 	$(call quiet,CC,$@)
 	$(Q)$(CC) $(SDK_CFLAGS) -Os -c -o $@ $<
@@ -564,7 +565,7 @@ $(BUILD)/shell-oksh/pksh: $(OKSH_OBJ) $(SDK)/crt0.o $(SDK)/libcurses.a $(SDK)/li
 
 -include $(OKSH_OBJ:.o=.d)
 
-$(ROOTFS): $(BUILD)/shell-legacy/pksh $(OKSH_DOCS) usr/oksh/smoke.sh usr/oksh/NOTICES
+$(ROOTFS): $(BUILD)/shell-legacy/pksh $(if $(filter ext2,$(FILESYSTEM)),$(BUILD)/shell-oksh/pksh) $(OKSH_DOCS) usr/oksh/smoke.sh usr/oksh/NOTICES
 
 .PHONY: check-oksh
 check-oksh: $(BUILD)/shell-oksh/pksh
@@ -855,3 +856,16 @@ check-rockfs:
 	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -DTEST_ROCKFS -DTEST_BLOCKCRC -idirafter include tools/journal-test.c fs/ext2/journal.c -o $(BUILD)/rockfs-sector-journal-test
 	$(Q)$(BUILD)/rockfs-sector-journal-test
 	$(Q)$(PYTHON) tools/rockfs-test.py
+
+.PHONY: check-installer-sets
+check-installer-sets:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -idirafter include tools/installer-sets-test.c -o $(BUILD)/installer-sets-test
+	$(Q)$(BUILD)/installer-sets-test
+	$(Q)$(HOSTCC) -O2 -fno-builtin -Iinclude -Dstat=p9_test_stat \
+	  -Dreadlink=p9_test_readlink -Dmkdir=p9_test_mkdir -Dchmod=p9_test_chmod \
+	  -Dsymlink=p9_test_symlink -Dopen=p9_test_open -Dprintf=p9_test_printf \
+	  -Dwrite=p9_test_write -c usr/bin/pax.c -o $(BUILD)/pax-host.o
+	$(Q)$(HOSTCC) -O2 -idirafter include tools/pax-test.c $(BUILD)/pax-host.o -o $(BUILD)/pax-test
+	$(Q)$(PYTHON) tools/pax-links-test.py $(BUILD)/pax-test
+	$(Q)$(PYTHON) tools/installer-sets-test.py $(BUILD)/pax-test

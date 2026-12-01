@@ -14,6 +14,8 @@ import tempfile
 import termios
 import time
 
+from installer_sets import SETS
+
 ROOT = Path(__file__).resolve().parent.parent
 CC = shlex.split(os.environ.get("HOSTCC", "cc"))
 
@@ -84,15 +86,31 @@ def installer(work):
              ("", None, 1, b"n\n"), ("", None, 1, b"n\n"),
              ("", b"erase hd1\n", 0, b"n\n"), ("", b"erase hd1\n", 0, b"n\n"),
              ("mkfs.rfs", b"erase hd1\n", 1, b"n\n"), ("fsck.rfs", b"erase hd1\n", 1, b"n\n")]
+    cases += [("", b"erase hd1\n", 0, b"custom\n"),
+              ("", b"erase hd1\n", 0, b"server\n"),
+              ("wmaker.tar.gz", b"erase hd1\n", 1, b"y\n"),
+              ("", None, 1, b"n\n"),
+              ("", b"erase hd1\n", 1, b"n\n"),
+              ("", b"\x1b", 1, b"n\n"),
+              ("installboot", b"erase hd1\n", 1, b"n\n"),
+              ("", b"erase hd1\n", 0, b"n\n"),
+              ("cancel", b"erase hd1\n", 1, b"n\n"),
+              ("", b"erase hd1\n", 0, b"n\n")]
     for i, (fail, confirm, expected, sdk) in enumerate(cases):
         master, slave = pty.openpty()
         process = None
         try:
-            rows, cols = (17, 59) if i == 14 else (24, 80)
+            rows, cols = (17, 59) if i == 14 else (18, 60) if i == 28 else (24, 80)
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
             original = termios.tcgetattr(slave)
             host = work / f"hostname-{i}"
             env = dict(os.environ, P9_TEST_HOST=str(host), P9_TEST_FAIL=fail, TERM="project9", P9_TEST_TERMINFO=str(ROOT / "rootfs/usr/share/terminfo"), TERMINFO="/nonexistent-p9-test-terminfo", TERMINFO_DIRS="/nonexistent-p9-test-terminfo")
+            sizes = work / f"sets-{i}"
+            sizes.write_text("P9SETS1\n" + "".join(f"{name} 1000 10\n" for name in SETS)
+                             + ("unexpected 1 1\n" if i == 22 else ""))
+            net = work / f"net-{i}"
+            env.update(P9_TEST_SETS=str(sizes), P9_TEST_NET=str(net))
+            if i == 23: env["P9_TEST_CHANGED"] = "1"
             if i == 11:
                 del env["TERM"]
             elif i == 12:
@@ -102,7 +120,7 @@ def installer(work):
             elif i == 14:
                 env.update(LINES="24", COLUMNS="80")
             large = i in (7, 8, 16)
-            rockfs = i >= 15
+            rockfs = i in (15,16,17,18,26)
             provision = i in (9, 10)
             env["P9_TEST_POLICY"] = str(work / f"policy-{i}")
             name = b"" if i == 1 else b"sl510.home.arpa" if i == 0 else b"testhost"
@@ -117,12 +135,29 @@ def installer(work):
                         output.extend(os.read(master, 65536))
                 assert marker in output, (marker, bytes(output[-800:]))
 
+            chosen = ("development" if sdk == b"y\n" else "desktop" if sdk == b"\n" else
+                      "minimal" if sdk == b"n\n" else sdk.decode().strip())
+            if i == 8: chosen = "server"
             if confirm is not None:
                 for marker, value in ((b"disk:", b"\n" if large else b"hd1\n"),
-                                      (b"filesystem:", b"rfs-small\n" if i == 16 else b"rfs\n" if rockfs else b"\n" if i == 7 else b"\x1b[B\n" if large else b"ext2\n"),
-                                      (b"hostname:", name+b"\n"), (b"sdk:", b"\x1b[B\n" if i == 8 else sdk), (b"accounts:", b"p\n" if provision else b"n\n")):
+                                      (b"filesystem:", b"rfs 64\n" if i == 26 else b"ext2 16\n" if i == 24 else b"rfs-small\n" if i == 16 else b"rfs\n" if rockfs else b"\n" if i == 7 else b"\x1b[B\n" if large else b"ext2\n"),
+                                      (b"hostname:", name+b"\n"), (b"profile:", b"\x1b[B\n" if i == 8 else b"development\n" if i == 24 else chosen.encode()+b"\n")):
                     see(marker)
                     os.write(master, value)
+                if i == 24:
+                    see(b"Selected sets do not fit")
+                    os.write(master, b"\x1b")
+                else:
+                    if i == 19:
+                        see(b"component:")
+                        os.write(master,b"wmaker\nnetwork\nbrowser\nnetwork\n\n")
+                    see(b"network:")
+                    os.write(master,b"static\n" if i == 20 else b"dhcp\n" if i == 19 else b"\n")
+                    if i == 20:
+                        for marker,value in ((b"address:",b"10.0.2.15\n"),(b"netmask:",b"255.255.255.0\n"),(b"gateway:",b"10.0.2.2\n"),(b"nameserver:",b"10.0.2.3\n")):
+                            see(marker); os.write(master,value)
+                    see(b"accounts:")
+                    os.write(master,b"p\n" if provision else b"n\n")
                 if provision:
                     see(b"input hidden")
                     os.write(master, b"root-test-password\n")
@@ -137,7 +172,9 @@ def installer(work):
                         os.write(master, b"user-test-password\nuser-test-password\n")
                         see(b"administrator (y/n):")
                         os.write(master, b"y\n")
-                if i != 10:
+                if i not in (10,24):
+                    see(b"review:")
+                    os.write(master,b"\n")
                     see(b"confirmation:")
                     os.write(master, confirm)
             process.wait(5)
@@ -158,24 +195,32 @@ def installer(work):
                     assert b"ACCOUNT ROOT" not in output
             commands = re.findall(rb"EXEC /bin/([\w.]+)", output)
             if expected == 0:
-                assert commands == (b"sha256 fdisk " + (b"mkfs.rfs" if rockfs else b"newfs") + b" mount pax " +
-                                    (b"pax " if sdk == b"y\n" else b"") +
-                                    b"sync umount " + (b"fsck.rfs" if rockfs else b"fsck") + b" installboot sync").split()
+                expected_sets = (SETS if chosen == "development" else SETS[:-1] if chosen == "desktop" else
+                                 ("base","editors","network","utilities","manuals") if chosen == "server" else
+                                 ("base","x11","xterm","wmaker") if chosen == "custom" else ("base",))
+                assert commands == ([b"sha256",b"fdisk",b"mkfs.rfs" if rockfs else b"newfs",b"mount"] +
+                                    [b"pax"]*len(expected_sets) + [b"sync",b"umount",b"fsck.rfs" if rockfs else b"fsck",b"installboot",b"sync"])
+                assert re.findall(rb"EXEC /bin/pax -rzf /sets/([a-z0-9]+)\.tar.gz",output) == [n.encode() for n in expected_sets]
+                assert net.read_text() == ("dhcp\n" if i == 19 else "static 10.0.2.15 255.255.255.0 10.0.2.2 10.0.2.3\n" if i == 20 else "manual\n")
                 assert host.read_bytes() == (name or b"my.domain") + b"\n"
                 assert b"[1/" in output and b"Total disk installation time:" in output
                 if i in (7,16):
                     assert b"EXEC /bin/fdisk -iy -m 2048 hd1" in output
+                elif i == 26:
+                    assert b"EXEC /bin/fdisk -iy -m 64 hd1" in output
                 else:
                     assert b"EXEC /bin/fdisk -iy hd1" in output
-            elif fail == "pax":
+            elif fail in ("pax", "wmaker.tar.gz", "cancel"):
                 assert commands[-1] == b"umount" and b"installboot" not in commands
             elif fail in ("newfs", "mkfs.rfs"):
                 assert commands[-1] == fail.encode() and b"mount" not in commands
             elif fail == "fsck.rfs":
                 assert commands[-1] == b"fsck.rfs" and b"installboot" not in commands
+            elif fail == "installboot":
+                assert commands[-1] == b"installboot" and commands[-2] == b"fsck"
             else:
                 assert commands == [b"sha256"]
-            if expected and fail != "fsck.rfs":
+            if expected and fail not in ("fsck.rfs", "installboot"):
                 assert not host.exists()
         finally:
             if process and process.poll() is None:
@@ -183,7 +228,7 @@ def installer(work):
                 process.wait()
             os.close(master)
             os.close(slave)
-    print("installer terminal and command order tests passed")
+    print(f"installer {len(cases)} terminal and command order tests passed")
 
 
 def utilities(work):

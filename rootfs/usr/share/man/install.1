@@ -5,16 +5,27 @@ SYNOPSIS
     install
 
 DESCRIPTION
-    Run the terminal installer as root on live release media. Verify
-    release checksums, choose an inactive target with the arrow keys
-    or type its name, select the ext2 layout and
-    enter a hostname (default my.domain). Dotted names are supported. Choose the optional development SDK or install
-    the base system only. The exact erase confirmation must name the target.
-    Existing data on the selected disk is destroyed. Boot and active disks
-    cannot be written. Choose a full disk layout or a 2 GiB system
-    partition on larger disks; remaining space is left unallocated.
-    Both layouts erase the existing partition table. The bootloader
-    is committed last after synchronization and filesystem checks.
-    Configure the installed root password at the first boot.
-    A marker is not required. Secondary USB installation is experimental.
-    Legacy BIOS MBR and 512-byte logical sectors are required.
+    Run as root on uniquely identified live release media. Verify all
+    installation archives and their allocation estimates. Choose an
+    inactive disk, ext2 (default) or experimental RockFS v2, and a full
+    disk, 2 GiB or custom MiB system partition. For a custom partition
+    type ext2 N or rfs N, where N is the size in MiB.
+
+    Choose minimal, desktop (default), server, development or custom.
+    The mandatory base cannot be removed. Custom selects individual
+    editors, network tools, x11, xterm, wmaker, fvwm, browser, utilities,
+    manuals, oksh and sdk sets, with automatic prerequisite handling.
+    Insufficient space or inodes are rejected before partitioning.
+    The optional oksh binary does not change the default shell.
+
+    Configure hostname, manual networking (default), DHCP or static
+    IPv4, and optionally root and local user accounts. Review selected
+    components and the final summary. Type the exact erase confirmation
+    naming the disk. All existing partitions and data are destroyed.
+    Boot and active disks cannot be written. The bootloader is published
+    after extraction, configuration, synchronization and offline check.
+    Ctrl-C requests cancellation after the current disk operation;
+    do not boot an incomplete installation. Secondary USB installation
+    and RockFS remain experimental. Legacy BIOS MBR and 512-byte
+    logical sectors are required. No existing partition preservation
+    or upgrade mode is provided.

@@ -60,6 +60,7 @@ f bin/rmdir
 f bin/seq
 f bin/pksh
 f bin/pksh-legacy
+f bin/oksh
 d usr/share/doc/oksh
 f usr/share/doc/oksh/LEGAL
 f usr/share/doc/oksh/CONTRIBUTORS

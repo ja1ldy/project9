@@ -2279,7 +2279,8 @@ DoGetImage(register ClientPtr client, int format, Drawable drawable,
                 length += widthBytesLine;
             }
         }
-        if (!(pBuf = (char *) ALLOCATE_LOCAL(length)))
+        /* the image buffer can consume the entire Project9 user stack */
+        if (!(pBuf = malloc(length ? length : 1)))
             return (BadAlloc);
         WriteReplyToClient(client, sizeof(xGetImageReply), &xgi);
     }
@@ -2347,7 +2348,7 @@ DoGetImage(register ClientPtr client, int format, Drawable drawable,
         }
     }
     if (!im_return)
-        DEALLOCATE_LOCAL(pBuf);
+        free(pBuf);
     return (client->noClientException);
 }
 

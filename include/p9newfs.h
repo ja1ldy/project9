@@ -2,6 +2,7 @@
 #ifndef P9_NEWFS_H
 #define P9_NEWFS_H
 #include "p9journal.h"
+#include "rfs.h"
 #define P9F_BLOCK 4096U
 #define P9F_SPB 8U
 #define P9F_BPG 32768U
@@ -43,4 +44,22 @@ static inline unsigned int p9f_partition(unsigned int sectors)
   }
   return blocks*P9F_SPB+P9J_RESERVED;
 }
+/* reserve the checksum table before the journal without changing partition size */
+static inline unsigned int
+p9f_crcblocks(unsigned int limit)
+{
+  unsigned int lo=0, hi=limit/P9F_SPB;
+  while(lo<hi){
+    unsigned int mid=lo+(hi-lo+1)/2, home=mid*P9F_SPB;
+    if(rfs_crc_sectors(home)<=limit-home) lo=mid;
+    else hi=mid-1;
+  }
+  if(lo){
+    unsigned int groups=p9f_groups(lo), last=groups-1;
+    if(lo-last*P9F_BPG<=p9f_metadata(last,groups)+(last==0?3:0))
+      lo=last*P9F_BPG;
+  }
+  return lo;
+}
+
 #endif

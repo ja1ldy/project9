@@ -23,6 +23,7 @@
 #include <unistd.h>
 #include <fontconfig/fontconfig.h>
 #include <math.h>
+#include <limits.h>
 
 /* workaround for older fontconfig, that doesn't define these constants */
 #ifndef FC_WEIGHT_NORMAL
@@ -200,16 +201,19 @@ static void lookup_available_fonts(_Panel * panel)
 
 	os = FcObjectSetBuild(FC_FAMILY, FC_WEIGHT, FC_WIDTH, FC_SLANT, NULL);
 
-	fonts = FcFontList(0, pat, os);
+	fonts = pat && os ? FcFontList(0, pat, os) : NULL;
+
+	/* Reserve two additional entries for the generic font families. */
+	int count = fonts && fonts->nfont >= 0 && fonts->nfont <= INT_MAX - 2 &&
+		(size_t)fonts->nfont <= (size_t)-1 / sizeof(FontFamily) - 2 ? fonts->nfont : 0;
+	panel->fonts = wmalloc(sizeof(FontList));
+	panel->fonts->familyn = 0;
+	panel->fonts->families = wmalloc(sizeof(FontFamily) * ((size_t)count + 2));
 
 	if (fonts) {
 		int i;
 
-		panel->fonts = wmalloc(sizeof(FontList));
-		panel->fonts->familyn = 0;
-		panel->fonts->families = wmalloc(sizeof(FontFamily) * fonts->nfont);
-
-		for (i = 0; i < fonts->nfont; i++) {
+		for (i = 0; i < count; i++) {
 			char *name;
 			int weight, slant, width;
 			int j, found;

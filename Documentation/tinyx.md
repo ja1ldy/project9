@@ -73,3 +73,8 @@ To retain the diagnostic stream, use `startx 2> /root/tinyx.log` when root
 
 See [NetSurf and desktop performance](netsurf.md) for the shadow framebuffer,
 CPU optimizations, offline browser test, host regression checks and KVM options.
+
+The GetImage reply path uses checked heap storage for its temporary scanline
+buffer (up to 64 KiB, or one larger scanline), rather than allocating it on
+the 64 KiB user stack. Allocation failure returns `BadAlloc` before sending
+a reply. The caller-owned image-return path retains its existing ownership.

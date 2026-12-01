@@ -46,6 +46,10 @@ included. Window Maker is GPL licensed; the component licenses are retained.
 
 ## Tests
 
+`python3 tools/windowmaker-font-test.py` exercises WPrefs font enumeration
+with zero, one and several discovered fonts, duplicate families, and failed
+Fontconfig queries. It checks space for both generic font families.
+
 `make check-xsession check-windowmaker-expat` runs host-side tests.
 `make windowmaker-wraster-test windowmaker-wmlib-test windowmaker-fontdeps-test`
 builds native guest test programs. Run the latter in Project9, with an

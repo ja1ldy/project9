@@ -12,24 +12,6 @@
 static uchar block[BLOCK], zeros[BATCH*BLOCK], super[BLOCK];
 static uchar crcdata[RFS_CRC_ENTRIES*512], crctable[512];
 
-/* reserve the checksum table before the journal without changing partition size */
-static uint
-crcblocks(uint limit)
-{
-  uint lo=0, hi=limit/P9F_SPB;
-  while(lo<hi){
-    uint mid=lo+(hi-lo+1)/2, home=mid*P9F_SPB;
-    if(rfs_crc_sectors(home)<=limit-home) lo=mid;
-    else hi=mid-1;
-  }
-  if(lo){
-    uint groups=p9f_groups(lo), last=groups-1;
-    if(lo-last*P9F_BPG<=p9f_metadata(last,groups)+(last==0?3:0))
-      lo=last*P9F_BPG;
-  }
-  return lo;
-}
-
 static int
 seal_sectors(int id, uint home)
 {
@@ -115,7 +97,7 @@ main(int argc, char **argv)
   if(diskctl(DC_INFO,id,0,1,&disk)<0 || !(disk.flags & DC_AUTHORIZED) ||
      disk.first!=DC_START || disk.count<DC_MIN || disk.count!=p9f_partition(disk.count) ||
      diskctl(DC_SEED,id,0,1,seed)<0) goto bad;
-  blocks=RFS_FORMAT ? crcblocks(disk.count-P9J_RESERVED) : (disk.count-P9J_RESERVED)/P9F_SPB;
+  blocks=RFS_FORMAT ? p9f_crcblocks(disk.count-P9J_RESERVED) : (disk.count-P9J_RESERVED)/P9F_SPB;
   if(!blocks) goto bad;
   groups=p9f_groups(blocks);
   gdt=p9f_gdt(groups);

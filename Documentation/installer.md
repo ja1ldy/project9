@@ -4,8 +4,9 @@
 
 The release image has a curses terminal installer at `/install` (also `/bin/install`). It reads the
 installation sets from `/sets`, verifies their SHA-256 checksums, prepares
-an ext2 (default) or explicitly selected experimental RockFS v2 partition, extracts the base system and optional SDK, and makes the target
-disk bootable. The checksums detect damaged files and depend on a trusted
+an ext2 (default) or explicitly selected experimental RockFS v2 partition,
+extracts the mandatory base and selected optional sets, configures the system,
+and makes the target disk bootable. The checksums detect damaged files and depend on a trusted
 release image.
 
 ## Test in QEMU
@@ -15,7 +16,7 @@ a new blank disposable image and fails if the path already exists.
 
 ```sh
 (cd release/dev && sha256sum -c SHA256SUMS)
-python3 tools/install-target.py test-target.img
+python3 tools/install-target.py test-target.img --mib 256
 qemu-system-i386 -m 512 -display none -serial mon:stdio \
   -drive file=release/dev/install.img,index=0,format=raw,snapshot=on \
   -drive file=test-target.img,index=1,format=raw
@@ -40,20 +41,40 @@ rows. On the native console it uses the `project9` terminal description when
 `env | grep '^TERM='`. Use Up/Down and Enter to select an available disk, or
 type its name (e.g. `hd1`). Select the ext2 layout (default). On disposable test disks only, type `rfs` for RockFS v2 full disk or `rfs-small` for the 2 GiB layout. New RockFS formats include a full-sector
 checksum table; formatting and offline checking read the entire filesystem,
-so use a small disposable target for qualification. On disks with sufficient room, a 2 GiB
-system partition is selected initially; choose the full disk layout if desired.
-Both erase the existing partition table. Enter a hostname or
-press Enter for `my.domain`. Choose `y` to install the development SDK or
-press Enter for the smaller base only installation. At the account screen,
-press `p` to set the installed root password and optionally create a local
-user with a primary numeric GID. The optional administrator choice grants
-that user full root command access through doas; the default is no. Passwords are
-hidden and confirmed. Press `n` or Enter to defer setup. Review the summary and type exactly
-`erase hd1` to confirm. Escape, a wrong confirmation, or a failed checksum
-cancels before partitioning. The installer stops on a failed operation;
-if extraction fails it attempts to unmount the target. Boot code is written
-only after all selected sets have been extracted and the unmounted target filesystem
-has passed its check. After the success message, run `halt`.
+so use a small disposable target for qualification. On disks with sufficient room, a 2 GiB system partition is selected initially;
+choose the full disk layout if desired. Enter `ext2 N` or `rfs N` for a
+single system partition of N MiB (at least 16 MiB, subject to capacity and
+filesystem overhead). All layouts erase the existing partition table.
+Enter a hostname or press Enter for `my.domain`.
+
+Choose an installation profile or `custom` (see below). The installer
+reads the checksummed `sets.info` allocation estimate and rejects selections
+that exceed the available data blocks or inodes, including filesystem
+metadata, journal and RockFS sector-checksum reservation. The estimate is
+conservative, not an exact prediction of used disk space. If even minimal
+does not fit, cancel and select a larger partition or disk.
+
+Choose `manual` (default, no automatic IPv4 configuration), `dhcp`, or
+`static`. Static requires an IPv4 address, contiguous netmask, optional
+on-subnet gateway, and optional DNS server; enter `0.0.0.0` for no gateway
+or DNS. Configuration is written to the installed `/etc/net.conf`, not the
+live system. Server profile does not enable any listening service.
+
+At the account screen, press `p` to set the installed root password and
+optionally create a local user with a primary numeric GID. The optional
+administrator choice grants that user full root command access through
+doas; the default is no. Passwords are hidden and confirmed. Press `n` or
+Enter to defer setup. Review the selected components and network settings,
+then press Enter for the final disk summary. Type exactly `erase hd1` to
+confirm. Escape, a wrong confirmation, a changed disk, or a failed checksum
+cancels before partitioning. Once writing starts, Ctrl-C, SIGTERM and SIGHUP
+request cancellation after the current child operation; the installer reaps
+it, attempts to unmount, and skips remaining operations. A forced kill, power
+loss or hardware failure cannot guarantee cleanup. If cleanup fails, reboot
+the live media before retrying; do not boot an incomplete target.
+Boot code is published only after selected sets are extracted, configuration
+is written, and the synchronized, unmounted filesystem passes its check.
+After the success message, run `poweroff`.
 Boot the installed disk by itself to test persistence.
 
 ```sh
@@ -62,8 +83,42 @@ qemu-system-i386 -m 512 -display none -serial mon:stdio \
 ```
 
 Press **1**, set the installed system's root password if setup was deferred, sign in, and run
-`usertests`. Run `poweroff` to shut down. The installed system has its
+`usertests` if the utilities set was installed. Run `poweroff` to shut down. The installed system has its
 own fresh account database.
+
+## Installation profiles and optional components
+
+| Profile | Sets in addition to mandatory base |
+| --- | --- |
+| `minimal` | None; console tools, PKSH, ed, account/storage tools, network startup tools and required notices |
+| `desktop` (default) | All optional sets except SDK |
+| `server` | Editors, network utilities, system utilities and manuals; no desktop or SDK |
+| `development` | All optional sets including SDK |
+| `custom` | Starts with base; type a component name to toggle it, Enter to accept |
+
+| Component | Contents / dependencies |
+| --- | --- |
+| `editors` | nvi, neatvi and vi/ex/view links; ed stays in base |
+| `network` | Optional IPv4 administration, diagnostics and client tools; dhclient and netstart stay in base |
+| `x11` | TinyX, startx, xinit, X clients, fonts and configuration |
+| `xterm` | Terminal emulator; requires x11 |
+| `wmaker` | Window Maker, WPrefs, resources; requires xterm and x11 |
+| `fvwm` | FVWM and configuration; requires xterm and x11 |
+| `browser` | NetSurf and resources; requires network; framebuffer use does not require X11 |
+| `utilities` | pfetch, top, usertests, stability and other diagnostics |
+| `manuals` | man, apropos and manual pages; legal notices remain mandatory |
+| `oksh` | Separate native `/bin/oksh` binary from the existing port; does not replace `/bin/pksh` |
+| `sdk` | Development headers, libraries, startup object and linker script under `/usr` |
+
+Adding a dependent component adds its prerequisites; removing a prerequisite
+removes dependent components. No file belonging to an omitted set is
+extracted. The installed shell remains the release's PKSH selection
+(default legacy). The base profile selects ed when vi is absent. The default
+X session chooses Window Maker, FVWM, xterm or xclock in that order according
+to installed executables. Manuals may describe tools not installed. This is
+installation-time set selection, not a runtime package manager. An upgrade
+wizard, preserving arbitrary existing partitions, GPT and multi-partition
+layouts are not supported. Do not mix sets from different release builds.
 
 ## Install on a physical BIOS computer
 
@@ -76,8 +131,8 @@ select the internal drive by its name and capacity, and confirm the exact
 are lost. Disconnect unrelated disks before booting when practical.
 
 The full disk layout uses almost the entire selected disk. The optional fast
-layout instead creates a 2 GiB partition and leaves the remaining space
-unallocated. Both reserve 5 MiB for BIOS boot code and alignment and 4 MiB
+layout creates a 2 GiB partition and leaves the remaining space
+unallocated; a custom MiB size is also available. All reserve 5 MiB for BIOS boot code and alignment and 4 MiB
 inside the partition for the native journal. A short final
 block group may be omitted if it cannot contain its own metadata. The newfs
 progress reports group initialization. Formatting writes are batched without

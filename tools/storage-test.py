@@ -206,7 +206,7 @@ def install(args, work, guest, bus):
     prefix = "sd" if bus == "sata" else "hd"
     image, protected, media = (work / (bus+"-"+name+".img")
                                for name in ("installed", "protected", "media"))
-    subprocess.run([args.python, Path(__file__).with_name("install-target.py"), image], check=True)
+    subprocess.run([args.python, Path(__file__).with_name("install-target.py"), image, "--mib", "128"], check=True)
     # an unrelated disk must remain unchanged unless explicitly selected
     subprocess.run([args.python, Path(__file__).with_name("install-target.py"), protected], check=True)
     with protected.open("r+b") as file:
@@ -231,7 +231,13 @@ def install(args, work, guest, bus):
         vm.send(b"ext2\n")
         vm.see(b"hostname:")
         vm.send(b"\n")
-        vm.see(b"sdk:")
+        vm.see(b"profile:")
+        vm.send(b"desktop\n")
+        vm.see(b"network:")
+        vm.send(b"manual\n")
+        vm.see(b"accounts:")
+        vm.send(b"n\n")
+        vm.see(b"review:")
         vm.send(b"\n")
         vm.see(b"confirmation:")
         vm.send(f"erase {prefix}1\n".encode())

@@ -1,6 +1,10 @@
 PATH=/bin:/usr/bin:/usr/X11/bin
-EDITOR=vi
-VISUAL=vi
+if [ -x /usr/bin/vi ]; then
+    EDITOR=vi
+else
+    EDITOR=ed
+fi
+VISUAL=$EDITOR
 PAGER=less
 # Let the Project9 interactive-shell settings apply to terminal emulators
 # as well as console login shells.

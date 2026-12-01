@@ -12,6 +12,7 @@ import tempfile
 
 from installimage import create
 from osimage import build_image, root_executable
+from installer_sets import SETS, estimate, split_sets
 
 
 LINKS = {"bin/sh": "pksh", "bin/tar": "pax", "bin/poweroff": "halt",
@@ -121,13 +122,21 @@ def generate(where, stage, boot, mkfs, fsck, debugfs, size=128, block=1024):
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "0"))
     with tempfile.TemporaryDirectory(prefix=".release-", dir=where) as temporary:
         work = Path(temporary)
-        for name, prefix in (("base", "rootfs"), ("sdk", "sdk")):
-            tree = stage / prefix
-            expected = manifest(tree, Path("tools/sets") / (name + ".list"))
-            if name == "sdk":
-                expected = {path: kind for path, kind in expected.items()
-                            if path != "include/.ready" and not path.endswith(".d")}
-            package(tree, expected, work / (name + ".tar.gz"), name == "base", epoch)
+        root_tree = stage / "rootfs"
+        sdk_tree = stage / "sdk"
+        groups = split_sets(manifest(root_tree, Path("tools/sets/base.list")))
+        sdk = manifest(sdk_tree, Path("tools/sets/sdk.list"))
+        groups["sdk"] = {path: kind for path, kind in sdk.items()
+                         if path != "include/.ready" and not path.endswith(".d")}
+        sizes = []
+        for name in SETS:
+            tree = sdk_tree if name == "sdk" else root_tree
+            entries = groups[name]
+            package(tree, entries, work / (name + ".tar.gz"), name != "sdk", epoch)
+            blocks, inodes = estimate(tree, entries)
+            sizes.append(f"{name} {blocks} {inodes}\n")
+        (work / "sets.info").write_text("P9SETS1\n" + "".join(sizes))
+        archives = tuple(name + ".tar.gz" for name in SETS) + ("sets.info",)
         with tempfile.TemporaryDirectory(prefix=".live-", dir=stage) as temporary_live:
             live = Path(temporary_live)
             root = live / "root"
@@ -137,7 +146,6 @@ def generate(where, stage, boot, mkfs, fsck, debugfs, size=128, block=1024):
                 motd.write("\nLive installation test media. Run /install to start.\n")
             sets = root / "sets"
             sets.mkdir()
-            archives = ("base.tar.gz", "sdk.tar.gz")
             for name in archives:
                 shutil.copyfile(work / name, sets / name)
             boot_payload = sets / "xv6.img"
@@ -151,7 +159,7 @@ def generate(where, stage, boot, mkfs, fsck, debugfs, size=128, block=1024):
         checksums = "".join(f"{digest(f)}  {f.name}\n" for f in sorted(work.iterdir()))
         (work / "SHA256SUMS").write_text(checksums)
         # all inputs are checked before replacing a published file
-        for name in ("base.tar.gz", "sdk.tar.gz", "install.img", "SHA256SUMS"):
+        for name in (*archives, "install.img", "SHA256SUMS"):
             (work / name).replace(where / name)
 
 

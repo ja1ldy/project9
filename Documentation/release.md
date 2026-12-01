@@ -11,16 +11,23 @@ Older architecture-specific output directories can be moved out of
 
 | File | Contents |
 | --- | --- |
-| `base.tar.gz` | Stripped ELF32 executables, system configuration, manuals, and empty directories |
+| `base.tar.gz` | Mandatory system executables, configuration, directories and required notices |
+| `editors`, `network`, `x11`, `xterm`, `wmaker`, `fvwm`, `browser`, `utilities`, `manuals`, `oksh` `.tar.gz` | Individually selectable optional sets |
+| `sets.info` | Versioned allocation estimates (4 KiB blocks and inode counts per set) |
 | `sdk.tar.gz` | Headers, libc.a, libm.a, crt0.o, and the linker script |
 | `install.img` | BIOS disk with the i386 kernel, ext2 filesystem, and the live installer |
-| `SHA256SUMS` | Checksums of the image and both archives |
+| `SHA256SUMS` | Checksums of the image, all twelve archives and size metadata |
 
 The lists in `tools/sets/` specify each path and whether it is a
 directory, file, or approved symbolic link. Missing and unexpected paths fail the build.
 Each regular `/bin` or `/usr/bin` executable must be a stripped ELF32 executable
-no larger than 64 MiB. The base set also includes the Tiny-X ELF32 server
-under `/usr/X11/bin`. Update the manifest after adding files.
+no larger than 64 MiB. The `x11` set includes the TinyX ELF32 server under `/usr/X11/bin`.
+`tools/installer_sets.py` partitions the complete root manifest into disjoint
+sets and validates parent-directory dependencies. Update the manifest and
+classification after adding files. All sets and `sets.info` are copied into
+the live image and covered by its checksum list. The live desktop remains
+complete. `base.tar.gz` is now minimal; older releases used it for the whole
+desktop. Do not combine old and new archives or installer binaries.
 
 The tar sets use sorted paths, normalized ownership and modes, and
 `SOURCE_DATE_EPOCH` when provided. Identical staged contents produce
@@ -65,7 +72,7 @@ RAM rescue reads up to 127 sectors per BIOS transfer when conventional memory
 allows, falls back to smaller requests on BIOS errors and shows copy progress.
 The installer provides arrow-key disk, layout and set selection; a 2 GiB system
 partition is available on larger disks to reduce formatting and checking time.
-The full disk layout remains available. Both layouts erase the existing partition
+Full disk and custom MiB layouts remain available. All layouts erase the existing partition
 table and require an exact target confirmation. Extraction uses a larger cache
 and groups checkpoints only on the authorized installation volume; the undo
 journal, final synchronization, offline check and bootloader-last ordering remain
