@@ -1,13 +1,24 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
 Project9 is a 32-bit x86 Unix-like system based on xv6.
 The default login shell is pksh; /bin/sh is its compatibility name.
-Use man pksh for shell commands and editing. Run pfetch for system
-information and the original Project9 artwork.
+Use ed for editing on the minimal system. Use man pksh when manuals are
+installed and pfetch when the utilities set is installed.
 
-Run startx for Window Maker, or startx --fvwm for FVWM.
-Open xterm and run netsurf -f x for the web browser.
-The default hostname is my.domain; vi, ex and view use nvi.
-See man startx, man tinyx and man netsurf for usage and troubleshooting.
+Installation profiles select optional sets. The minimal system includes
+console, account and storage tools; desktop adds X11 and applications;
+server adds editors and network utilities; development also adds the SDK.
+Custom installations may omit any optional set. Commands listed in manuals
+may not be present on every installation.
+
+If installed, run startx for Window Maker, or startx --fvwm for FVWM.
+Open xterm and run netsurf -f x when NetSurf and X11 are installed.
+The default hostname is my.domain; vi, ex and view use nvi when installed.
+The optional /bin/oksh executable does not replace the default PKSH.
+
+EXT2 is the default filesystem; RockFS is experimental. Use rfsinfo to
+inspect a mounted RockFS volume. Use fsck.rfs only on an inactive volume.
+Use sync and poweroff for a clean shutdown. The /install entry point is
+provided on live installation media, not on ordinary installed systems.
 
 Upstream xv6 acknowledgments:
 

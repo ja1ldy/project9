@@ -1,9 +1,18 @@
 # Project9
 
 Project9 is an independent 32-bit x86 Unix-like operating system derived from
-xv6. It uses a native kernel and C library, a BIOS bootloader, a journaled ext2
-filesystem, and an X11 desktop. The current tree is a development release. The `stable` branch is the public
-maintenance baseline; `current` is the active development branch.
+xv6. It uses a native kernel and C library, a BIOS bootloader, journaled
+ext2 and experimental RockFS filesystems, and an optional X11 desktop.
+
+## Branches
+
+- `stable` (default): public maintenance baseline and qualified updates.
+- `current`: active development and experimental changes.
+- `main`: historical development baseline.
+
+Use `git switch current` for development. Milestone tags identify specific
+development snapshots; they do not imply independent security review or
+physical hardware qualification.
 
 ## Build
 
@@ -27,11 +36,7 @@ back up guest data first.
 ## Run
 
 ```sh
-qemu-system-i386 -m 512 -smp 2 -display sdl -serial mon:stdio \
-  -netdev user,id=net0 -device e1000,netdev=net0 \
-  -object rng-random,filename=/dev/urandom,id=p9rng \
-  -device virtio-rng-pci,rng=p9rng,disable-modern=on \
-  -drive file=release/dev/install.img,format=raw,snapshot=on
+qemu-system-i386 -m 512 -smp 2 -display sdl -serial mon:stdio -netdev user,id=net0 -device e1000,netdev=net0 -object rng-random,filename=/dev/urandom,id=p9rng -device virtio-rng-pci,rng=p9rng,disable-modern=on -drive file=release/dev/install.img,format=raw,snapshot=on
 ```
 
 The BIOS menu offers disk, live disk and RAM rescue boots. RAM rescue copies
@@ -45,6 +50,23 @@ To install onto a separate disk, follow the [installation guide](Documentation/i
 The installer overwrites the selected disk after explicit confirmation. Use a
 separate target image for emulator testing; do not use global QEMU `-snapshot`
 if the installation must persist. Never use a valuable disk for a first test.
+For installer testing, choose RAM rescue (option 3) with 512 MiB of RAM
+and run `/install` as root. Normal disk boot does not authorize installation.
+
+## Installation profiles
+
+| Profile | Contents |
+| --- | --- |
+| Minimal | Console, PKSH, ed, accounts, storage and network startup |
+| Desktop (default) | Editors, X11, Window Maker, FVWM, NetSurf, utilities, manuals and oksh |
+| Server | Editors, network utilities, system utilities and manuals |
+| Development | Desktop components and development SDK |
+| Custom | Mandatory base and individually selected optional sets |
+
+EXT2 is the default. RockFS v2 with full-sector checksums is opt-in and
+experimental. Installation supports one destructive MBR system partition;
+in-place upgrades and existing partition preservation are not supported.
+Use matched archives and installation media from the same release.
 
 ## Current system
 
@@ -60,10 +82,30 @@ if the installation must persist. Never use a valuable disk for a first test.
 - Opt-in kernel syscall restrictions with [pledge](Documentation/pledge.md), including IPv4 and Unix-domain socket promises, and [unveil](Documentation/unveil.md) regular-file object restrictions.
 - Compiler stack canaries, kernel stack guard pages, stack and mmap randomization, and POSIX signal restart for supported blocking operations.
 
-The i386 kernel has a 1984 MiB non-PAE direct-map ceiling. Hardware support is limited;
+The i386 kernel has a 1984 MiB non-PAE direct-map ceiling. The default
+instruction baseline is i486. Hardware support is limited;
 UEFI, GPT, amd64 and full POSIX compatibility are not provided. The X server
 can run as the local console user without root. The restricted `doas` interface is not an OpenBSD port
 and has not received independent security review. See [accounts](Documentation/accounts.md).
+
+## Verification
+
+Update 17 was tested by the maintainer in QEMU with native minimal EXT2
+and desktop RockFS installations, independent boot, persistence and offline
+filesystem verification. The minimal system reported 5760 KiB of used RAM
+with two CPUs and 256 MiB of guest RAM. The WPrefs font panel and TinyX
+window-operation fixes passed desktop regression testing on the rebuilt
+system image. Physical installation qualification, installer serial redraw
+and unexpected X server exit recovery remain open.
+
+```sh
+make check-installer-sets check-new-userland check-xsession
+make check-rockfs check-native-journal check-ext2-buffer check-large-storage
+python3 tools/windowmaker-font-test.py
+python3 tools/tinyx-image-test.py
+```
+
+See [testing](Documentation/testing.md) for additional regressions.
 
 ## Documentation
 
