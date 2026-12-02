@@ -59,3 +59,10 @@ the host. Run `libctest execsecurity` on a disposable native image.
 redirection, log failure fallback and asynchronous service launch with
 host syscall mocks. Verify the first-boot password prompt and DHCP renewal
 on a native guest; service output should appear in `/var/rc.log`.
+
+`make check-performance` exercises supervisor table ownership and seal
+checks, process slot bounds, installer cache allocation failure and release,
+sector ordering, kernel memory comparison and existing cache/stack tests.
+The comparison test builds the portable kernel `memcmp` implementation
+without the x86 assembly in the remaining kernel string routines.
+Run `stability perf` on native systems for timing and footprint measurements.

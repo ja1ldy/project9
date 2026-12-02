@@ -37,9 +37,9 @@ void            panictrap(struct trapframe*) __attribute__((noreturn));
 int             execve(char*, char**, char**);
 
 // file.c
-struct proc*    procreserve(struct proc**, struct proc*);
-void            procslotfree(struct proc**, struct proc*);
-struct proc*    procslotnext(struct proc**, int*);
+struct proc*    procreserve(struct proc**, int*, struct proc*);
+void            procslotfree(struct proc**, int*, struct proc*);
+struct proc*    procslotnext(struct proc**, int*, int);
 void            fdinit(struct proc*);
 int             fdensure(struct proc*, int);
 void            fdfree(struct proc*);
@@ -238,6 +238,10 @@ void            uartputc(int);
 // vm.c
 void            seginit(void);
 void            kvmalloc(void);
+void            kvmseal(void);
+int             kmapallowed(uptr, uint, int, int);
+void            kmapattach(pde_t*, const pde_t*);
+void            kmapdetach(pde_t*, const pde_t*);
 void            kguardseed(struct proc*);
 void            kguardcpu(void);
 void            kstackattach(pde_t*);

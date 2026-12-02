@@ -100,3 +100,14 @@ CPU in `dmesg`. Run QEMU with a CPU advertising SMEP, repeat with SMEP
 masked, and run on the SL510. Check direct disk and RAM rescue, SMP,
 low-memory boot, desktop, firewall, reboot and shutdown. Do not deliberately
 force a supervisor execution fault on a running system.
+
+## Performance and shared mappings (Update 21)
+
+Run `make check-performance check-kernel-hardening check-rockfs` on the host.
+Boot a disposable image in QEMU with 256, 32 and 10 MiB and two CPUs; also
+exercise a 2 GiB guest (the same direct-map ceiling applies). Run `libctest`,
+`stability hardening`, `stability smp`, `stability perf`, `free` and `poweroff`.
+The hardening suite now deliberately reads a supervisor address in a child
+and expects SIGSEGV. Repeat on SL510, including USB hotplug from RAM rescue,
+networking, framebuffer and X11. Requalify disposable EXT2 and RockFS target
+installs and check them offline; do not test on the internal disk.

@@ -27,3 +27,24 @@ For new runs record `uname -a`, the source commit, QEMU options or physical
 hardware, boot mode, `pfetch`, `free`, workload and page state. Keep installation
 phase timings and the final offline filesystem check. Use multiple runs for
 performance comparisons.
+
+## Update 20 qualification baseline
+
+The maintainer reported these direct-disk, two-CPU QEMU measurements for
+commit `ac7f8941`, after native libc, hardening and SMP tests:
+
+| Configured RAM | Used allocator memory | Free allocator memory |
+| --- | ---: | ---: |
+| 256 MiB (SMEP) | 5260 KiB | 256756 KiB |
+| 32 MiB (no SMEP) | 4364 KiB | 28276 KiB |
+| 10 MiB (no SMEP) | 4284 KiB | 5828 KiB |
+
+The 10 MiB console test is not a minimum desktop or real i486 qualification.
+The SL510 checklist was also reported successful. Record `stability perf`
+output and `free` after the same workload in Update 21, with at least three
+runs per configuration. To time the old kernel with the same benchmark,
+build only the updated `stability` user binary against the old source ABI
+in a separate disposable checkout and install it into the test image.
+Do not mix production release sets. The timing resolution is 10 ms; zero
+elapsed ticks means the measurement fell below resolution, not zero cost.
+No disk or graphics throughput gain has been measured in Update 21.

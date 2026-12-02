@@ -21,6 +21,7 @@
 struct {
   struct spinlock lock;
   struct proc *proc[NPROC];
+  int limit;
 } ptable;
 
 static struct proc *initproc;
@@ -31,7 +32,7 @@ extern void forkret(void);
 extern void trapret(void);
 
 /* keep the slot cursor independent of the lifetime of the current process */
-#define EACH_PROC(p) for(int slot_##p = 0; ((p) = procslotnext(ptable.proc, &slot_##p)) != 0; )
+#define EACH_PROC(p) for(int slot_##p = 0; ((p) = procslotnext(ptable.proc, &slot_##p, ptable.limit)) != 0; )
 
 static void wakeup1(void *chan);
 static void sendsignal(struct proc*, int);
@@ -183,7 +184,7 @@ allocproc(void)
   struct context *context;
 
   acquire(&ptable.lock);
-  p = procreserve(ptable.proc, myproc());
+  p = procreserve(ptable.proc, &ptable.limit, myproc());
   if(!p){
     release(&ptable.lock);
     return 0;
@@ -194,7 +195,7 @@ allocproc(void)
 
   if((p->kstack = kstackalloc(p->slot)) == 0){
     acquire(&ptable.lock);
-    procslotfree(ptable.proc, p);
+    procslotfree(ptable.proc, &ptable.limit, p);
     release(&ptable.lock);
     return 0;
   }
@@ -313,7 +314,7 @@ forkin(int job)
     fdfree(np);
     kstackfree(np);
     acquire(&ptable.lock);
-    procslotfree(ptable.proc, np);
+    procslotfree(ptable.proc, &ptable.limit, np);
     release(&ptable.lock);
     return -1;
   }
@@ -559,7 +560,7 @@ reap(struct proc *p)
   kstackfree(p);
   freevm(p->pgdir);
   p->pgdir = 0;
-  procslotfree(ptable.proc, p);
+  procslotfree(ptable.proc, &ptable.limit, p);
   return pid;
 }
 

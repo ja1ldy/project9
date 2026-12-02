@@ -11,10 +11,11 @@ _Static_assert(sizeof(struct proc) <= PGSIZE, "process record exceeds a page");
 _Static_assert(PROCARGV_MAX <= PGSIZE, "process arguments exceed a page");
 
 /* callers serialize slot allocation iteration and release with ptable.lock */
+/* limit is one past the highest occupied slot */
 struct proc*
-procslotnext(struct proc **slots, int *cursor)
+procslotnext(struct proc **slots, int *cursor, int limit)
 {
-  while(*cursor < NPROC){
+  while(*cursor < limit){
     struct proc *p = slots[(*cursor)++];
     if(p)
       return p;
@@ -23,7 +24,7 @@ procslotnext(struct proc **slots, int *cursor)
 }
 
 struct proc*
-procreserve(struct proc **slots, struct proc *parent)
+procreserve(struct proc **slots, int *limit, struct proc *parent)
 {
   struct proc *p;
   int free = -1, total = 0;
@@ -31,7 +32,7 @@ procreserve(struct proc **slots, struct proc *parent)
   int uid = parent ? parent->ruid : 0;
   int privileged = !parent || !parent->uid;
 
-  for(int i = 0; i < NPROC; i++){
+  for(int i = 0; i < *limit; i++){
     p = slots[i];
     if(!p){
       if(free < 0)
@@ -42,6 +43,8 @@ procreserve(struct proc **slots, struct proc *parent)
         owned++;
     }
   }
+  if(free < 0 && *limit < NPROC)
+    free = *limit;
   if(free < 0 || (!privileged && total >= NPROC - NPROC_RESERVE) ||
      (uid && owned >= parent->procsoft))
     return 0;
@@ -69,15 +72,19 @@ procreserve(struct proc **slots, struct proc *parent)
   p->procsoft = parent ? parent->procsoft : NPROC_UID;
   p->prochard = parent ? parent->prochard : NPROC_UID;
   slots[free] = p;
+  if(free == *limit)
+    (*limit)++;
   return p;
 }
 
 void
-procslotfree(struct proc **slots, struct proc *p)
+procslotfree(struct proc **slots, int *limit, struct proc *p)
 {
   KASSERT(p->slot >= 0 && p->slot < NPROC && slots[p->slot] == p);
   KASSERT(p->state == EMBRYO || p->state == ZOMBIE);
   slots[p->slot] = 0;
+  while(*limit && !slots[*limit-1])
+    (*limit)--;
   kfree(p->argvdata);
   kfree((char*)p);
 }

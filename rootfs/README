@@ -25,6 +25,8 @@ services need explicit rules; this is not a complete PF implementation.
 SMEP is enabled on CPUs that advertise it. Older CPUs retain the existing
 paging protections. The ps SIZE column is zero when an unrelated process
 layout is hidden from an unprivileged caller.
+Run stability perf in a quiet disposable system for fork, exec, heap
+and pipe timings and allocator usage. Compare matching boot modes.
 
 EXT2 is the default filesystem; RockFS is experimental. Use rfsinfo to
 inspect a mounted RockFS volume. Use fsck.rfs only on an inactive volume.

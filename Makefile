@@ -898,3 +898,10 @@ check-firewall: check-ipv4
 check-kernel-hardening: check-exec-security check-resource check-core-registers
 	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -Iinclude tools/smep-test.c -o $(BUILD)/smep-test
 	$(Q)$(BUILD)/smep-test
+
+.PHONY: check-performance
+check-performance: check-resource check-kstack check-ext2-buffer
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -Iinclude tools/kmap-test.c mm/kmap.c -o $(BUILD)/kmap-test
+	$(Q)$(BUILD)/kmap-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -ffunction-sections -fdata-sections -Iinclude -Dmemcmp=p9_memcmp tools/kernel-string-test.c kernel/memcmp.c -Wl,--gc-sections -o $(BUILD)/kernel-string-test
+	$(Q)$(BUILD)/kernel-string-test

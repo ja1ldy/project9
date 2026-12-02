@@ -208,6 +208,14 @@ hardening(void)
   }
   require(waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) &&
           WTERMSIG(status) == SIGSEGV, "a write to a read only page did not fault");
+  pid = fork();
+  require(pid >= 0, "cannot fork supervisor mapping test");
+  if(!pid){
+    (void)*(volatile uchar*)KERNBASE;
+    exitstatus(1);
+  }
+  require(waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) &&
+          WTERMSIG(status) == SIGSEGV, "supervisor mapping became readable in user mode");
   require(munmap(ro, PGSIZE) == 0 && munmap(rw, PGSIZE+1) == 0 &&
           read(fd, rw, 1) < 0, "unmapped pages remained accessible");
   close(fd);
@@ -698,11 +706,87 @@ usbhold(const char *path)
   printf(1, "USB STALE HANDLE TEST PASSED\n");
 }
 
+static void
+performance(void)
+{
+  enum { rounds = 128, pages = 512, transfers = 512 };
+  uint start, fork_ticks, exec_ticks, heap_ticks, pipe_ticks;
+  int pid, status, gate[2], before, childcost;
+  char byte, *base = sbrk(0);
+  static char input[512], output[512];
+
+  require(pipe(gate) == 0, "cannot create benchmark gate");
+  before = freemem();
+  pid = fork();
+  require(pid >= 0, "cannot start footprint child");
+  if(!pid){
+    close(gate[1]);
+    exitstatus(read(gate[0], &byte, 1) == 0 ? 0 : 1);
+  }
+  childcost = before - freemem();
+  close(gate[0]);
+  close(gate[1]);
+  require(waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+          WEXITSTATUS(status) == 0, "footprint child failed");
+
+  before = freemem();
+  start = uptime();
+  for(int i = 0; i < rounds; i++)
+    require(round_trip(i), "fork benchmark failed");
+  fork_ticks = (uint)uptime() - start;
+  start = uptime();
+  for(int i = 0; i < rounds; i++){
+    pid = fork();
+    require(pid >= 0, "exec benchmark fork failed");
+    if(!pid){
+      char *argv[] = { "true", 0 };
+      exec("/bin/true", argv);
+      exitstatus(1);
+    }
+    require(waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0, "exec benchmark failed");
+  }
+  exec_ticks = (uint)uptime() - start;
+  start = uptime();
+  for(int i = 0; i < pages; i++){
+    require(sbrk(PGSIZE) == base && base[0] == 0 && base[PGSIZE-1] == 0,
+            "heap benchmark allocation failed");
+    base[0] = 42;
+    require(sbrk(-PGSIZE) == base+PGSIZE, "heap benchmark release failed");
+  }
+  heap_ticks = (uint)uptime() - start;
+  require(pipe(gate) == 0, "cannot create benchmark pipe");
+  memset(input, 0x5a, sizeof input);
+  start = uptime();
+  for(int i = 0; i < transfers; i++){
+    input[0] = i;
+    require(write(gate[1], input, sizeof input) == sizeof input &&
+            read(gate[0], output, sizeof output) == sizeof output, "pipe benchmark transfer failed");
+    for(uint j = 0; j < sizeof input; j++)
+      require(input[j] == output[j], "pipe benchmark data mismatch");
+  }
+  pipe_ticks = (uint)uptime() - start;
+  close(gate[0]);
+  close(gate[1]);
+  printf(1, "PERF tick rate: %d Hz\n", P9_HZ);
+  printf(1, "PERF live fork: %d KiB additional allocator use\n", childcost/1024);
+  printf(1, "PERF %d fork/wait: %d ticks\n", rounds, fork_ticks);
+  printf(1, "PERF %d fork/exec/wait: %d ticks\n", rounds, exec_ticks);
+  printf(1, "PERF %d heap page cycles: %d ticks\n", pages, heap_ticks);
+  printf(1, "PERF %d pipe loopback KiB: %d ticks\n", transfers/2, pipe_ticks);
+  printf(1, "PERF free memory delta: %d KiB\n", (freemem()-before)/1024);
+  printf(1, "PERFORMANCE TESTS PASSED\n");
+}
+
 int
 main(int argc, char **argv)
 {
   if(argc == 3 && !strcmp(argv[1], "usbhold")){
     usbhold(argv[2]);
+    return 0;
+  }
+  if(argc == 2 && !strcmp(argv[1], "perf")){
+    performance();
     return 0;
   }
   if(argc == 2 && !strcmp(argv[1], "desktop")){

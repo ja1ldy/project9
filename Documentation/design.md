@@ -18,6 +18,14 @@ requiring native USB drivers at boot. The contiguous BIOS memory assumption,
 32-bit addresses and direct map limit are explicit constraints, not installed
 RAM measurements.
 
+The supervisor page tables are allocated once, including framebuffer and
+boot-discovered MMIO mappings. After PCI discovery, the master mapping is
+sealed; process directories copy only its supervisor PDE references.
+User page tables remain private. Kernel stack aliases retain their existing
+guard pages and shared lifetime. New kernel MMIO ranges cannot be mapped
+after sealing. Device drivers that need late mappings must first implement
+a synchronized mapping and TLB invalidation design.
+
 ## Storage and installation
 
 Ext2 is the default filesystem. Project9 stores its own sector-level undo
@@ -39,10 +47,12 @@ login environment, startup policy and X session are configured in files under
 `/etc` or the user's home directory. Current account isolation is based on
 UID, primary GID and supplementary numeric groups. A restricted native `doas`
 uses a kernel-mediated authenticated exec rather than setuid executables.
-Separate real, effective and saved IDs are not implemented.
+Real, effective and saved IDs are separate.
 Descriptor tables grow on demand from eight inline slots to 64 slots,
 matching the existing select ABI. File structures are allocated in reclaimable
-pages with a 256-file system ceiling. Process and inode caches remain static.
+pages with a bounded system ceiling. Process and inode records are also allocated
+and reclaimed dynamically. The process table tracks the highest occupied
+slot so normal scans avoid unused trailing slots.
 See [stability update 1](stability-update-1.md),
 [stability update 2](stability-update-2.md) and
 [stability update 3](stability-update-3.md) for limits and verification.

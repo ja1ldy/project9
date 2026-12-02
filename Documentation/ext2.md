@@ -133,3 +133,14 @@ Automatic checkpoints on the authorized installer target are grouped for up to
 records. Explicit sync and unmount still force a durable checkpoint. The
 normal root filesystem retains its per operation checkpoint policy. An interrupted
 installation may lose the last uncommitted group and must not be booted.
+
+## Installer cache lifetime (Update 21)
+
+The 1021-slot installation write cache is allocated in page-sized chunks
+only when an installation target is attached. A partial allocation is
+rolled back and the installer uses its existing 257-slot volume cache
+if the expanded cache cannot be allocated. The expanded cache is freed
+on failed attachment and after a synchronized target unmount. The normal
+root and data cache sizes are unchanged. Pending sectors are sorted with
+a bounded in-place heapsort before the existing durable undo and home-write
+batches. No journal ordering, flush requirement or disk format changes.

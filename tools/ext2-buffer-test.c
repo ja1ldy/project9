@@ -13,6 +13,33 @@ static uchar data[64*1024], check[64*1024];
 static jmp_buf power;
 static int step, cutoff, through, flushes, writes, maxbatch, failflush;
 static int readonly_test, binds;
+static uchar cachepages[INSTALL_CACHE_PAGES][PGSIZE] __attribute__((aligned(PGSIZE)));
+static uchar cachebusy[INSTALL_CACHE_PAGES];
+static int cache_count, cache_fail = -1;
+char *kalloc(void)
+{
+  if(cache_fail == cache_count)
+    return 0;
+  for(uint i=0;i<NELEM(cachebusy);i++)
+    if(!cachebusy[i]){
+      cachebusy[i]=1;
+      cache_count++;
+      return (char*)cachepages[i];
+    }
+  return 0;
+}
+void kfree(char *p)
+{
+  for(uint i=0;i<NELEM(cachebusy);i++)
+    if(p==(char*)cachepages[i]){
+      CHECK(cachebusy[i]);
+      cachebusy[i]=0;
+      cache_count--;
+      return;
+    }
+  CHECK(0);
+}
+
 uint diskprobe(uint dev) { return dev == ROOTDEV ? CAPACITY : 0; }
 int diskreadonly(uint dev) { return dev == ROOTDEV && readonly_test; }
 int disknoexec(uint dev) { return dev == INSTALLDEV; }
@@ -51,7 +78,7 @@ static void reset(void)
   memmove(stable,original,sizeof(stable));
   memmove(media,original,sizeof(media));
   memset(disks,0,sizeof(disks));
-  memset(install_cache,0,sizeof(install_cache));
+  install_cache_release();
   volume=&disks[ROOTDEV];
   volume->dev=ROOTDEV; volume->capacity=CAPACITY; volume->writable=1;
   CHECK(p9journal_open(&volume->journal,ROOTDEV,CAPACITY)==1);
@@ -80,6 +107,35 @@ static void transaction(void)
 #endif
   CHECK(stable[20*512+7]==byte && stable[(20+CACHE_SECTORS)*512+1]==byte);
 }
+static void cache_lifetime(void)
+{
+  uint tags[INSTALL_CACHE_SECTORS];
+  for(uint i=0;i<NELEM(tags);i++) tags[i]=NELEM(tags)-i;
+  sector_sort(tags,0);
+  sector_sort(tags,1);
+  sector_sort(tags,NELEM(tags));
+  for(uint i=0;i<NELEM(tags);i++) CHECK(tags[i]==i+1);
+  reset();
+  disks[INSTALLDEV]=disks[ROOTDEV];
+  volume=&disks[INSTALLDEV]; volume->dev=INSTALLDEV;
+  for(int i=0;i<(int)INSTALL_CACHE_PAGES;i++){
+    cache_fail=i;
+    install_cache_alloc();
+    CHECK(!install_cache_ready && !cache_count && cache_slots()==CACHE_SECTORS);
+  }
+  uchar byte=0x19, out=0;
+  CHECK(diskio(20,0,&byte,1,1)==0);
+  CHECK(diskio(20,0,&out,1,0)==0 && out==byte);
+  CHECK(flush_pending()==0 && diskflush(INSTALLDEV)==0 && stable[20*512]==byte);
+  cache_fail=-1;
+  install_cache_alloc();
+  CHECK(install_cache_ready && cache_count==INSTALL_CACHE_PAGES && cache_slots()==INSTALL_CACHE_SECTORS);
+  for(uint i=0;i<INSTALL_CACHE_SECTORS;i++) CHECK(!cache_at(i)->valid && !cache_at(i)->pending);
+  install_cache_release();
+  install_cache_release();
+  CHECK(!cache_count && cache_slots()==CACHE_SECTORS);
+  puts("installer cache allocation rollback fallback release and sector ordering passed");
+}
 static void install_checkpoints(void)
 {
   uchar b=0xcc;
@@ -87,6 +143,8 @@ static void install_checkpoints(void)
   disks[INSTALLDEV]=disks[ROOTDEV];
   memset(&disks[ROOTDEV],0,sizeof(disks[ROOTDEV]));
   volume=&disks[INSTALLDEV]; volume->dev=INSTALLDEV;
+  install_cache_alloc();
+  CHECK(install_cache_ready);
   installino=1;
   for(uint i=1;i<INSTALL_CHECKPOINT_OPS;i++){
     volume=&disks[INSTALLDEV];
@@ -109,6 +167,8 @@ static void install_checkpoints(void)
   disks[INSTALLDEV]=disks[ROOTDEV];
   memset(&disks[ROOTDEV],0,sizeof(disks[ROOTDEV]));
   volume=&disks[INSTALLDEV]; volume->dev=INSTALLDEV;
+  install_cache_alloc();
+  CHECK(install_cache_ready);
   for(uint i=0;i<6;i++){
     CHECK(diskio(20+i*128,0,data,sizeof(data),1)==0);
     ext2checkpoint();
@@ -118,6 +178,8 @@ static void install_checkpoints(void)
   CHECK(ext2sync()==0 && flushes==5);
   for(uint i=0;i<6;i++) CHECK(!memcmp(stable+(20+i*128)*512,data,sizeof(data)));
   installino=0;
+  install_cache_release();
+  CHECK(!cache_count);
   puts("installer checkpoint grouping and explicit synchronization passed");
 }
 static void file_workload(void)
@@ -469,7 +531,7 @@ int main(void)
   CHECK(ext2sync()<0 && disks[ROOTDEV].faulted);
   CHECK(!memcmp(stable,original,sizeof(after)));
   printf("ext2 buffered writes: %d crash boundaries; %d flushes, %d write commands for 64 KiB and collision; flush failure rejected\n",tested,successful_flushes,successful_writes);
-  failflush=0; install_checkpoints();
+  failflush=0; cache_lifetime(); install_checkpoints();
   file_workload();
 #ifdef TEST_ROCKFS
   reset();

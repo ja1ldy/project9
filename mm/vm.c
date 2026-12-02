@@ -2,6 +2,7 @@
 
 #include "param.h"
 #include "types.h"
+#include "kassert.h"
 #include "defs.h"
 #include "x86.h"
 #include "memlayout.h"
@@ -21,6 +22,7 @@ _Static_assert(PHYSTOP <= IO_VIRT - KERNBASE, "direct map overlaps mmio");
 _Static_assert(PHYSTOP <= 0x7fffffff, "memory byte count exceeds int");
 extern char data[];  // defined by kernel.ld
 pde_t *kpgdir;  // for use in scheduler()
+static int kmapsealed;
 
 // Set up CPU's kernel segment descriptors.
 // run once on entry on each cpu
@@ -60,12 +62,11 @@ walkpgdir(pde_t *pgdir, const void *va, int alloc)
   } else {
     if(!alloc || (pgtab = (pte_t*)kalloc()) == 0)
       return 0;
-    // Make sure all those PTE_P bits are zero.
+    /* start with no present mappings */
     memset(pgtab, 0, PGSIZE);
-    // The permissions here are overly generous, but they can
-    // be further restricted by the permissions in the page table
-    // entries if necessary
-    *pde = V2P(pgtab) | PTE_P | PTE_W | PTE_U;
+    /* user page permissions are further restricted by individual ptes */
+    *pde = V2P(pgtab) | PTE_P | PTE_W |
+           ((uptr)va < KERNBASE ? PTE_U : 0);
   }
   return &pgtab[PTX(va)];
 }
@@ -80,7 +81,7 @@ mappages(pde_t *pgdir, void *va, uint size, uint pa, int perm)
   pte_t *pte;
 
   if(!size || size-1 > ~(uptr)0-(uptr)va || (pa & (PGSIZE-1)) ||
-     ((perm & PTE_U) && ((uptr)va >= KERNBASE || size > KERNBASE-(uptr)va)))
+     !kmapallowed((uptr)va, size, perm, kmapsealed))
     return -1;
   if((uptr)va < KSTACK_END && (uptr)va + size - 1 >= KSTACK_VIRT)
     return -1;
@@ -130,7 +131,7 @@ struct kmap {
   int perm;
 };
 
-// boot discovers a few mmio ranges which every page table needs
+// boot discovers mmio ranges before sealing the shared supervisor tables
 static struct kmap io[64];
 static uint iomaps;
 static uptr iobase = KSTACK_END;
@@ -150,7 +151,7 @@ iomap(uint pa, uint bytes)
   for(k = io; k < io + iomaps; k++)
     if(pa >= k->phys_start && pa + bytes <= k->phys_end)
       return (char*)k->virt + pa - k->phys_start;
-  if(iomaps == NELEM(io) || size > FB_VIRT - iobase ||
+  if(kmapsealed || iomaps == NELEM(io) || size > FB_VIRT - iobase ||
      mappages(kpgdir, (void*)iobase, size, start, PTE_W|PTE_PWT|PTE_PCD) < 0)
     return 0;
   io[iomaps++] = (struct kmap){ (void*)iobase, start, start+size, PTE_W|PTE_PWT|PTE_PCD };
@@ -174,16 +175,16 @@ setupkvm(void)
   if((pgdir = (pde_t*)kalloc()) == 0)
     return 0;
   memset(pgdir, 0, PGSIZE);
+  if(kpgdir){
+    KASSERT(kmapsealed);
+    kmapattach(pgdir, kpgdir);
+    return pgdir;
+  }
   if (physlimit > PHYSTOP || P2V(physlimit) > (void*)IO_VIRT)
     panic("physical memory overlaps MMIO");
   for(k = kmap; k < &kmap[NELEM(kmap)]; k++)
     if(mappages(pgdir, k->virt, k->phys_end - k->phys_start,
                 (uint)k->phys_start, k->perm) < 0) {
-      freevm(pgdir);
-      return 0;
-    }
-  for(k = io; k < io + iomaps; k++)
-    if(mappages(pgdir, k->virt, k->phys_end - k->phys_start, k->phys_start, k->perm) < 0){
       freevm(pgdir);
       return 0;
     }
@@ -204,6 +205,14 @@ kvmalloc(void)
   if(!kpgdir)
     panic("cannot map kernel");
   switchkvm();
+}
+
+/* all pci and acpi mappings must exist before the first process */
+void
+kvmseal(void)
+{
+  KASSERT(kpgdir && !kmapsealed);
+  kmapsealed = 1;
 }
 
 // Switch h/w page table register to the kernel-only page table,
@@ -334,6 +343,7 @@ deallocuvm(pde_t *pgdir, uint oldsz, uint newsz)
   uint a, pa, entry;
   uint i;
 
+  KASSERT(oldsz <= KERNBASE && newsz <= KERNBASE);
   if(newsz >= oldsz)
     return oldsz;
 
@@ -373,10 +383,12 @@ deallocuvm(pde_t *pgdir, uint oldsz, uint newsz)
 void
 freevm(pde_t *pgdir)
 {
-  if(pgdir == 0)
-    panic("freevm: no pgdir");
+  KASSERT(pgdir && pgdir != kpgdir);
   deallocuvm(pgdir, KERNBASE, 0);
-  kstackdetach(pgdir);
+  if(kpgdir)
+    kmapdetach(pgdir, kpgdir);
+  else
+    kstackdetach(pgdir);
   for(uint i = 0; i < NPDENTRIES; i++){
     if(pgdir[i] & PTE_P){
       char * v = P2V(PTE_ADDR(pgdir[i]));
@@ -393,6 +405,7 @@ clearpteu(pde_t *pgdir, char *uva)
 {
   pte_t *pte;
 
+  KASSERT((uptr)uva < KERNBASE);
   pte = walkpgdir(pgdir, uva, 0);
   if(pte == 0)
     panic("clearpteu");
@@ -405,6 +418,7 @@ userreadonly(pde_t *pgdir, uint start, uint end)
 {
   uint va;
 
+  KASSERT(start <= end && end <= KERNBASE);
   for(va = start; va < end; va += PGSIZE){
     pte_t *pte = walkpgdir(pgdir, (char*)(uptr)va, 0);
     if(pte)
@@ -421,6 +435,7 @@ copyrange(pde_t *to, pde_t *from, uint start, uint end, int sparse)
   uint va;
   char *mem;
 
+  KASSERT(start <= end && end <= KERNBASE);
   for(va = start; va < end; va += PGSIZE){
     pte = walkpgdir(from, (void*)(uptr)va, 0);
     if(!pte || !(*pte & PTE_P)){

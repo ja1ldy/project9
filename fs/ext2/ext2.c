@@ -1,6 +1,7 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
 #include "types.h"
+#include "mmu.h"
 #include "defs.h"
 #include "fs.h"
 #include "stat.h"
@@ -93,7 +94,10 @@ struct volume {
 };
 
 static struct volume disks[INSTALLDEV+1];
-static struct sectorbuf install_cache[INSTALL_CACHE_SECTORS];
+#define CACHE_PER_PAGE (PGSIZE / sizeof(struct sectorbuf))
+#define INSTALL_CACHE_PAGES ((INSTALL_CACHE_SECTORS + CACHE_PER_PAGE - 1) / CACHE_PER_PAGE)
+static struct sectorbuf *install_cache[INSTALL_CACHE_PAGES];
+static int install_cache_ready;
 static struct volume *volume;
 static struct ext2stats stats;
 static uint mountino, shadowino, installino;
@@ -130,12 +134,55 @@ clockseconds(void)
   return rtcgettime(&t) == 0 ? t.tv_sec : 0;
 }
 
+/* all cache lifetime changes occur under the ext2 lock or a frozen filesystem */
+static void
+install_cache_release(void)
+{
+  install_cache_ready = 0;
+  for(uint i = 0; i < NELEM(install_cache); i++){
+    if(install_cache[i]){
+      kfree((char*)install_cache[i]);
+      install_cache[i] = 0;
+    }
+  }
+}
+
+static void
+install_cache_alloc(void)
+{
+  install_cache_release();
+  for(uint i = 0; i < NELEM(install_cache); i++){
+    install_cache[i] = (struct sectorbuf*)kalloc();
+    if(!install_cache[i]){
+      install_cache_release();
+      return;
+    }
+    memset(install_cache[i], 0, PGSIZE);
+  }
+  install_cache_ready = 1;
+}
+
+static uint
+cache_slots(void)
+{
+  return volume->dev == INSTALLDEV && install_cache_ready ?
+         INSTALL_CACHE_SECTORS : CACHE_SECTORS;
+}
+
+static struct sectorbuf *
+cache_at(uint slot)
+{
+  if(volume->dev == INSTALLDEV && install_cache_ready)
+    return &install_cache[slot / CACHE_PER_PAGE][slot % CACHE_PER_PAGE];
+  return &volume->cache[slot];
+}
+
 static struct sectorbuf *
 cached(uint sector)
 {
-  if(volume->dev == INSTALLDEV)
-    return &install_cache[sector % NELEM(install_cache)];
-  return &volume->cache[sector % NELEM(volume->cache)];
+  if(volume->dev == INSTALLDEV && install_cache_ready)
+    return cache_at(sector % INSTALL_CACHE_SECTORS);
+  return &volume->cache[sector % CACHE_SECTORS];
 }
 
 static int
@@ -153,6 +200,36 @@ remember(struct sectorbuf *entry, uint sector, const uchar *data)
   entry->pending = 0;
 }
 
+/* bound the ordering work even when every installer slot is dirty */
+static void
+sector_sift(uint *sectors, uint root, uint n)
+{
+  while(root < n / 2){
+    uint child = root * 2 + 1, value;
+    if(child + 1 < n && sectors[child] < sectors[child+1])
+      child++;
+    if(sectors[root] >= sectors[child])
+      break;
+    value = sectors[root];
+    sectors[root] = sectors[child];
+    sectors[child] = value;
+    root = child;
+  }
+}
+
+static void
+sector_sort(uint *sectors, uint n)
+{
+  for(uint i = n / 2; i; i--)
+    sector_sift(sectors, i-1, n);
+  while(n > 1){
+    uint value = sectors[--n];
+    sectors[n] = sectors[0];
+    sectors[0] = value;
+    sector_sift(sectors, 0, n);
+  }
+}
+
 // the ext2 lock protects the shared staging buffers
 static int
 flush_pending(void)
@@ -163,21 +240,15 @@ flush_pending(void)
 
   if(volume->faulted)
     return -1;
-  struct sectorbuf *cache = volume->dev == INSTALLDEV ? install_cache : volume->cache;
-  uint slots = volume->dev == INSTALLDEV ? NELEM(install_cache) : NELEM(volume->cache);
+  uint slots = cache_slots();
   for(uint i = 0; i < slots; i++){
-    struct sectorbuf *e = &cache[i];
-    if(e->pending){
-      uint j = n++;
-      while(j && sectors[j-1] > e->tag){
-        sectors[j] = sectors[j-1];
-        j--;
-      }
-      sectors[j] = e->tag;
-    }
+    struct sectorbuf *e = cache_at(i);
+    if(e->pending)
+      sectors[n++] = e->tag;
   }
   if(!n)
     return 0;
+  sector_sort(sectors, n);
   // no home sector may change before its undo record is durable
   if(p9journal_beforev(&volume->journal, volume->dev, sectors, n) < 0)
     goto fault;
@@ -653,9 +724,9 @@ attach(uint dev)
   volume = &disks[dev];
   memset(volume, 0, sizeof(*volume));
   volume->dev = dev;
-  if(dev == INSTALLDEV)
-    memset(install_cache, 0, sizeof(install_cache));
   volume->capacity = diskprobe(dev);
+  if(dev == INSTALLDEV && volume->capacity)
+    install_cache_alloc();
   if(!volume->capacity){
     result = 0;
   } else if((dev == ROOTDEV || dev == INSTALLDEV) &&
@@ -669,6 +740,8 @@ attach(uint dev)
       volume->writable = 0;
     if(diskreadonly(dev)){
       if(!volume->writable){
+        if(dev == INSTALLDEV)
+          install_cache_release();
         releasesleep(&lock);
         return -1;
       }
@@ -677,6 +750,8 @@ attach(uint dev)
     vfs_bind(dev, &ext2_ops);
     result = 1;
   }
+  if(dev == INSTALLDEV && (result != 1 || !volume->writable))
+    install_cache_release();
   releasesleep(&lock);
   return result;
 }
@@ -878,6 +953,9 @@ ext2installunmount(void)
     return -P9_EBUSY;
   installino = 0;
   vfs_unbind(INSTALLDEV);
+  acquiresleep(&lock);
+  install_cache_release();
+  releasesleep(&lock);
   diskdetach();
   return 0;
 }

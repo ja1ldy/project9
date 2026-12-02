@@ -148,6 +148,7 @@ main(void)
     kinit2(P2V(BOOT_MAP_LIMIT), P2V(physlimit));
   cprintf("mem: physical page allocator ready, %d KiB free\n", freemem() / 1024);
   pciinit();
+  kvmseal();
   cprintf("init: creating first user process\n");
   userinit();      // first user process
   mpmain();        // finish this processors setup

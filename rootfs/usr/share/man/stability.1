@@ -3,11 +3,18 @@ stability - exercise kernel resource limits
 
 SYNOPSIS
     stability
+    stability perf
 
 DESCRIPTION
     Check that system calls reject invalid arguments and that
     memory, process slots, and filesystem space are reusable after
     exhaustion. Run in a quiet guest with a disposable disk image.
+
+    The perf mode reports the additional allocator use of a live fork,
+    elapsed 100 Hz ticks for fork/wait, fork/exec/wait, heap page cycles
+    and pipe loopback, and the free memory delta. It does not perform
+    disk throughput or graphical benchmarks. Repeat runs under matching
+    guest configurations and compare medians.
 
 FILES
     /tmp/stability   Temporary directory for the full-disk check.
