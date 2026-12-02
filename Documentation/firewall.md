@@ -23,6 +23,12 @@ stops that startup script without replacing the policy. The configuration
 must be a regular root-owned file, not group/other writable, and cannot
 be a final-component symbolic link. Maximum length is 4096 bytes.
 
+Startup services run asynchronously with standard input detached from the
+console and output appended to the private root-owned `/var/rc.log`.
+If the log cannot be opened safely, init warns before login and discards
+service output. DHCP renewal does not delay login. Use `pfctl -s` to
+inspect the live policy; startup diagnostics are in the log.
+
 Rules have this syntax, with an optional decimal destination port for TCP
 or UDP. There are at most 32 rules. `#` starts a comment. Last match wins.
 An empty ruleset restores the enabled defaults.

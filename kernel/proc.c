@@ -122,14 +122,15 @@ allocatepid(void)
 }
 
 void
-setprocimage(const char *name, char **argv)
+setprocimage(const char *name, char **argv, int elevate)
 {
   struct proc *p = myproc();
   int len = 0;
   acquire(&ptable.lock);
   p->suid = p->uid;
   p->sgid = p->gid;
-  p->credchanged = !creduniform(p);
+  /* hide the new layout before a privileged exec publishes its stack */
+  p->credchanged = elevate || !creduniform(p);
   safestrcpy(p->name, name, sizeof p->name);
   memset(p->argvdata, 0, PROCARGV_MAX);
   for(int i = 0; argv[i]; i++){
@@ -155,11 +156,7 @@ procargvsnapshot(int pid, char *out, int size)
   EACH_PROC(p){
     if(p->pid != pid || p->state == UNUSED || p->state == EMBRYO || p->state == ZOMBIE)
       continue;
-    if(p != self && (p->uid != self->uid || p->ruid != self->ruid ||
-       p->suid != self->suid || p->gid != self->gid || p->rgid != self->rgid ||
-       p->sgid != self->sgid || p->credchanged || !creduniform(p) ||
-       !creduniform(self) || p->ngroups != self->ngroups ||
-       memcmp(p->groups, self->groups, sizeof(p->groups))))
+    if(!credinspect(self, p))
       result = -P9_EACCES;
     else if(!p->argvlen)
       result = -P9_ENOENT;
@@ -918,7 +915,7 @@ procsnapshot(struct procinfo *out, int limit)
     [EMBRYO] = 'I', [SLEEPING] = 'S', [STOPPED] = 'T',
     [RUNNABLE] = 'R', [RUNNING] = 'R', [ZOMBIE] = 'Z'
   };
-  struct proc *p;
+  struct proc *p, *self = myproc();
   int count = 0;
 
   acquire(&ptable.lock);
@@ -933,7 +930,8 @@ procsnapshot(struct procinfo *out, int limit)
     out->pgid = p->pgid;
     out->uid = p->uid;
     out->gid = p->gid;
-    out->size = p->sz;
+    /* the virtual size includes the randomized stack gap */
+    out->size = !self->uid || credinspect(self, p) ? p->sz : 0;
     out->state = states[p->state];
     safestrcpy(out->name, p->name, sizeof(out->name));
     out++;

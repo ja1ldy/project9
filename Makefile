@@ -658,6 +658,12 @@ check-ext2-buffer:
 check-x11-console:
 	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/x11-console-test.py
 
+.PHONY: check-init-services
+check-init-services:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -ffunction-sections -fdata-sections -iquote include tools/init-services-test.c -Wl,--gc-sections -o $(BUILD)/init-services-test
+	$(Q)$(BUILD)/init-services-test
+
 check-x11-cleanup:
 	$(Q)mkdir -p $(BUILD)
 	$(Q)$(HOSTCC) -O2 -Wall -Wextra -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/x11-cleanup-test.c -Wl,--gc-sections -o $(BUILD)/x11-cleanup-test
@@ -887,3 +893,8 @@ check-firewall: check-ipv4
 	$(Q)$(BUILD)/pfctl-test
 	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/pf-syscall-test.c -Wl,--gc-sections -o $(BUILD)/pf-syscall-test
 	$(Q)$(BUILD)/pf-syscall-test
+
+.PHONY: check-kernel-hardening
+check-kernel-hardening: check-exec-security check-resource check-core-registers
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -Iinclude tools/smep-test.c -o $(BUILD)/smep-test
+	$(Q)$(BUILD)/smep-test

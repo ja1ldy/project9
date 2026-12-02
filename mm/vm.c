@@ -566,7 +566,7 @@ userpage(pde_t *pgdir, uint addr, int write)
   pte_t *pte;
 
   if(addr >= KERNBASE
-     || (pgdir[PDX(addr)] & need) != need
+     || (pgdir[PDX(addr)] & (need | PTE_PS)) != need
     )
     return 0;
   pte = walkpgdir(pgdir, (void*)(uptr)addr, 0);
@@ -580,10 +580,11 @@ uva2ka(pde_t *pgdir, char *uva)
 {
   pte_t *pte;
 
-  pte = walkpgdir(pgdir, uva, 0);
-  if(!pte || (*pte & PTE_P) == 0 || (*pte & PTE_DEVICE))
+  if((uptr)uva >= KERNBASE ||
+     (pgdir[PDX(uva)] & (PTE_P | PTE_U | PTE_PS)) != (PTE_P | PTE_U))
     return 0;
-  if((*pte & PTE_U) == 0)
+  pte = walkpgdir(pgdir, uva, 0);
+  if(!pte || (*pte & (PTE_P | PTE_U | PTE_DEVICE)) != (PTE_P | PTE_U))
     return 0;
   return (char*)P2V(PTE_ADDR(*pte));
 }

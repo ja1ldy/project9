@@ -24,6 +24,13 @@ independent audit. Root-controlled raw Ethernet is outside its scope.
 TCP and automatically assigned UDP ports need trusted entropy; DHCP can
 bootstrap before entropy is ready.
 
+Update 20 enables supervisor-mode execution prevention (SMEP) per CPU
+when CPUID advertises it, rejects writable-executable ELF load segments,
+and leaves ELF segment holes unmapped. Process inspection hides exact
+virtual sizes from unrelated unprivileged callers. These changes do not
+implement NX, full W^X, SMAP, KASLR or speculative-execution mitigations.
+See [Update 20](Documentation/stability-update-20.md) for the limits.
+
 Report a suspected vulnerability privately to a maintainer if possible. Do
 not include passwords, private keys, entropy seeds or real user data in a
 report. Include the source revision, affected component, reproduction steps,

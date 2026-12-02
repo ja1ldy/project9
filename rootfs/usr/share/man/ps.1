@@ -9,7 +9,10 @@ DESCRIPTION
     active processes. Supply process IDs to select particular rows.
 
     The columns are process ID, parent ID, process group, user ID,
-    group ID, state, address space size in bytes, and command name.
+    group ID, state, virtual address space size in bytes, and command name.
+    SIZE is a virtual high-water mark, not resident memory. Root can see
+    all sizes; an unprivileged caller sees its own size and those of
+    compatible credential identities. Other sizes are reported as zero.
     R is runnable or running, S is sleeping, T is stopped, and Z is
     a zombie waiting to be collected.
 

@@ -83,6 +83,7 @@ Use matched archives and installation media from the same release.
 - Real, effective and saved credentials, supplementary groups and restricted native `doas`.
 - Opt-in kernel syscall restrictions with [pledge](Documentation/pledge.md), including IPv4 and Unix-domain socket promises, and [unveil](Documentation/unveil.md) regular-file object restrictions.
 - Compiler stack canaries, kernel stack guard pages, stack and mmap randomization, and POSIX signal restart for supported blocking operations.
+- CPUID-gated SMEP on supported CPUs, sparse validated ELF loading, rejection of writable-executable ELF segments, and restricted process layout disclosure.
 
 The i386 kernel has a 1984 MiB non-PAE direct-map ceiling. The default
 instruction baseline is i486. Hardware support is limited;
@@ -111,8 +112,10 @@ Update 18 passed host and QEMU security regressions and the maintainer
 reported successful ThinkPad SL510 desktop and system tests. Update 19
 retains the original PKSH interpreter with selected oksh-derived behavior.
 Run `make check-pksh check-pksh-tilde check-pksh-interpreter` on the host
-and `pksh /usr/share/doc/pksh/smoke.sh` on a disposable guest. Native
-Update 19 runtime qualification remains pending.
+and `pksh /usr/share/doc/pksh/smoke.sh` on a disposable guest. The maintainer reported successful native smoke, job control, libc, SMP,
+firewall, desktop and reboot tests in QEMU and on the SL510. Update 20
+adds kernel hardening; native qualification of this increment is pending.
+Run `make check-kernel-hardening check-sandbox` and `libctest execsecurity`.
 
 See [testing](Documentation/testing.md) for additional regressions.
 
@@ -126,7 +129,7 @@ See [testing](Documentation/testing.md) for additional regressions.
 | Userspace | [Accounts](Documentation/accounts.md), [shell](Documentation/userland.md), [libc](Documentation/libc.md), [terminal](Documentation/tty.md) |
 | Desktop | [X11](Documentation/desktop.md), [Window Maker](Documentation/windowmaker.md), [NetSurf](Documentation/netsurf.md) |
 | Tests and measurements | [Testing](Documentation/testing.md), [benchmarks](Documentation/benchmarks.md), [build diagnostics](Documentation/build-warnings.md) |
-| Stability development | [Update 19](Documentation/stability-update-19.md), [Update 18](Documentation/stability-update-18.md), [Update 17](Documentation/stability-update-17.md), [Update 16](Documentation/stability-update-16.md), [Update 15](Documentation/stability-update-15.md), [Update 14](Documentation/stability-update-14.md), [Update 13](Documentation/stability-update-13.md), [Update 12](Documentation/stability-update-12.md), [Update 11](Documentation/stability-update-11.md), [Update 10](Documentation/stability-update-10.md), [unveil](Documentation/unveil.md), [Update 9](Documentation/stability-update-9.md), [Update 8](Documentation/stability-update-8.md), [Update 7](Documentation/stability-update-7.md), [Update 6](Documentation/stability-update-6.md), [Update 5](Documentation/stability-update-5.md), [Update 4](Documentation/stability-update-4.md) |
+| Stability development | [Update 20](Documentation/stability-update-20.md), [Update 19](Documentation/stability-update-19.md), [Update 18](Documentation/stability-update-18.md), [Update 17](Documentation/stability-update-17.md), [Update 16](Documentation/stability-update-16.md), [Update 15](Documentation/stability-update-15.md), [Update 14](Documentation/stability-update-14.md), [Update 13](Documentation/stability-update-13.md), [Update 12](Documentation/stability-update-12.md), [Update 11](Documentation/stability-update-11.md), [Update 10](Documentation/stability-update-10.md), [unveil](Documentation/unveil.md), [Update 9](Documentation/stability-update-9.md), [Update 8](Documentation/stability-update-8.md), [Update 7](Documentation/stability-update-7.md), [Update 6](Documentation/stability-update-6.md), [Update 5](Documentation/stability-update-5.md), [Update 4](Documentation/stability-update-4.md) |
 | Development | [Contributing](CONTRIBUTING.md), [style](STYLE.md), [AI policy](AI-POLICY.md), [security](SECURITY.md) |
 
 Project9 contributions are licensed under ISC. The xv6 base and imported

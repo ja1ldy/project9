@@ -5,7 +5,7 @@
 
 struct procinfo {
   int pid, ppid, pgid, uid, gid;
-  unsigned int size;
+  unsigned int size; /* virtual size or zero when hidden */
   char state;
   char name[16];
 };

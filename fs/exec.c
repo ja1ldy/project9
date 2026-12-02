@@ -123,7 +123,8 @@ image_header(struct inode *ip, struct image *image)
   } else {
     return 0;
   }
-  return image->phoff <= file.size && image->phnum <= (file.size-image->phoff) / image->phsize;
+  return image->phnum && image->phnum <= EXEC_PHNUM_MAX &&
+         image->phoff <= file.size && image->phnum <= (file.size-image->phoff) / image->phsize;
 }
 
 static int
@@ -273,18 +274,15 @@ execimage(char *path, char **argv, char **envp, int scripts, int elevate)
       goto bad;
     if(ph.type != ELF_PROG_LOAD)
       continue;
-    if(ph.memsz < ph.filesz)
+    if(!execsegmentvalid(&ph, sz, image.file.size))
       goto bad;
     if(!ph.memsz)
       continue;
-    if(ph.vaddr < sz || ph.vaddr % PGSIZE ||
-       ph.vaddr >= FILEMAP_BASE || ph.memsz >= FILEMAP_BASE - ph.vaddr ||
-       ph.off > image.file.size || ph.filesz > image.file.size - ph.off)
-      goto bad;
     if((ph.flags & ELF_PROG_FLAG_EXEC) &&
        image.entry >= ph.vaddr && image.entry - ph.vaddr < ph.filesz)
       entry_ok = 1;
-    if((sz = allocuvm(pgdir, sz, ph.vaddr + ph.memsz)) == 0)
+    /* leave holes between load segments unmapped */
+    if((sz = allocuvm(pgdir, ph.vaddr, ph.vaddr + ph.memsz)) == 0)
       goto bad;
     if(loaduvm(pgdir, (char*)(uptr)ph.vaddr, ip, image.file.offset + ph.off, ph.filesz) < 0)
       goto bad;
@@ -343,7 +341,7 @@ execimage(char *path, char **argv, char **envp, int scripts, int elevate)
     savedargv[i] = page + start;
   }
   savedargv[i] = 0;
-  setprocimage(last, savedargv);
+  setprocimage(last, savedargv, elevate);
 
   // replace the old address space once the new image is ready
   fbunmapuser(curproc);

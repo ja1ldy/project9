@@ -46,6 +46,30 @@ int main(void)
   CHECK(credset(&p, 0, -1, 123, -1, CRED_LEGACY) == 0);
   CHECK(p.ruid == 123 && p.uid == 123 && p.suid == 123 && p.gid == 123 &&
         p.rgid == 123 && p.sgid == 123);
+  other = p;
+  other.credchanged = 0;
+  CHECK(credinspect(&p, &other) && credinspect(&p, &p));
+  other.credchanged = 1;
+  CHECK(!credinspect(&p, &other) && credinspect(&other, &other));
+  other.credchanged = 0;
+  other.suid = 0;
+  CHECK(!credinspect(&p, &other));
+  other.suid = other.uid = other.ruid = 124;
+  CHECK(!credinspect(&p, &other));
+  other = p;
+  other.credchanged = 0;
+  other.ngroups = 1;
+  other.groups[0] = 9;
+  CHECK(!credinspect(&p, &other));
+  p.ngroups = 1;
+  p.groups[0] = 9;
+  CHECK(credinspect(&p, &other));
+  other.groups[0] = 10;
+  CHECK(!credinspect(&p, &other));
+  other.groups[0] = 9;
+  other.gid = 1;
+  CHECK(!credinspect(&p, &other));
+  puts("credential inspection isolation and same-identity tests passed");
   puts("credential transitions atomic rejection signal permissions and legacy compatibility tests passed");
   return 0;
 }

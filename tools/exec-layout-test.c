@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "filemap.h"
 #include "exec_layout.h"
+#include "elf.h"
 
 extern int puts(const char *);
 extern void abort(void) __attribute__((noreturn));
@@ -37,6 +38,32 @@ main(void)
   maps[1].length = FB_USER - FILEMAP_BASE - 2 * PGSIZE;
   CHECK(!execmapfind(maps, 2, PGSIZE, 0));
   CHECK(!execmapfind(maps, 2, 0, 0));
+  struct proghdr ph = {ELF_PROG_LOAD, 64, 0x10000000, 0, 16, PGSIZE,
+                       ELF_PROG_FLAG_READ | ELF_PROG_FLAG_EXEC, 1};
+  CHECK(execsegmentvalid(&ph, 0, 80));
+  CHECK(execsegmentvalid(&ph, PGSIZE, 80));
+  CHECK(!execsegmentvalid(&ph, ph.vaddr+1, 80));
+  CHECK(!execsegmentvalid(&ph, 0, 79));
+  ph.flags |= ELF_PROG_FLAG_WRITE;
+  CHECK(!execsegmentvalid(&ph, 0, 80));
+  ph.flags &= ~ELF_PROG_FLAG_EXEC;
+  CHECK(execsegmentvalid(&ph, 0, 80));
+  ph.vaddr++;
+  CHECK(!execsegmentvalid(&ph, 0, 80));
+  ph.vaddr = FILEMAP_BASE-PGSIZE;
+  CHECK(!execsegmentvalid(&ph, 0, 80));
+  ph.memsz = PGSIZE-1;
+  CHECK(execsegmentvalid(&ph, 0, 80));
+  ph.memsz = ~0U;
+  CHECK(!execsegmentvalid(&ph, 0, 80));
+  ph.memsz = 15;
+  CHECK(!execsegmentvalid(&ph, 0, 80));
+  ph.memsz = ph.filesz = 0;
+  CHECK(execsegmentvalid(&ph, 0, 80));
+  ph.memsz = 1;
+  ph.off = ~0U;
+  CHECK(!execsegmentvalid(&ph, 0, 80));
+  puts("ELF segment permissions sparse layout alignment range and overflow tests passed");
   puts("exec stack and mmap randomization boundaries collision fallback and canary derivation tests passed");
   return 0;
 }

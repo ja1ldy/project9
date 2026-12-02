@@ -22,6 +22,10 @@ The IPv4 flow filter is enabled by default. Root can inspect it with
 pfctl -s and load /etc/pf.conf with pfctl -f /etc/pf.conf. New inbound
 services need explicit rules; this is not a complete PF implementation.
 
+SMEP is enabled on CPUs that advertise it. Older CPUs retain the existing
+paging protections. The ps SIZE column is zero when an unrelated process
+layout is hidden from an unprivileged caller.
+
 EXT2 is the default filesystem; RockFS is experimental. Use rfsinfo to
 inspect a mounted RockFS volume. Use fsck.rfs only on an inactive volume.
 Use sync and poweroff for a clean shutdown. The /install entry point is

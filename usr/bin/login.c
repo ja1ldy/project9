@@ -58,7 +58,7 @@ main(void)
       sleep(100);
       exit();
     }
-    printf(1, "First boot. Set the root password at the console.\n");
+    printf(1, "First boot. Set the root password at the console.\nPassword input is hidden. Enter 12 to 96 characters.\n");
     if(newpassword(password) == 0 &&
        account(ACCOUNT_SETUP, "root", "", password) == 0){
       scrub(password, sizeof(password));

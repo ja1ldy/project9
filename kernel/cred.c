@@ -28,6 +28,18 @@ creduniform(struct proc *p)
 }
 
 int
+credinspect(struct proc *self, struct proc *target)
+{
+  return self == target ||
+         (target->uid == self->uid && target->ruid == self->ruid &&
+          target->suid == self->suid && target->gid == self->gid &&
+          target->rgid == self->rgid && target->sgid == self->sgid &&
+          !target->credchanged && creduniform(target) && creduniform(self) &&
+          target->ngroups == self->ngroups &&
+          !memcmp(target->groups, self->groups, sizeof(target->groups)));
+}
+
+int
 credsignal(struct proc *sender, struct proc *target)
 {
   return !sender->uid || sender->ruid == target->ruid ||

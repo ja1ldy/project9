@@ -12,6 +12,7 @@
 #define CR0_PG          0x80000000      // paging
 
 #define CR4_PSE         0x00000010      // page size extension
+#define CR4_SMEP        0x00100000
 
 // various segment selectors
 #define SEG_KCODE 1  // kernel code

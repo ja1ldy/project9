@@ -43,6 +43,84 @@ clear_x11_socket(void)
 }
 
 
+static int
+service_log(void)
+{
+  const char *path = "/var/rc.log";
+  struct statx st;
+  char target[1];
+  int fd, mask;
+
+  if(readlink("/var", target, sizeof target) >= 0 ||
+     statx("/var", &st) < 0 || st.st.type != T_DIR || st.uid || (st.mode & 022))
+    return -1;
+  fd = open(path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK);
+  if(fd < 0){
+    mask = umask(077);
+    fd = open(path, O_WRONLY | O_APPEND | O_CREATE | O_EXCL | O_NOFOLLOW);
+    umask(mask);
+  }
+  if(fd < 0)
+    return -1;
+  if(fstatx(fd, &st) < 0 || st.st.type != T_FILE || st.uid ||
+     st.st.nlink != 1 || (st.mode & 077)){
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+static int
+service_stdio(int input, int output)
+{
+  int ok = dup2(input, 0) == 0 && dup2(output, 1) == 1 &&
+           dup2(output, 2) == 2;
+  close(input);
+  if(output != input)
+    close(output);
+  return ok ? 0 : -1;
+}
+
+static void
+start_services(void)
+{
+  int input = open("/dev/null", O_RDWR | O_NOFOLLOW);
+  int output, pid;
+
+  if(input < 0){
+    printf(2, "init: cannot detach startup services from console\n");
+    return;
+  }
+  output = service_log();
+  if(output < 0){
+    printf(2, "init: cannot open secure /var/rc.log, discarding service output\n");
+    output = input;
+  }
+  /* dhcp may stay alive for the entire boot */
+  pid = fork();
+  if(pid == 0){
+    char *rcargv[]={"sh","/etc/rc",0};
+    char *netargv[]={"netstart",0};
+    int fd;
+
+    if(service_stdio(input, output) < 0)
+      exit();
+    fd = open("/etc/rc", O_RDONLY);
+    if(fd >= 0){
+      close(fd);
+      exec("/bin/sh",rcargv);
+      printf(2, "init: cannot start /etc/rc\n");
+    }
+    exec("/bin/netstart",netargv);
+    exit();
+  }
+  close(input);
+  if(output != input)
+    close(output);
+  if(pid < 0)
+    printf(2, "init: cannot fork startup services\n");
+}
+
 int
 main(void)
 {
@@ -94,18 +172,7 @@ main(void)
   chmod("/dev/em0", 0600);
   mknod("/dev/re0", DEV_NET, 1);
   chmod("/dev/re0", 0600);
-  if(fork()==0){
-    char *rcargv[]={"sh","/etc/rc",0};
-    char *netargv[]={"netstart",0};
-    int fd = open("/etc/rc", O_RDONLY);
-    if(fd >= 0){
-      close(fd);
-      exec("/bin/sh",rcargv);
-      printf(2, "init: cannot start /etc/rc\n");
-    }
-    exec("/bin/netstart",netargv);
-    exit();
-  }
+  start_services();
 
   if(usbquery(0) > 0){
     char path[] = "/dev/usb0";

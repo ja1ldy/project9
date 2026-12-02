@@ -13,6 +13,8 @@
 #include <project9/ip4.h>
 #include <project9/random.h>
 #include <project9/procinfo.h>
+#include <project9/syscall.h>
+#include <project9/param.h>
 #include <sys/statvfs.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -1095,6 +1097,105 @@ canary_corrupt(void)
   return local[0];
 }
 
+static unsigned int
+proc_size(pid_t pid)
+{
+  static struct procinfo snapshot[NPROC];
+  int n = getprocs(snapshot, NPROC);
+
+  check(n >= 0, "read process sizes");
+  for(int i = 0; i < n; i++)
+    if(snapshot[i].pid == pid)
+      return snapshot[i].size;
+  check(0, "find process in snapshot");
+  return 0;
+}
+
+static void
+proc_layout_privacy(void)
+{
+  int status;
+  pid_t parent = getpid(), child;
+
+  check(proc_size(parent) > 0, "own process size visible");
+  if(geteuid()){
+    puts("PROCESS LAYOUT PRIVACY TEST SKIPPED (root required)");
+    return;
+  }
+  child = fork();
+  check(child >= 0, "fork process layout test");
+  if(!child){
+    check(proc_size(parent) > 0, "root process size visible");
+    check(setgid(62000) == 0 && setuid(62000) == 0, "drop credentials for layout test");
+    check(proc_size(parent) == 0, "foreign process size hidden");
+    check(proc_size(getpid()) > 0, "own size visible after credential change");
+    _exit(0);
+  }
+  check(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status),
+        "process layout privacy child");
+  puts("PROCESS LAYOUT PRIVACY TESTS PASSED");
+}
+
+static void
+elf_fixture(unsigned flags, unsigned phnum, const unsigned char *prefix,
+            unsigned prefixlen, int expected)
+{
+  char path[] = "/tmp/p9elf-XXXXXX";
+  static const unsigned char exitcode[] = {
+    0x6a, 0, 0x6a, 0, 0xb8, SYS_exitstatus, 0, 0, 0, 0xcd, 0x40, 0xf4
+  };
+  struct {
+    unsigned char ident[16];
+    uint16_t type, machine;
+    uint32_t version, entry, phoff, shoff, flags;
+    uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
+  } eh = { {0x7f, 'E', 'L', 'F', 1, 1, 1}, 2, 3, 1, 0x10000000U,
+           52, 0, 0, 52, 32, phnum, 0, 0, 0 };
+  uint32_t ph[8] = {1, 52 + 32*phnum, 0x10000000U, 0,
+                    prefixlen + sizeof(exitcode), prefixlen + sizeof(exitcode), flags, 1};
+  static const uint32_t empty[8];
+  int status, fd = mkstemp(path);
+  pid_t child;
+
+  _Static_assert(sizeof(eh) == 52 && sizeof(ph) == 32, "elf32 fixture layout");
+  check(fd >= 0 && write(fd, &eh, sizeof(eh)) == sizeof(eh) &&
+        write(fd, ph, sizeof(ph)) == sizeof(ph), "write ELF fixture headers");
+  for(unsigned i = 1; i < phnum; i++)
+    check(write(fd, empty, sizeof(empty)) == sizeof(empty), "write empty ELF header");
+  if(prefixlen)
+    check(write(fd, prefix, prefixlen) == (int)prefixlen, "write ELF fixture prefix");
+  check(write(fd, exitcode, sizeof(exitcode)) == sizeof(exitcode),
+        "write ELF fixture code");
+  /* open creation modes cannot grant execute permission */
+  check(fchmod(fd, 0700) == 0 && close(fd) == 0, "make ELF fixture executable");
+  child = fork();
+  check(child >= 0, "fork ELF fixture");
+  if(!child){
+    execl(path, path, (char*)0);
+    _exit(77);
+  }
+  check(waitpid(child, &status, 0) == child, "wait for ELF fixture");
+  check(unlink(path) == 0, "remove ELF fixture");
+  if(expected < 0)
+    check(WIFSIGNALED(status) && WTERMSIG(status) == -expected, "ELF fixture protection fault");
+  else
+    check(WIFEXITED(status) && WEXITSTATUS(status) == expected, "ELF fixture exit status");
+}
+
+static void
+elf_hardening_tests(void)
+{
+  static const unsigned char readhole[] = {0xa1, 0, 0x10, 0, 0};
+  static const unsigned char writetext[] = {0xc6, 0x05, 0, 0, 0, 0x10, 0};
+
+  elf_fixture(5, 1, NULL, 0, 0);
+  elf_fixture(7, 1, NULL, 0, 77);
+  elf_fixture(5, 129, NULL, 0, 77);
+  elf_fixture(5, 1, readhole, sizeof(readhole), -SIGSEGV);
+  elf_fixture(5, 1, writetext, sizeof(writetext), -SIGSEGV);
+  puts("ELF LOADER HARDENING TESTS PASSED");
+}
+
 static void
 exec_security_tests(void)
 {
@@ -1213,6 +1314,8 @@ main(int argc, char **argv)
     return write(1, sample, sizeof sample) == sizeof sample ? 0 : 1;
   }
   if(argc > 1 && !strcmp(argv[1], "execsecurity")){
+    elf_hardening_tests();
+    proc_layout_privacy();
     exec_security_tests();
     return 0;
   }
@@ -1290,6 +1393,8 @@ main(int argc, char **argv)
   sandbox();
   network_sandbox();
   unveil_tests();
+  elf_hardening_tests();
+  proc_layout_privacy();
   exec_security_tests();
   graphics();
   puts("LIBC TESTS PASSED");

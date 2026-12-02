@@ -73,6 +73,7 @@ coredump(struct trapframe *tf)
   if(header.saved_size > p->sz)
     header.saved_size = p->sz;
   core_registers(&header.registers, tf);
+  int complete = 0;
   if(filewrite(&out, (char*)&header, sizeof(header)) != sizeof(header))
     goto done;
 
@@ -86,13 +87,14 @@ coredump(struct trapframe *tf)
       break;
   }
 
+  complete = va == header.saved_size;
 done:
   begin_op();
   iput(ip);
   end_op();
-  if(va == header.saved_size)
+  if(complete)
     cprintf("pid %d: SIGQUIT (core written to %s)\n", p->pid, path+i);
   else
     cprintf("pid %d: SIGQUIT (incomplete core %s)\n", p->pid, path+i);
-  return va == header.saved_size;
+  return complete;
 }

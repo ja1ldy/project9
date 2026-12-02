@@ -169,6 +169,7 @@ mpmain(void)
 {
   idtinit();
   cprintf("cpu%d: APIC id %d, interrupt descriptor table loaded\n", cpuid(), lapicid());       // load idt register
+  cprintf("cpu%d: SMEP %s\n", cpuid(), x86smepinit() ? "enabled" : "unavailable");
   xchg(&(mycpu()->started), 1); // tell startothers() we're up
   scheduler();     // start running processes
 }

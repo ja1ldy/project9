@@ -33,6 +33,7 @@ make check-rockfs check-native-journal check-ext2-buffer check-large-storage
 make check-usb-storage check-boot-root check-reboot check-ipv4
 make check-doas-policy check-sandbox check-resource
 make check-firewall check-core-registers
+make check-kernel-hardening
 make check-pksh check-pksh-tilde check-pksh-interpreter
 python3 tools/windowmaker-font-test.py
 python3 tools/tinyx-image-test.py
@@ -48,3 +49,13 @@ adapters and exercise its parser, evaluator, redirection, expansion, job
 status and completion. Set `P9_PKSH_UBSAN=1` to enable undefined-behavior
 checks. The installed `/usr/share/doc/pksh/smoke.sh` must also be run on
 a disposable native guest. Host adapters do not qualify kernel job control.
+
+The kernel hardening target includes ELF segment validation, credential
+visibility, core failure handling, SMEP feature selection and the existing
+exec/resource checks. It does not execute privileged CPU instructions on
+the host. Run `libctest execsecurity` on a disposable native image.
+
+`make check-init-services` exercises startup log safety, descriptor
+redirection, log failure fallback and asynchronous service launch with
+host syscall mocks. Verify the first-boot password prompt and DHCP renewal
+on a native guest; service output should appear in `/var/rc.log`.

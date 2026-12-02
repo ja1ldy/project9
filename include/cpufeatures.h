@@ -9,6 +9,13 @@
 #define X86_XSAVE   (1U << 26)
 #define X86_OSXSAVE (1U << 27)
 #define X86_AVX     (1U << 28)
+#define X86_SMEP    (1U << 7) /* leaf 7 subleaf 0 ebx */
+
+static inline int
+x86_smep_supported(unsigned int maxleaf, unsigned int ebx)
+{
+  return maxleaf >= 7 && !!(ebx & X86_SMEP);
+}
 
 static inline int
 x86_has_cpuid(void)

@@ -83,3 +83,20 @@ scratch directory on a disposable guest run
 Tab, Ctrl-R, Ctrl-T and history after login, then clean shutdown and reboot.
 Repeat on the ThinkPad SL510 after QEMU qualification. The host adapter
 cannot verify native terminal process group behavior.
+
+## Kernel hardening (Update 20)
+
+Run `make check-kernel-hardening check-sandbox check-signal-restart`.
+The native `libctest execsecurity` fixture suite creates exclusive temporary
+ELF files in `/tmp` and checks a sparse executable, rejected writable-executable
+segments, excessive program headers, unmapped-hole and readonly-text faults.
+The process layout test requires root to exercise a child with different
+credentials. Two deliberate user protection faults are expected; a kernel
+panic is not. Use fresh disposable storage if a previous interrupted test
+left `/tmp/libctest-elf` behind.
+
+Verify one `cpuN: SMEP enabled` or `cpuN: SMEP unavailable` line per online
+CPU in `dmesg`. Run QEMU with a CPU advertising SMEP, repeat with SMEP
+masked, and run on the SL510. Check direct disk and RAM rescue, SMP,
+low-memory boot, desktop, firewall, reboot and shutdown. Do not deliberately
+force a supervisor execution fault on a running system.

@@ -5,6 +5,21 @@
 #include "memlayout.h"
 #include "filemap.h"
 #include "exec_layout.h"
+#include "elf.h"
+
+int
+execsegmentvalid(const struct proghdr *ph, uint previous, uint filesize)
+{
+  if(ph->filesz > ph->memsz ||
+     (ph->flags & (ELF_PROG_FLAG_WRITE | ELF_PROG_FLAG_EXEC)) ==
+       (ELF_PROG_FLAG_WRITE | ELF_PROG_FLAG_EXEC))
+    return 0;
+  if(!ph->memsz)
+    return 1;
+  return ph->vaddr >= previous && !(ph->vaddr % PGSIZE) &&
+         ph->vaddr < FILEMAP_BASE && ph->memsz < FILEMAP_BASE - ph->vaddr &&
+         ph->off <= filesize && ph->filesz <= filesize - ph->off;
+}
 
 /* choose a power of two within the available virtual address range */
 uint
