@@ -21,11 +21,9 @@ with tempfile.TemporaryDirectory() as directory:
     for name in ('fvwm', 'wmaker', 'tinyx', 'xinit', 'xterm', 'xclock'):
         stub(name)
 
-    def run(source, args=(), wm=None):
+    def run(source, args=()):
         script = work / 'script'
         text = source.read_text().replace('/usr/X11/bin', str(bindir)).replace('/etc/fvwmrc', str(config))
-        if wm is not None:
-            text = text.replace('wm=wmaker', 'wm=' + wm)
         script.write_text(text)
         return subprocess.run(['/bin/sh', str(script), *args], capture_output=True, text=True)
 
@@ -67,18 +65,13 @@ int main(int argc, char **argv)
     bad_rc.write_text('case "$wm" in\nfvwm) exec fvwm ;;\nesac\n')
     assert subprocess.run([str(parser), str(bad_rc)], capture_output=True).returncode == 1
     result = run(rc)
-    assert result.returncode == 0 and result.stdout.strip() == 'wmaker', result
-    result = run(rc, wm='fvwm')
     assert result.returncode == 0 and result.stdout.splitlines() == ['fvwm', '-f', str(config)], result
-    (bindir / 'wmaker').unlink()
-    result = run(rc, wm='wmaker')
-    assert result.returncode == 0 and result.stdout.splitlines() == ['fvwm', '-f', str(config)], result
+    config.unlink()
+    result = run(rc)
+    assert result.returncode == 0 and result.stdout.strip() == 'fvwm', result
     (bindir / 'fvwm').unlink()
-    assert run(rc).stdout.strip() == 'xterm'
-    (bindir / 'xterm').unlink()
-    assert run(rc).stdout.strip() == 'xclock'
-    result = run(rc, wm='invalid')
-    assert result.returncode == 1 and 'unknown window manager' in result.stderr, result
+    result = run(rc)
+    assert result.returncode != 0 and 'wmaker' not in result.stdout, result
     result = run(root / 'usr/x11/apps/.xserverrc', (':0', 'arg with spaces'))
     assert result.returncode == 0 and result.stdout.splitlines() == ['tinyx', ':0', 'arg with spaces'], result
     result = run(root / 'build/i386/x11-upstream/bin/startx', ('xterm', '-name', 'two words', '--', ':0'))

@@ -5,9 +5,9 @@
 #define PACKAGE_VERSION "0.96.0"
 #define VERSION "0.96.0"
 #define PACKAGE_BUGREPORT "wmaker-dev@lists.windowmaker.org"
-#define PKGDATADIR "/usr/X11/share/WindowMaker"
-#define PIXMAPDIR "/usr/X11/share/WindowMaker/Pixmaps"
-#define SYSCONFDIR "/etc"
+#define PKGDATADIR "/usr/local/share/WindowMaker"
+#define PIXMAPDIR "/usr/local/share/WindowMaker/Pixmaps"
+#define SYSCONFDIR "/usr/local/etc"
 #define WMAKER_RESOURCE_PATH PKGDATADIR
 #define HAVE_FCNTL_H 1
 #define HAVE_GETHOSTNAME 1
@@ -40,7 +40,7 @@
 #define WM_PI 3.14159265358979323846
 #define RETSIGTYPE void
 #define PACKAGE_TARNAME "WindowMaker"
-#define PKGCONFDIR "/etc/WindowMaker"
+#define PKGCONFDIR "/usr/local/etc/WindowMaker"
 #define GSUSER_SUBDIR "GNUstep"
 #define DEFAULTS_SUBDIR "Defaults"
 #define USERDATA_SUBDIR "Library"

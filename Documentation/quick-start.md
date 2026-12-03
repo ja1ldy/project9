@@ -57,7 +57,7 @@ libctest netpledge
 startx
 ```
 
-The default X11 session is Window Maker; `startx --fvwm` selects FVWM.
+FVWM is the default window manager and is included in every X11 installation.
 Exit the session before shutdown. Use `man` to read guest command help.
 For manual Ethernet configuration see [networking](networking.md).
 Run `libctest`, `stability hardening` and `stability smp` for qualification,

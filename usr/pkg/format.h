@@ -39,4 +39,5 @@ int pkgstageclose(int);
 int pkgstagefinish(int);
 int pkgpublish(const struct package *, char **, const unsigned char *, int);
 int pkginfo(const char *);
+int pkgoperate(const char *, int);
 #endif

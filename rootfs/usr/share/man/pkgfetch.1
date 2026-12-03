@@ -6,6 +6,7 @@
 .Nd retrieve a bounded HTTPS package repository file
 .Sh SYNOPSIS
 .Nm
+.Op Fl v
 .Op Fl C Ar CA-bundle
 .Fl o Ar file
 .Ar https-url
@@ -20,6 +21,10 @@ correct clock are required.
 Redirects, conflicting lengths, close-delimited responses, chunk extensions,
 nonempty trailers, other transfer encodings and non-identity content encodings
 are rejected.
+The
+.Fl v
+option reports received bytes at approximately one MiB intervals and on
+completion. A known Content-Length is displayed as the total.
 Download failures report the failed stage and TLS error number.
 Use a new private directory.
 The body is written to an exclusive mode-0600 file with a .part suffix,

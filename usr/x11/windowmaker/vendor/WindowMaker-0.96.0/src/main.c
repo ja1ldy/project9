@@ -469,7 +469,7 @@ static void check_defaults(void)
 	path = wdefaultspathfordomain("WindowMaker");
 
 	if (access(path, R_OK) != 0) {
-		if (system("/usr/X11/bin/wmaker.inst --batch") != 0) {
+		if (system("/usr/local/bin/wmaker.inst --batch") != 0) {
 			wwarning(_("There was an error while creating GNUstep directory, please "
 				   "make sure you have installed Window Maker correctly and run wmaker.inst"));
 			wfree(path);

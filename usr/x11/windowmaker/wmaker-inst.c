@@ -82,7 +82,7 @@ int main(int argc, char **argv)
     }
     for (unsigned i = 0; i < sizeof(files)/sizeof(files[0]); i++) {
         if (snprintf(path, sizeof(path), "%s/Defaults/%s", root, files[i]) >= (int)sizeof(path)) return 1;
-        snprintf(src, sizeof(src), "/etc/WindowMaker/%s", files[i]);
+        snprintf(src, sizeof(src), "/usr/local/etc/WindowMaker/%s", files[i]);
         if (copy_default(src, path) < 0) { fprintf(stderr, "wmaker.inst: cannot install %s: %s\n", files[i], strerror(errno)); return 1; }
     }
     return 0;

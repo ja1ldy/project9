@@ -8,19 +8,15 @@ SYNOPSIS
 DESCRIPTION
     Start Tiny-X through xinit. With no client argument, xinit reads
     XINITRC if set, otherwise $HOME/.xinitrc. The system fallback is
-    /etc/X11/xinit/xinitrc. The supplied file selects Window Maker by default.
+    /etc/X11/xinit/xinitrc. The supplied file selects FVWM by default.
 
     Edit $HOME/.xinitrc to choose the session. For example:
 
         exec /usr/X11/bin/fvwm -f /etc/fvwmrc
 
-    For the default Window Maker session, use:
-
-        exec /usr/X11/bin/wmaker
-
     Keep the window manager in the foreground with exec. Its exit ends
-    the session. The supplied selector defaults to wm=wmaker. Set wm=fvwm
-    to select FVWM instead.
+    the session. FVWM is included in every X11 installation. Window Maker
+    is no longer shipped with the operating system.
 
     XSERVERRC or $HOME/.xserverrc can select a server script. The system
     default /etc/X11/xinit/xserverrc launches Tiny-X. Arguments following

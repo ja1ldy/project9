@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as td:
         assert len(payload) == 9
 
         def download(label, response, success, host='localhost', ca='ca.pem',
-                     existing=False, partial=False, expected=payload, diagnostic=None, split=False):
+                     existing=False, partial=False, expected=payload, diagnostic=None, split=False, verbose=False):
             dest = p / (label + '.out')
             part = p / (label + '.out.part')
             if existing:
@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory() as td:
 
                 thread = threading.Thread(target=serve)
                 thread.start()
-                r = subprocess.run([str(fetch), '-C', str(p / ca), '-o', str(dest),
+                r = subprocess.run([str(fetch), *(['-v'] if verbose else []), '-C', str(p / ca), '-o', str(dest),
                                     f'https://{host}:{port}/package.tar.gz'],
                                    capture_output=True, timeout=12)
                 thread.join(10)
@@ -132,6 +132,7 @@ with tempfile.TemporaryDirectory() as td:
             return dest
 
         download('binary', good, True)
+        download('verbose', good, True, verbose=True, diagnostic=b'9 / 9 bytes received')
         download('wrong-host', good, False, host='127.0.0.1')
         download('wrong-ca', good, False, ca='other.pem', diagnostic=b'TLS error')
         download('existing', good, False, existing=True)
@@ -146,6 +147,7 @@ with tempfile.TemporaryDirectory() as td:
         chunk_header = b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
         chunk_body = b'3\r\n' + payload[:3] + b'\r\n6\r\n' + payload[3:] + b'\r\n0\r\n\r\n'
         download('chunked', chunk_header + chunk_body, True, split=True)
+        download('verbose-chunked', chunk_header + chunk_body, True, verbose=True, diagnostic=b'9 bytes received')
         download('empty-chunked', chunk_header + b'0\r\n\r\n', True, expected=b'')
         download('chunked-hex', chunk_header + b'A\r\n0123456789\r\n0\r\n\r\n', True, expected=b'0123456789')
         for i, bad in enumerate((chunk_body[:-1], b'0\r\n', b'1\r\nx\n0\r\n\r\n',

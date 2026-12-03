@@ -94,7 +94,7 @@ $(WM_BUILD)/include/WINGs/WINGsP.h: $(WM_WINGS)/WINGs/WINGsP.h.in
 $(WM_WINGS_OBJS): $(WM_BUILD)/wings/%.o: $(WM_WINGS)/%.c $(WM_FULL_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(call quiet,CC,$@)
-	$(Q)$(CC) $(WM_FULL_FLAGS) -DRESOURCE_PATH='"/usr/X11/share/WINGs"' -c -o $@ $<
+	$(Q)$(CC) $(WM_FULL_FLAGS) -DRESOURCE_PATH='"/usr/local/share/WINGs"' -c -o $@ $<
 $(WM_APP_OBJS): $(WM_BUILD)/app/%.o: $(WM_APP)/%.c $(WM_FULL_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(call quiet,CC,$@)
@@ -102,7 +102,7 @@ $(WM_APP_OBJS): $(WM_BUILD)/app/%.o: $(WM_APP)/%.c $(WM_FULL_DEPS)
 $(WM_PREF_OBJS): $(WM_BUILD)/prefs/%.o: $(WM_PREF)/%.c $(WM_FULL_DEPS)
 	$(Q)mkdir -p $(@D)
 	$(call quiet,CC,$@)
-	$(Q)$(CC) $(WM_FULL_FLAGS) -DRESOURCE_PATH='"/usr/X11/share/WPrefs"' -c -o $@ $<
+	$(Q)$(CC) $(WM_FULL_FLAGS) -DRESOURCE_PATH='"/usr/local/share/WPrefs"' -c -o $@ $<
 $(WM_BUILD)/libWINGs.a: $(WM_WINGS_OBJS)
 	$(call quiet,AR,$@)
 	$(Q)rm -f $@
@@ -147,4 +147,19 @@ $(WM_BUILD)/wmaker.inst: $(WM_BUILD)/wmaker.inst.o $(SDK)/crt0.o $(SDK)/user.ld 
 	$(call quiet,LD,$@)
 	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(filter %.o,$^) --start-group $(filter %.a,$^) --end-group
 windowmaker: $(WM_BUILD)/wmaker.inst
+endif
+
+ifdef X11_SERVER
+.PHONY: windowmaker-package
+windowmaker-package: windowmaker
+	$(Q)git diff HEAD --quiet || { echo 'commit tracked source changes before packaging windowmaker' >&2; exit 1; }
+	$(Q)set -e; \
+	  mkdir -p '$(BUILD)/packages'; \
+	  tmp=$$(mktemp -d '$(BUILD)/.wm-package.XXXXXX'); \
+	  trap 'rm -rf "$$tmp"' 0; \
+	  $(PYTHON) $(WM_DIR)/stage.py "$$tmp/root" '$(WM_BUILD)'; \
+	  revision=$$(git rev-parse HEAD); \
+	  printf 'source: https://github.com/ja1ldy/project9/tree/%s\nbuild: make ARCH=i386 PKSH=legacy windowmaker-package\n' "$$revision" > "$$tmp/root/usr/local/share/doc/windowmaker/SOURCE"; \
+	  $(PYTHON) tools/mkpkg.py "$$tmp/root" windowmaker 0.96.0 "$$tmp/windowmaker-0.96.0-i386.tar.gz"; \
+	  mv "$$tmp/windowmaker-0.96.0-i386.tar.gz" '$(BUILD)/packages/'
 endif

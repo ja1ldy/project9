@@ -18,6 +18,8 @@ It fetches and verifies the current repository index and archive using
 .Xr pkgfetch 1
 and
 .Xr pkgplan 1 .
+Progress and package metadata are written to standard error.
+The final success report is written to standard output.
 The
 .Fl n
 option verifies without installing.
@@ -29,7 +31,7 @@ Installed manifests are recorded in
 An interrupted publication can leave partial files and
 .Pa /var/db/pkg/install.lock .
 Do not remove the lock without inspecting the transaction.
-Automatic recovery, removal and upgrades are not implemented.
+Automatic recovery and upgrades are not implemented.
 Packages with dependencies are rejected.
 An interrupted run may leave the private directory
 .Pa /root/.pkg-check .

@@ -60,7 +60,7 @@ Boot with QEMU's graphical display. At the console, hold Enter through
 several screens of prompts, then release it and run `echo ready`. Repeat
 in the terminal opened by `startx` and in `startx xterm`.
 
-In Window Maker or FVWM, drag a terminal by its title bar, then release it and type a
+In FVWM or the optional Window Maker package, drag a terminal by its title bar, then release it and type a
 command. The move should finish at release, uncovered areas should
 redraw, and the terminal should accept input immediately.
 Run `stability desktop` from the console for the PTY and X11
@@ -156,3 +156,5 @@ installation, ownership, duplicate, conflict and stale-lock host fixtures.
 Run `make check-pksh-interpreter check-installer-sets` for both frontends and
 base-set packaging. Native installation, persistence and interrupted
 publication require disposable guest tests; see [packages](packages.md).
+
+`make check-pkg-plan` also checks modified, missing, hard-linked and symbolic-link payload rejection, successful removal and shared directory preservation. Native reboot and interrupted-removal recovery require separate guest tests.

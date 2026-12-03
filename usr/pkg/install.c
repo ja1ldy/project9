@@ -1,5 +1,6 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 #include "format.h"
+#include <bearssl.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -195,6 +196,50 @@ conflict(const char *path, int dir, char **paths, const unsigned char *dirs, int
 }
 
 static int
+checkparents(const char *path)
+{
+  char parent[128];
+  snprintf(parent,sizeof parent,PREFIX "%s",path);
+  for(char *p=parent+strlen(PREFIX);*p;p++)if(*p=='/'){
+    *p=0;
+    if(secure(parent,0,0)<0)return -1;
+    *p='/';
+  }
+  return 0;
+}
+
+static int
+checkfile(const char *path, const char *mode, unsigned long bytes, const char *hex)
+{
+  char target[128];
+  struct stat st;
+  unsigned char buf[4096], digest[32];
+  static const char digits[]="0123456789abcdef";
+  if(checkparents(path)<0)return -1;
+  snprintf(target,sizeof target,PREFIX "%s",path);
+  int fd=pkgopen(target,bytes),r=-1;
+  if(fd<0)return -1;
+  if(fstat(fd,&st)<0 || st.st_uid!=geteuid() || st.st_nlink!=1 ||
+     (unsigned long)st.st_size!=bytes || (st.st_mode&07777)!=(strcmp(mode,"0755")?0644:0755))goto done;
+  br_sha256_context hash;
+  br_sha256_init(&hash);
+  while(bytes){
+    size_t n=bytes>sizeof buf?sizeof buf:bytes;
+    if(pkgread(fd,buf,n)<0)goto done;
+    br_sha256_update(&hash,buf,n);bytes-=n;
+  }
+  ssize_t n;
+  do {n=read(fd,buf,1);}while(n<0 && errno==EINTR);
+  if(n!=0)goto done;
+  br_sha256_out(&hash,digest);
+  for(int i=0;i<32;i++)if(hex[2*i]!=digits[digest[i]>>4] || hex[2*i+1]!=digits[digest[i]&15])goto done;
+  r=0;
+done:
+  if(close(fd)<0)r=-1;
+  return r;
+}
+
+static int
 readrecord(const char *name, int output, char **paths, const unsigned char *dirs, int count, unsigned long *budget)
 {
   char path[128],*buf=NULL,*v[6],*line,*p,*version,*previous=NULL;
@@ -202,7 +247,7 @@ readrecord(const char *name, int output, char **paths, const unsigned char *dirs
   unsigned long bytes;
   if(!pkgname(name))return -1;
   snprintf(path,sizeof path,INSTALLED "/%s",name);
-  int fd=pkgopen(path,PKG_TEXT_MAX),r=-1,entries=0;
+  int fd=pkgopen(path,PKG_TEXT_MAX),r=-1,entries=0,files=0;
   if(fd<0)return -1;
   if(fstat(fd,&st)<0 || st.st_uid!=geteuid() || (st.st_mode&07777)!=0600 || st.st_nlink!=1 ||
      st.st_size<=0 || (unsigned long)st.st_size>PKG_TEXT_MAX || (unsigned long)st.st_size>*budget)goto done;
@@ -225,10 +270,29 @@ readrecord(const char *name, int output, char **paths, const unsigned char *dirs
        (previous && strcmp(previous,file)>=0) ||
        (!dir && (pkgdecimal(v[2],PKG_EXPANDED_MAX,&bytes)<0 || !pkgdigest(v[3]))) ||
        conflict(file,dir,paths,dirs,count))goto done;
+    if(output>=3){
+      char target[128];
+      snprintf(target,sizeof target,PREFIX "%s",file);
+      if(dir){
+        if(checkparents(file)<0 || secure(target,0,0)<0)goto done;
+      }else{
+        if(checkfile(file,v[1],bytes,v[3])<0){
+          fprintf(stderr,"pkgplan: missing, modified or unsafe file: %s\n",file);goto done;
+        }
+        files++;
+        if(output==4){
+          if(unlink(target)<0)goto done;
+          *strrchr(target,'/')=0;
+          if(syncdir(target)<0)goto done;
+        }
+      }
+    }
     previous=file;
   }
   if(!entries)goto done;
   if(output==1)printf("%s-%s\n",name,version);
+  if(output==3)printf("%s-%s: %d files verified\n",name,version,files);
+  if(output==4)printf("%s-%s: %d files removed\n",name,version,files);
   if(output==2){
     if(lseek(fd,0,SEEK_SET)!=0 || pkgread(fd,buf,st.st_size)<0 ||
        fwrite(buf,1,st.st_size,stdout)!=(size_t)st.st_size)goto done;
@@ -272,4 +336,52 @@ pkginfo(const char *name)
   unsigned long budget=PKG_TEXT_MAX;
   if(name)return readrecord(name,2,NULL,NULL,0,&budget);
   return scan(1,NULL,NULL,0);
+}
+
+int
+pkgoperate(const char *name, int remove)
+{
+  unsigned long budget=PKG_TEXT_MAX;
+  int r=-1, pending=0;
+#ifndef PKG_HOST_TEST
+  if(geteuid()!=0)return -1;
+#endif
+  if((remove && !name) || (name && !pkgname(name)))return -1;
+  if(absent(DB))return name?-1:0;
+  if(parents()<0 || mkdir(DB "/lock",0700)<0)return -1;
+  if(syncdir(DB)<0 || !absent(LOCK))goto done;
+  if(absent(INSTALLED)){r=name?-1:0;goto done;}
+  if(secure(INSTALLED,0,1)<0)goto done;
+  if(!name){r=scan(3,NULL,NULL,0);goto done;}
+  if(readrecord(name,3,NULL,NULL,0,&budget)<0)goto done;
+  if(!remove){r=0;goto done;}
+  if(scan(0,NULL,NULL,0)<0 || mkdir(LOCK,0700)<0)goto done;
+  pending=1;
+  char path[128];
+  snprintf(path,sizeof path,INSTALLED "/%s",name);
+  /* keep a copy of the manifest until all removals are durable */
+  int src=pkgopen(path,PKG_TEXT_MAX), dst=-1;
+  if(src<0)goto done;
+  dst=open(LOCK "/remove",O_WRONLY|O_CREAT|O_EXCL,0600);
+  if(dst<0){close(src);goto done;}
+  unsigned char buf[4096];
+  ssize_t n;
+  int copied=0;
+  unsigned long remaining=PKG_TEXT_MAX;
+  while((n=read(src,buf,sizeof buf))!=0){
+    if(n<0 && errno==EINTR)continue;
+    if(n<0 || (unsigned long)n>remaining || pkgwrite(dst,buf,n)<0){copied=-1;break;}
+    remaining-=n;
+  }
+  if(close(src)<0)copied=-1;
+  if(pkgstageclose(dst)<0)copied=-1;
+  if(copied<0 || syncdir(LOCK)<0 || syncdir(DB)<0)goto done;
+  budget=PKG_TEXT_MAX;
+  if(readrecord(name,4,NULL,NULL,0,&budget)<0 || unlink(path)<0 || syncdir(INSTALLED)<0 ||
+     unlink(LOCK "/remove")<0 || syncdir(LOCK)<0 || rmdir(LOCK)<0 || syncdir(DB)<0)goto done;
+  pending=0;r=0;
+done:
+  if(pending)fprintf(stderr,"pkgplan: interrupted removal retained at %s\n",LOCK);
+  if(pkgstatefinish()<0)r=-1;
+  return r;
 }

@@ -8,6 +8,12 @@ main(int argc, char **argv)
 {
   struct package pkg;
   struct repository repo;
+  if(argc>1 && (!strcmp(argv[1],"-c") || !strcmp(argv[1],"-d"))){
+    int remove=!strcmp(argv[1],"-d");
+    if(argc>3 || (remove && argc!=3)){fprintf(stderr,"usage: pkg_check [name] or pkg_delete name\n");return 2;}
+    if(pkgoperate(argc==3?argv[2]:0,remove)<0){fprintf(stderr,"pkgplan: package check or removal failed\n");return 1;}
+    return 0;
+  }
   if(argc>1 && !strcmp(argv[1],"-q")){
     if(argc>3)return 2;
     if(pkginfo(argc==3?argv[2]:0)<0){fprintf(stderr,"pkg_info: database unavailable or package not found\n");return 1;}
@@ -29,6 +35,7 @@ main(int argc, char **argv)
   if(state && pkgstate(argv[1],&repo,install)<0){
     fprintf(stderr,"pkgplan: repository rollback or state rejected\n");return 1;
   }
+  if(argc==6)fprintf(stderr,"pkgplan: %s-%s, i386, %lu bytes, repository generation %lu\n",pkg.name,pkg.version,pkg.bytes,repo.generation);
   int r=argc==7?pkgarchive(argv[6],&pkg,install):0;
   if(install && pkgstatefinish()<0)r=-1;
   if(r<0){

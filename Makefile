@@ -59,7 +59,7 @@ USER_PROGRAMS := $(basename $(notdir $(USRC)))
 ifeq ($(FILESYSTEM),xv6-fs)
 USER_PROGRAMS := $(filter-out nsfbtest,$(USER_PROGRAMS))
 endif
-UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[ $(BUILD)/bin/pkgplan $(BUILD)/bin/pkg_add $(BUILD)/bin/pkg_info
+UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[ $(BUILD)/bin/pkgplan $(BUILD)/bin/pkg_add $(BUILD)/bin/pkg_info $(BUILD)/bin/pkg_check $(BUILD)/bin/pkg_delete
 ROOTFS := $(BUILD)/rootfs
 ifeq ($(FILESYSTEM),ext2)
 UPROGS += $(BUILD)/bin/install $(BUILD)/bin/netsurf
@@ -75,8 +75,6 @@ X11_STARTX := $(BUILD)/x11-upstream/bin/startx
 X11_XINITRC := usr/x11/apps/.xinitrc
 X11_XSERVERRC := usr/x11/apps/.xserverrc
 FVWM_PROGRAM := $(BUILD)/x11/fvwm
-WM_RELEASE_PROGRAMS := $(addprefix $(BUILD)/windowmaker/,wmaker WPrefs wmaker.inst wmsetbg wdread wdwrite geticonset seticons wxcopy wxpaste wmagnify getstyle setstyle)
-WM_RELEASE_DATA := $(shell find usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WindowMaker usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WINGs/Resources usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WPrefs.app/xpm usr/x11/windowmaker/vendor/WindowMaker-0.96.0/doc -type f) $(wildcard usr/x11/windowmaker/*.conf usr/x11/windowmaker/plmenu usr/x11/windowmaker/*.1) usr/x11/windowmaker/stage.py $(wildcard usr/x11/windowmaker/vendor/WindowMaker-0.96.0/COPYING* usr/x11/windowmaker/vendor/WindowMaker-0.96.0/AUTHORS usr/x11/windowmaker/vendor/WindowMaker-0.96.0/WPrefs.app/WPrefs.xpm usr/x11/windowmaker/fontdeps/vendor/*/COPYING)
 XTERM_PROGRAM := $(BUILD)/x11/xterm
 X11_LOCALE := usr/x11/fvwm/locale
 X11_LOCALE_FILES := $(X11_LOCALE)/locale.dir $(X11_LOCALE)/C/XLC_LOCALE
@@ -253,7 +251,7 @@ $(BUILD)/x11/NOTICES: $(X11_LICENSES)
 	$(Q)mv $@.tmp $@
 endif
 
-$(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) $(WM_RELEASE_PROGRAMS) $(WM_RELEASE_DATA) $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
+$(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) usr/x11/windowmaker/fonts.conf $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
 	$(call quiet,ROOTFS,$@)
 	$(Q)set -e; \
 	printf '%s  %s\n' c894111d34016f08a9a6225f9c7c9e4540828deac3d69e7f5743daad160e526c rootfs/etc/pkg/keys/current.pub | sha256sum -c - >/dev/null; \
@@ -276,7 +274,7 @@ $(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests us
 	ln -s pax '$@.tmp/bin/tar'; \
 	ln -s halt '$@.tmp/bin/poweroff'; \
 	$(if $(X11_SERVER),mkdir -p '$@.tmp/usr/X11/bin' && cp '$(X11_SERVER)' $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(FVWM_PROGRAM) $(XTERM_PROGRAM) '$@.tmp/usr/X11/bin/' && mkdir -p '$@.tmp/usr/X11/share' && cp -R '$(X11_LOCALE)' '$@.tmp/usr/X11/share/locale' && cp usr/x11/vendor/tinyx/COPYING '$(BUILD)/x11/NOTICES' '$@.tmp/usr/X11/' && mkdir -p '$@.tmp/usr/share/fonts/truetype' && cp usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE '$@.tmp/usr/share/fonts/truetype/',:); \
-	$(if $(WM_RELEASE_PROGRAMS),$(PYTHON) usr/x11/windowmaker/stage.py '$@.tmp' '$(BUILD)/windowmaker',:); \
+	$(if $(X11_SERVER),mkdir -p '$@.tmp/etc/fonts' && cp usr/x11/windowmaker/fonts.conf '$@.tmp/etc/fonts/fonts.conf',:); \
 	$(if $(X11_XINITRC),mkdir -p '$@.tmp/etc/X11/xinit' && \
 	  cp '$(X11_XINITRC)' '$@.tmp/etc/X11/xinit/xinitrc' && \
 	  cp '$(X11_XINITRC)' '$@.tmp/root/.xinitrc' && \

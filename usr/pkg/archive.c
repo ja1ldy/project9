@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
+#include <stdio.h>
 
 struct stream {
   z_stream z;
@@ -19,6 +20,8 @@ static char manifest[PKG_TEXT_MAX+1];
 static char *paths[PKG_COUNT_MAX];
 static unsigned char dirs[PKG_COUNT_MAX];
 static unsigned char block[4096];
+static unsigned long payloadbytes;
+static int files;
 
 static int
 zero(const unsigned char *p, size_t n)
@@ -189,6 +192,7 @@ validate(struct stream *s, const struct package *pkg, int install, int *entries)
     paths[count]=name;dirs[count++]=dir;
     if(!dir){
       if(pkgdecimal(v[2],PKG_EXPANDED_MAX,&expected)<0 || bytes!=expected || !pkgdigest(v[3]))return -1;
+      payloadbytes+=bytes;files++;
       int fd=install?pkgstagefile(count-1,mode):-1;
       if(install && fd<0)return -1;
       int r=payload(s,bytes,v[3],fd);
@@ -230,14 +234,21 @@ pkgarchive(const char *path, const struct package *pkg, int install)
   if(s->fd<0)return -1;
   s->limit=pkg->bytes;br_sha256_init(&s->hash);
   int result=-1,entries=0;
+  files=0;payloadbytes=0;
+  fprintf(stderr,"pkgplan: checking archive sha256 and manifest\n");
   if(install && pkgstagebegin(pkg)<0){close(s->fd);return -1;}
   if(authenticate(s,pkg)==0 && inflateInit2(&s->z,15+16)==Z_OK){
     result=validate(s,pkg,install,&entries);
     if(inflateEnd(&s->z)!=Z_OK)result=-1;
   }
   if(close(s->fd)<0)result=-1;
+  if(result==0)fprintf(stderr,"pkgplan: validated %d files, %d directories, %lu payload bytes\n",files,entries-files,payloadbytes);
   if(install){
-    if(result==0)result=pkgpublish(pkg,paths,dirs,entries);
+    if(result==0){
+      fprintf(stderr,"pkgplan: checking ownership and publishing files under /usr/local\n");
+      result=pkgpublish(pkg,paths,dirs,entries);
+      if(result==0)fprintf(stderr,"pkgplan: registered %s-%s in the installed database\n",pkg->name,pkg->version);
+    }
     if(pkgstagefinish(result==0)<0)result=-1;
   }
   return result;

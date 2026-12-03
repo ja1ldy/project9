@@ -12,7 +12,7 @@ startx
 ```
 
 `startx` invokes `xinit`. It starts Tiny-X on display `:0` and opens
-Window Maker. Open xterm from the desktop menu to run the regular Project9 shell on a PTY. From
+FVWM. Open xterm from the desktop menu to run the regular Project9 shell on a PTY. From
 that shell, try `stty -a`, `vi /tmp/notes`, `p9font`, `xdpyinfo` and
 `xsetroot -solid '#25495e'`. Select **End X session** from the desktop
 menu or press Ctrl+Alt+Esc to restore the console.
@@ -35,7 +35,6 @@ and `tinyx --check`.
 | `fvwm` | OpenBSD's FVWM 2.2.5 core with window frames, focus, movement, resize and a desktop menu |
 | `xterm` | Upstream VT terminal emulator with a Project9 PTY |
 | `vi`, `ex`, `view` | nvi2 2.2.2; Neatvi remains available as `neatvi` |
-| `wmaker`, `WPrefs` | Window Maker and its preferences application |
 | `netsurf` | Native graphical web browser |
 | `p9font` | FreeType 2.14.3 TrueType rasterization with the bundled DejaVu Sans Mono font or a local font file |
 | `xdpyinfo` | X11 version and root screen geometry |
@@ -100,8 +99,8 @@ Plain `startx` runs `$HOME/.xinitrc` when present. The release includes
 Copy the system script to `~/.xinitrc` to customize the session. You can
 also point `XINITRC` to a different script. Keep the session's main
 program in the foreground, for example `exec fvwm -f /etc/fvwmrc`.
-The default script contains `wm=wmaker`; set `wm=fvwm` to select FVWM. An unavailable window manager
-reports an error rather than silently substituting FVWM.
+The default script executes FVWM. Every X11 installation includes it.
+A missing executable is an installation error, not a reason to substitute another session.
 
 The optional `$HOME/.xserverrc` or `XSERVERRC` selects the server script.
 The system fallback `/etc/X11/xinit/xserverrc` executes Tiny-X and forwards
@@ -110,7 +109,7 @@ example `startx xterm -- :0`. The full upstream startx cookie setup is
 not used because this release uses the protected local display socket,
 not Xauthority authentication.
 
-See [the Window Maker port notes](windowmaker.md) for desktop setup.
+Window Maker is no longer shipped; see [the port notes](windowmaker.md) for the optional repository package.
 
 Click the desktop or press Ctrl+F12 to open the Project9 menu. Press
 `t` for another terminal, `x` for an xterm, or `e` to end the session.

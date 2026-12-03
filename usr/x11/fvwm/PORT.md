@@ -22,4 +22,4 @@ socket for display zero. The upstream copyright notices are in
 
 The standard ext2 build includes the window manager.
 Release builds package the executable and `/etc/fvwmrc` into the
-staged root. The executable uses the i386 user ABI on both images.
+mandatory X11 set. The executable uses the i386 user ABI on both images.

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+PATH=/bin:/usr/bin
+export PATH
+exec pkgplan -d "$@"

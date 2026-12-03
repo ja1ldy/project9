@@ -240,3 +240,44 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (root / separate).read_bytes() == body
     assert sorted(info().splitlines()) == [b'hello-1.0', b'other-1.0']
     print('pkgplan staged installation, conflict rejection and installed manifest database passed')
+    def operate(flag, *args, ok=True):
+        proc = subprocess.run([str(plan), flag, *args], cwd=root, capture_output=True, timeout=10)
+        assert (proc.returncode == 0) == ok, (args, proc.stdout, proc.stderr)
+        return proc
+
+    assert b'hello-1.0: 1 files verified' in operate('-c', 'hello').stdout
+    assert b'other-1.0' in operate('-c').stdout
+    operate('-c', 'missing', ok=False)
+    target.unlink()
+    operate('-d', 'hello', ok=False)
+    assert entry.exists() and not transaction.exists()
+    target.write_bytes(b'local changes')
+    target.chmod(0o755)
+    operate('-c', 'hello', ok=False)
+    operate('-d', 'hello', ok=False)
+    assert target.read_bytes() == b'local changes' and entry.exists() and not transaction.exists()
+    target.write_bytes(body)
+    target.chmod(0o644)
+    operate('-d', 'hello', ok=False)
+    target.chmod(0o755)
+    alias = root / 'outside' / 'alias'
+    alias.hardlink_to(target)
+    operate('-d', 'hello', ok=False)
+    alias.unlink()
+    target.unlink()
+    target.symlink_to(root / separate)
+    operate('-d', 'hello', ok=False)
+    assert target.is_symlink()
+    target.unlink()
+    target.write_bytes(body)
+    target.chmod(0o755)
+    transaction.mkdir()
+    operate('-d', 'hello', ok=False)
+    transaction.rmdir()
+    assert b'hello-1.0: 1 files removed' in operate('-d', 'hello').stdout
+    assert not target.exists() and not entry.exists() and not transaction.exists()
+    assert (root / separate).read_bytes() == body and (prefix / 'bin').is_dir()
+    operate('-d', 'hello', ok=False)
+    operate('-d', 'other')
+    assert info() == b'' and not (root / separate).exists()
+    print('pkgplan integrity checks, guarded removal and shared directory preservation passed')

@@ -34,12 +34,17 @@ if ! chmod 700 "$work" || ! cd "$work"; then
 fi
 archive=
 status=1
+printf 'pkg_add: fetching repository index for %s\n' "$name" >&2
 if pkgfetch -o PACKAGES "$base/PACKAGES" &&
    pkgfetch -o PACKAGES.sig "$base/PACKAGES.sig"; then
+    echo 'pkg_add: authenticating repository index' >&2
     if archive=$(pkgplan -s current "$key" PACKAGES.sig PACKAGES "$name") &&
-       [ -n "$archive" ] && pkgfetch -o "$archive" "$base/packages/$archive" &&
-       pkgplan $install -s current "$key" PACKAGES.sig PACKAGES "$name" "$archive"; then
-        status=0
+       [ -n "$archive" ]; then
+        printf 'pkg_add: downloading %s\n' "$archive" >&2
+        if pkgfetch -v -o "$archive" "$base/packages/$archive" &&
+           pkgplan $install -s current "$key" PACKAGES.sig PACKAGES "$name" "$archive"; then
+            status=0
+        fi
     fi
 fi
 # the legacy shell has no trap builtin so interruptions leave the lock intact
@@ -51,9 +56,9 @@ done
 cd /root && rmdir "$work" || status=1
 if [ "$status" -eq 0 ]; then
     if [ -n "$install" ]; then
-        echo 'pkg_add: package installed'
+        printf 'pkg_add: %s installed successfully\n' "$archive"
     else
-        echo 'pkg_add: package verified only; no files installed'
+        printf 'pkg_add: %s verified only; no files installed\n' "$archive"
     fi
 fi
 exit "$status"

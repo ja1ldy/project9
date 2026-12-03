@@ -31,7 +31,7 @@ def fixture(stage, manifest, base):
         elif kind == 'l':
             path.symlink_to(release.LINKS[name])
         elif base and root_executable(name):
-            if name in ('bin/pkg_add', 'bin/pkg_info'):
+            if name in ('bin/pkg_add', 'bin/pkg_info', 'bin/pkg_check', 'bin/pkg_delete'):
                 path.write_bytes(Path('usr/pkg', Path(name).name).read_bytes())
             elif name == 'usr/X11/bin/startx':
                 path.write_bytes(b'#!/bin/sh\n')
@@ -58,12 +58,15 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                      'usr/share/doc/pksh/smoke.sh',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
                      'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9',
-                     'bin/pkgverify','bin/pkg_add','bin/pkgplan','bin/pkg_info','etc/pkg/keys/current.pub'):
+                     'bin/pkgverify','bin/pkg_add','bin/pkgplan','bin/pkg_info','bin/pkg_check','bin/pkg_delete','etc/pkg/keys/current.pub'):
         assert required in groups['base'], required
     for optional in ('bin/netsurf','bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',
                      'bin/pfetch','bin/ftp','bin/pkgfetch','usr/share/man/man.1'):
         assert optional not in groups['base'], optional
+    assert 'usr/X11/bin/fvwm' in groups['x11'] and 'etc/fvwmrc' in groups['x11']
+    assert not any('WindowMaker' in path or '/wmaker' in path or '/WPrefs' in path for path in base)
+    assert 'wmaker' not in SETS and 'fvwm' not in SETS
     assert 'bin/pkgfetch' in groups['network']
     assert 'usr/share/man/pkgfetch.1' in groups['manuals']
     assert 'usr/share/man/pkgverify.1' in groups['manuals']
@@ -92,6 +95,9 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     struct.pack_into('<HHI',data,128*512+16,2,3,1)
     boot.write_bytes(data)
     output = work/'release'
+    output.mkdir()
+    for retired in ('wmaker.tar.gz', 'fvwm.tar.gz'):
+        (output/retired).touch()
 
     # exercise real release packaging; the disk image backend is stubbed in this fixture test
     def image(dest, root, *args, **kwargs):
@@ -109,18 +115,19 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
 
     with patch.object(release,'build_image',image), patch.object(release,'create',create):
         release.generate(output,stage,boot,None,None,None)
+    assert not (output/'wmaker.tar.gz').exists() and not (output/'fvwm.tar.gz').exists()
     for line in (output/'SHA256SUMS').read_text().splitlines():
         digest,name = line.split('  ')
         assert hashlib.sha256((output/name).read_bytes()).hexdigest() == digest
     info = (output/'sets.info').read_text().splitlines()
-    assert info[0]=='P9SETS1' and len(info)==len(SETS)+1
+    assert info[0]=='P9SETS2' and len(info)==len(SETS)+1
     for i,name in enumerate(SETS):
         assert info[i+1].split()[0]==name
         assert int(info[i+1].split()[2])==len(groups[name])
         with tarfile.open(output/f'{name}.tar.gz') as archive:
             assert {m.name.removeprefix('./').rstrip('/') for m in archive} == set(groups[name])
             if name == 'base':
-                for command in ('pkg_add', 'pkg_info'):
+                for command in ('pkg_add', 'pkg_info', 'pkg_check', 'pkg_delete'):
                     member = archive.getmember('./bin/'+command)
                     assert member.isfile() and member.mode == 0o755
                     assert archive.extractfile(member).read() == Path('usr/pkg', command).read_bytes()
@@ -130,7 +137,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
 
     selections = [('minimal',('base',)), ('desktop',SETS[:-1]), ('development',SETS),
                   ('server',('base','editors','network','utilities','manuals')),
-                  ('custom',('base','x11','xterm','fvwm','oksh')),
+                  ('custom',('base','x11','xterm','oksh')),
                   ('browser',('base','network','browser'))]
     for label,names in selections:
         target=work/label

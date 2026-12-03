@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='p9-pksh-') as tmp:
     (private / 'current.pub').touch()
     for name, body in {
         'whoami': 'echo root',
-        'pkgfetch': 'test "$1" = -o || exit 1; printf "data" > "$2"',
+        'pkgfetch': 'if test "$1" = -v; then shift; fi; test "$1" = -o || exit 1; printf "data" > "$2"',
         'pkgplan': 'if test "$1" = -q; then echo hello-1.0; exit 0; fi; if test "$1" = -i; then shift; fi; test "$1" = -s && test "$6" = hello || exit 1; echo hello-1.0-i386.tar.gz',
     }.items():
         command = commands / name
@@ -60,8 +60,11 @@ with tempfile.TemporaryDirectory(prefix='p9-pksh-') as tmp:
         'PATH=/bin:/usr/bin', f'PATH={commands}:/bin:/usr/bin').replace(
         '/etc/pkg/keys/current.pub', str(private / 'current.pub')).replace(
         '/root', str(private))
-    run(frontend, 'hello-1.0-i386.tar.gz\npkg_add: package verified only; no files installed\n',
-        extra=('-n', 'hello'))
+    result = run(frontend, 'hello-1.0-i386.tar.gz\npkg_add: hello-1.0-i386.tar.gz verified only; no files installed\n',
+                 extra=('-n', 'hello'))
+    assert b'fetching repository index for hello' in result.stderr
+    assert b'authenticating repository index' in result.stderr
+    assert b'downloading hello-1.0-i386.tar.gz' in result.stderr
     assert not (private / '.pkg-check').exists()
     run(frontend, code=1, extra=('-n', 'missing'))
     assert not (private / '.pkg-check').exists()
@@ -69,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='p9-pksh-') as tmp:
     run(frontend, code=1, extra=('-n', 'hello'))
     assert (private / '.pkg-check').is_dir()
     (private / '.pkg-check').rmdir()
-    run(frontend, 'hello-1.0-i386.tar.gz\npkg_add: package installed\n', extra=('hello',))
+    run(frontend, 'hello-1.0-i386.tar.gz\npkg_add: hello-1.0-i386.tar.gz installed successfully\n', extra=('hello',))
     run(frontend, code=2, extra=())
     info = (root / 'usr/pkg/pkg_info').read_text().replace(
         'PATH=/bin:/usr/bin', f'PATH={commands}:/bin:/usr/bin')

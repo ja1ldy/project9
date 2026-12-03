@@ -2,34 +2,47 @@
 
 The native port builds upstream Window Maker, WINGs, WRaster, libWMaker,
 WPrefs, Fontconfig, Xft, XRender and Expat against Project9's i386 SDK.
-The desktop and its resources are included in the normal base release.
-Upstream licensing notices are installed in `/usr/share/doc/windowmaker`.
+The upstream source and build target are retained, but the native port is no
+longer included in the release. FVWM is the default and mandatory X11 window
+manager. The optional Window Maker package is built under `/usr/local` and
+requires an existing X11 installation, preferably the desktop profile.
+The current package ABI is provisional; build from the same Project9 revision
+as the target image. Do not publish this experimental port to stable.
+Existing personal `.xinitrc` and GNUstep defaults are not overwritten.
 
-## Build and start
+## developer build and repository installation
+
+Commit the reviewed source changes before building a distributable package.
 
 ```sh
-make windowmaker
-make -j4
-make release
+make -j4 ARCH=i386 PKSH=legacy windowmaker-package
 ```
 
-In Project9, select `wm=wmaker` in `~/.xinitrc`, or replace the file with:
+The output is `build/i386/packages/windowmaker-0.96.0-i386.tar.gz`. The
+package contains upstream notices and a `SOURCE` file identifying the exact
+Project9 source revision and build command. Push that revision and retain
+complete corresponding source before distributing the GPL package. Use the
+host publication tool described in [packages.md](packages.md) to add it to
+the current repository; the build itself does not sign or publish it.
+
+After publication, on Project9:
 
 ```sh
-#!/bin/sh
-exec /usr/X11/bin/wmaker
+pkg_add windowmaker
+pkg_check windowmaker
+startx /usr/local/bin/wmaker
 ```
 
-Run `chmod +x ~/.xinitrc` and `startx`. To return to FVWM, use `wm=fvwm`
-with the system xinitrc or `exec /usr/X11/bin/fvwm -f /etc/fvwmrc`.
-Window Maker is the default for fresh installations. Existing personal
-`.xinitrc` files are not overwritten.
+The plain `startx` command still starts FVWM. To remove Window Maker, exit its
+session first, then run `pkg_delete windowmaker`. Personal GNUstep settings
+are outside the package database and are not removed. Old personal defaults
+can still refer to pre-package paths; inspect or migrate them manually.
 
 On first launch, `wmaker.inst --batch` creates the missing user defaults
 under `~/GNUstep` without overwriting existing settings. The installer can
 also be run manually before starting X. Global defaults are in
-`/etc/WindowMaker`, with themes, icons and menu resources in
-`/usr/X11/share/WindowMaker`. Launch `WPrefs` from the desktop menu or an
+`/usr/local/etc/WindowMaker`, with themes, icons and menu resources in
+`/usr/local/share/WindowMaker`. Launch `WPrefs` from the desktop menu or an
 xterm. Default animations are disabled to reduce software rendering load. The
 Print shortcut is disabled until a matching keyboard binding is available.
 
@@ -55,4 +68,5 @@ Fontconfig queries. It checks space for both generic font families.
 builds native guest test programs. Run the latter in Project9, with an
 active X server where required. Check desktop startup, opening xterm,
 window movement, workspaces, the dock, WPrefs, settings persistence and
-session exit on a disposable installation before using this port daily.
+session exit on a disposable installation before using this port daily. Native package startup and rendering must be
+qualified separately from host archive validation.

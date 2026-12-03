@@ -120,6 +120,8 @@ output(int fd,const char *p,int n)
 struct input {
   char *buf;
   size_t pos,used;
+  unsigned long received,reported,total;
+  int verbose,chunked;
 };
 
 static int
@@ -139,6 +141,15 @@ byte(struct input *in)
   return (unsigned char)in->buf[in->pos++];
 }
 
+static void
+progress(struct input *in,int final)
+{
+  if(!in->verbose || (!final && in->received-in->reported<1024UL*1024))return;
+  if(in->chunked)fprintf(stderr,"pkgfetch: %lu bytes received\n",in->received);
+  else fprintf(stderr,"pkgfetch: %lu / %lu bytes received\n",in->received,in->total);
+  in->reported=in->received;
+}
+
 static int
 copybody(struct input *in,int out,unsigned long n)
 {
@@ -147,7 +158,8 @@ copybody(struct input *in,int out,unsigned long n)
     size_t count=in->used-in->pos;
     if(count>n)count=n;
     if(output(out,in->buf+in->pos,count)<0){perror("pkgfetch: write");return -1;}
-    in->pos+=count;n-=count;
+    in->pos+=count;n-=count;in->received+=count;
+    progress(in,0);
   }
   return 0;
 }
@@ -181,11 +193,13 @@ int
 main(int argc,char **argv)
 {
   const char *ca="/etc/ssl/cert.pem",*path;
+  int verbose=argc>1 && !strcmp(argv[1],"-v");
+  if(verbose){argc--;argv++;}
   if(argc==6 && !strcmp(argv[1],"-C")){ca=argv[2];argc-=2;argv+=2;}
   char host[256],port[6],part[512];
   if(argc!=4 || strcmp(argv[1],"-o") || !*argv[2] ||
      strlen(argv[2])>=sizeof part-5 || urlparts(argv[3],host,port,&path)<0){
-    fprintf(stderr,"usage: pkgfetch [-C CA-bundle] -o file https://host[:port]/path\n");return 2;
+    fprintf(stderr,"usage: pkgfetch [-v] [-C CA-bundle] -o file https://host[:port]/path\n");return 2;
   }
   const char *name=argv[2];
   snprintf(part,sizeof part,"%s.part",name);
@@ -217,7 +231,7 @@ main(int argc,char **argv)
   buf[body-2]=0;
   error=headers(buf,&length,&chunked);
   if(error)goto done;
-  struct input in={buf,body,used};
+  struct input in={.buf=buf,.pos=body,.used=used,.total=length,.verbose=verbose,.chunked=chunked};
   error=chunked?"invalid, unsupported or incomplete chunked body":"incomplete or excessive Content-Length body";
   if(chunked){
     if(chunks(&in,out)<0)goto done;
@@ -228,6 +242,7 @@ main(int argc,char **argv)
   /* publish only a complete response and never replace an existing name */
   error="output publication failed";
   if(link(part,name)<0){perror(name);goto done;}
+  progress(&in,1);
   status=0;
 done:
   httpsclose();

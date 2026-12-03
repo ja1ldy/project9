@@ -9,7 +9,7 @@ $(BUILD)/bin/pkgplan: $(PKG_PLAN_OBJ) $(SDK)/crt0.o $(SDK)/libbearssl.a $(SDK)/l
 	$(Q)mkdir -p $(@D)
 	$(call quiet,LD,$@)
 	$(Q)$(SMALL_LINK) -s --gc-sections -T $(SDK)/user.ld -o $@ $(SDK)/crt0.o $(PKG_PLAN_OBJ) $(SDK)/libbearssl.a $(SDK)/libz.a $(SDK)/libc.a
-$(BUILD)/bin/pkg_add $(BUILD)/bin/pkg_info: $(BUILD)/bin/%: usr/pkg/%
+$(BUILD)/bin/pkg_add $(BUILD)/bin/pkg_info $(BUILD)/bin/pkg_check $(BUILD)/bin/pkg_delete: $(BUILD)/bin/%: usr/pkg/%
 	$(Q)mkdir -p $(@D)
 	$(Q)cp $< $@
 	$(Q)chmod 755 $@

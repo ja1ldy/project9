@@ -8,8 +8,10 @@ Update 23b adds `pkg_add -n` for verification without installation, backed by
 the native `pkgplan` index and archive validator. The package manager uses
 POSIX sh for orchestration and native tools for security-sensitive parsing.
 Update 23c adds persistent repository rollback state, dependency-free
-package installation and an installed manifest database. Removal, upgrades
-and automatic crash recovery are not implemented.
+package installation and an installed manifest database. Update 23d adds
+download progress, integrity checking, guarded removal and host publication
+tools. Upgrades, dependency installation and automatic crash recovery are
+not implemented.
 
 ## Repository layout
 
@@ -222,8 +224,8 @@ duplicate members, symlinks, hard links, devices, FIFOs, sockets, sparse files,
 PAX/GNU extensions, concatenated gzip members or trailing nonzero tar data.
 Only regular files and directories are accepted. The uncompressed stream
 must be at most 128 MiB (including tar padding), with at most 4096 payload
-entries. The installer must also enforce available disk space and inode
-limits. Owners and groups are normalized to uid/gid 0 on the host; an
+entries. The installer must also handle disk space and inode exhaustion.
+Space preflight and native storage-failure qualification remain pending. Owners and groups are normalized to uid/gid 0 on the host; an
 installer must not honor owner names, special permission bits or arbitrary
 extended attributes. Directories are 0755, regular files 0644 or 0755.
 No package hooks or maintainer scripts are executed. Package binaries must
@@ -260,6 +262,7 @@ Never pass a downloaded archive directly to root `pax` or `tar`.
 
 * `/bin/pkg_add`: POSIX sh installation and verification frontend.
 * `/bin/pkg_info`: POSIX sh installed database query frontend.
+* `/bin/pkg_check`, `/bin/pkg_delete`: integrity check and guarded removal.
 * `/etc/pkg/keys/`: independently provisioned repository keys.
 * `/var/db/pkg/`: root-only installed database and rollback state.
 * `/root/.pkg-check/`: private temporary downloads.
@@ -478,7 +481,7 @@ is root owned and mode 0700. Its records contain the exact `P9META1` manifest
 and identify the package version, architecture, ABI, dependencies, file
 paths, modes, sizes and hashes. After syncing the record, the installer
 removes staging links and the staging directory and syncs again. A duplicate
-package name is rejected; upgrades and removal are not implemented.
+package name is rejected; upgrades are not implemented.
 `pkg_info` lists installed names and versions; `pkg_info name` prints the
 validated manifest. These commands require root and do not check the live
 file contents. There is no database or installed payload in factory images.
@@ -513,3 +516,51 @@ A repeated install and nonexistent package must fail without altering the
 installed file or record. Reboot a persistent disk and verify the record and
 payload remain; repeat the RAM rescue test and confirm they do not persist.
 Do not consider host fixtures a substitute for guest crash qualification.
+
+## integrity checking and removal
+
+`pkg_add` reports index retrieval, authentication, the selected version and
+compressed size, archive validation, file and directory counts, payload bytes,
+and publication. Stage messages use standard error so the native helper's
+archive-name output remains usable by the shell. The archive download reports received bytes at approximately one MiB intervals
+and on completion, with a total when Content-Length is present. No speed or
+time estimate is fabricated.
+
+`pkg_check [name]` validates registered files, including mode, size, SHA-256,
+owner and link count. It stops on the first error. `pkg_delete name` requires
+root, checks the complete package before unlinking any payload, and refuses
+modified, missing or unsafe files. It retains directories, including shared
+directories. Both commands serialize against the repository state lock.
+Removal preserves the manifest in `install.lock/remove` before deleting files
+and removes the installed record only after payload removal. A failed or
+interrupted removal can leave a partial payload and a retained lock; inspect
+on disposable storage before recovery. Automatic recovery, upgrades and
+dependency installation are not implemented. Do not delete state or locks to
+bypass these protections.
+
+## host publication tools
+
+`python3 tools/mkpkg.py stage name version new-archive` creates deterministic
+USTAR/gzip packages from a private staging tree containing only `usr/local`.
+It normalizes permissions, records SHA-256 per file and rejects symlinks,
+hard links, special files and paths outside the prefix. The result still
+requires the native validator; packaging is not proof of ABI compatibility.
+
+After `make check-pkg check-pkg-plan`, use `tools/pkg-publish.py` with the
+existing repository's `current/i386` directory, the encrypted signing key
+(outside git), and a new output directory. Pass `--trusted-key` pointing to
+the bundled public key, `--verifier build/i386/pkgverify-host` and
+`--planner build/i386/pkgplan-host`. `--add name version archive` adds a new
+package without replacing existing records; omit it to renew the index.
+The tool verifies the previous signature even when the index has expired,
+checks all referenced archives, advances the generation by one, signs the
+new index, and validates every archive using the native host validator.
+It writes a complete new snapshot, not the live repository. Publish immutable
+archives and the new index/signature together after reviewing the snapshot.
+Do not run multiple publishers against the same generation concurrently.
+
+`python3 tools/pkg-publish-test.py build/i386/pkgverify-host build/i386/pkgplan-host`
+exercises deterministic packaging, invalid paths, signed addition, renewal,
+wrong signing keys and archive tampering. An optional third argument is a
+Window Maker archive built from the port; it is installed, checked and
+removed in a disposable host filesystem.

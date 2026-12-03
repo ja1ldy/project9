@@ -48,6 +48,9 @@ stages validated dependency-free payloads, rejects existing and registered
 file conflicts, and publishes only below `/usr/local`. No package scripts
 are executed by the installer. An interrupted publication may leave partial
 payloads and a retained lock; automatic recovery, native crash qualification,
-trusted clock establishment, removal and upgrades remain unimplemented.
+trusted clock establishment and upgrades remain unimplemented. Removal checks
+registered payload digests, modes and ownership before unlinking files, and
+retains directories. An interrupted removal retains a private transaction
+record and blocks subsequent mutations; automatic repair is not implemented.
 First use, volatile storage, deleted state and restored snapshots are outside
 rollback protection. See the [package format and trust policy](Documentation/packages.md).

@@ -88,7 +88,7 @@ def installer(work):
              ("mkfs.rfs", b"erase hd1\n", 1, b"n\n"), ("fsck.rfs", b"erase hd1\n", 1, b"n\n")]
     cases += [("", b"erase hd1\n", 0, b"custom\n"),
               ("", b"erase hd1\n", 0, b"server\n"),
-              ("wmaker.tar.gz", b"erase hd1\n", 1, b"y\n"),
+              ("xterm.tar.gz", b"erase hd1\n", 1, b"y\n"),
               ("", None, 1, b"n\n"),
               ("", b"erase hd1\n", 1, b"n\n"),
               ("", b"\x1b", 1, b"n\n"),
@@ -106,7 +106,7 @@ def installer(work):
             host = work / f"hostname-{i}"
             env = dict(os.environ, P9_TEST_HOST=str(host), P9_TEST_FAIL=fail, TERM="project9", P9_TEST_TERMINFO=str(ROOT / "rootfs/usr/share/terminfo"), TERMINFO="/nonexistent-p9-test-terminfo", TERMINFO_DIRS="/nonexistent-p9-test-terminfo")
             sizes = work / f"sets-{i}"
-            sizes.write_text("P9SETS1\n" + "".join(f"{name} 1000 10\n" for name in SETS)
+            sizes.write_text("P9SETS2\n" + "".join(f"{name} 1000 10\n" for name in SETS)
                              + ("unexpected 1 1\n" if i == 22 else ""))
             net = work / f"net-{i}"
             env.update(P9_TEST_SETS=str(sizes), P9_TEST_NET=str(net))
@@ -150,7 +150,7 @@ def installer(work):
                 else:
                     if i == 19:
                         see(b"component:")
-                        os.write(master,b"wmaker\nnetwork\nbrowser\nnetwork\n\n")
+                        os.write(master,b"xterm\nnetwork\nbrowser\nnetwork\n\n")
                     see(b"network:")
                     os.write(master,b"static\n" if i == 20 else b"dhcp\n" if i == 19 else b"\n")
                     if i == 20:
@@ -197,7 +197,7 @@ def installer(work):
             if expected == 0:
                 expected_sets = (SETS if chosen == "development" else SETS[:-1] if chosen == "desktop" else
                                  ("base","editors","network","utilities","manuals") if chosen == "server" else
-                                 ("base","x11","xterm","wmaker") if chosen == "custom" else ("base",))
+                                 ("base","x11","xterm") if chosen == "custom" else ("base",))
                 assert commands == ([b"sha256",b"fdisk",b"mkfs.rfs" if rockfs else b"newfs",b"mount"] +
                                     [b"pax"]*len(expected_sets) + [b"sync",b"umount",b"fsck.rfs" if rockfs else b"fsck",b"installboot",b"sync"])
                 assert re.findall(rb"EXEC /bin/pax -rzf /sets/([a-z0-9]+)\.tar.gz",output) == [n.encode() for n in expected_sets]
@@ -210,7 +210,7 @@ def installer(work):
                     assert b"EXEC /bin/fdisk -iy -m 64 hd1" in output
                 else:
                     assert b"EXEC /bin/fdisk -iy hd1" in output
-            elif fail in ("pax", "wmaker.tar.gz", "cancel"):
+            elif fail in ("pax", "xterm.tar.gz", "cancel"):
                 assert commands[-1] == b"umount" and b"installboot" not in commands
             elif fail in ("newfs", "mkfs.rfs"):
                 assert commands[-1] == fail.encode() and b"mount" not in commands

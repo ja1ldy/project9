@@ -109,3 +109,9 @@ scripts or guest runtime dependencies are needed.
 `make check-pkg-plan` tests authenticated package metadata and archive
 validation. `mkhello-package.sh` is a host-only publisher for the initial
 signed shell-script fixture; see [packages](../Documentation/packages.md).
+
+`tools/mkpkg.py` creates a deterministic dependency-free package from a
+private staging directory. `tools/pkg-publish.py` prepares a signed current
+repository snapshot while retaining existing package records; it does not
+write into the live repository. See the package documentation for invocation
+and `tools/pkg-publish-test.py` for the host test.

@@ -44,7 +44,7 @@ the 128 MiB live root into memory. Use disk boot for larger installed roots.
 All three choices automatically try native modesetting on eligible GM45
 hardware; other GPUs retain framebuffer fallback. At the loader prompt,
 `boot fb=vesa` or `ram fb=vesa` skips the kernel mode switch.
-Set a root password on first boot, log in, and run `startx` for Window Maker.
+Set a root password on first boot, log in, and run `startx` for FVWM.
 FVWM is also available via `startx --fvwm`. The default hostname is `my.domain`;
 root's default shell prompt is `my#`. Use `man pksh`, `man install`, and
 `man startx` for the relevant interfaces.
@@ -61,7 +61,7 @@ and run `/install` as root. Normal disk boot does not authorize installation.
 | Profile | Contents |
 | --- | --- |
 | Minimal | Console, PKSH, ed, accounts, storage and network startup |
-| Desktop (default) | Editors, X11, Window Maker, FVWM, NetSurf, utilities, manuals and oksh |
+| Desktop (default) | Editors, X11 with mandatory FVWM, NetSurf, utilities, manuals and oksh |
 | Server | Editors, network utilities, system utilities and manuals |
 | Development | Desktop components and development SDK |
 | Custom | Mandatory base and individually selected optional sets |
@@ -88,7 +88,7 @@ Use matched archives and installation media from the same release.
   and development SDK.
 - Native text installer with minimal, desktop, server, development and custom profiles, optional application sets, capacity checks, and manual, DHCP or static IPv4 configuration.
 - Separate selectable native oksh 7.9 binary and optional default shell build (`make PKSH=oksh`); see [shell port](Documentation/oksh.md).
-- TinyX, Window Maker 0.96.0, WPrefs, FVWM, xterm, xcalc, xmem and X11 clients.
+- TinyX, FVWM, xterm, xcalc, xmem and X11 clients; Window Maker is an optional repository package.
 - Real, effective and saved credentials, supplementary groups and restricted native `doas`.
 - Opt-in kernel syscall restrictions with [pledge](Documentation/pledge.md), including IPv4 and Unix-domain socket promises, and [unveil](Documentation/unveil.md) regular-file object restrictions.
 - Compiler stack canaries, kernel stack guard pages, stack and mmap randomization, and POSIX signal restart for supported blocking operations.

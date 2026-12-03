@@ -3,10 +3,9 @@
 from pathlib import PurePosixPath
 
 # order is also extraction order; parent directories precede dependent sets
-SETS = ('base', 'editors', 'network', 'x11', 'xterm', 'wmaker', 'fvwm',
+SETS = ('base', 'editors', 'network', 'x11', 'xterm',
         'browser', 'utilities', 'manuals', 'oksh', 'sdk')
-DEPS = {'xterm': {'x11'}, 'wmaker': {'x11', 'xterm'},
-        'fvwm': {'x11', 'xterm'}, 'browser': {'network'}}
+DEPS = {'xterm': {'x11'}, 'browser': {'network'}}
 
 
 def under(path, prefix):
@@ -26,14 +25,8 @@ def component(path):
         return 'network'
     if path == 'usr/X11/bin/xterm':
         return 'xterm'
-    if path == 'etc/fvwmrc' or path == 'usr/X11/bin/fvwm':
-        return 'fvwm'
-    if (any(under(path, p) for p in ('etc/WindowMaker', 'usr/X11/share/WINGs',
-                                    'usr/X11/share/WPrefs', 'usr/X11/share/WindowMaker'))
-            or path in ('usr/X11/bin/' + n for n in ('WPrefs', 'geticonset', 'getstyle',
-                           'seticons', 'setstyle', 'wdread', 'wdwrite', 'wmagnify',
-                           'wmaker', 'wmaker.inst', 'wmsetbg', 'wxcopy', 'wxpaste'))):
-        return 'wmaker'
+    if path == 'etc/fvwmrc':
+        return 'x11'
     if (any(under(path, p) for p in ('usr/X11', 'etc/X11', 'etc/fonts',
                                     'usr/share/fonts', 'tmp/.X11-unix'))
             or path == 'root/.xinitrc'):

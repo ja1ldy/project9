@@ -1,0 +1,25 @@
+.Dd December 3, 2026
+.Dt PKG_DELETE 1
+.Os Project9
+.Sh NAME
+.Nm pkg_delete
+.Nd remove an installed package
+.Sh SYNOPSIS
+.Nm
+.Ar name
+.Sh DESCRIPTION
+Requires root. Verify all files in the package before removing any file.
+Refuse missing, modified or unsafe files and pending transactions.
+Only registered regular files are removed; directories are retained.
+Remove the installed manifest after removing the payload.
+An interrupted removal may retain
+.Pa /var/db/pkg/install.lock/remove
+and partial payloads. Automatic recovery is not implemented.
+Do not discard the lock without inspecting the transaction.
+Only dependency-free packages can be installed by this release.
+.Sh EXIT STATUS
+Zero on success, one on failure, two on invalid arguments.
+.Sh SEE ALSO
+.Xr pkg_add 1 ,
+.Xr pkg_check 1 ,
+.Xr pkg_info 1
