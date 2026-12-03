@@ -63,6 +63,8 @@ main(void)
   CHECK(!pledgeallows(PROM_ALL, SYS_mmap, MAP_SHARED));
   CHECK(pledgeallows(PROM_STDIO, SYS_randomctl, RANDOM_GET));
   CHECK(!pledgeallows(PROM_ALL, SYS_randomctl, RANDOM_SEED));
+  CHECK(!pledgeallows(PROM_ALL, SYS_randomctl, RANDOM_FRESH_SEED));
+  CHECK(!pledgeallows(PROM_ALL, SYS_randomctl, RANDOM_HARDWARE));
   CHECK(pledgeallows(PROM_STDIO, SYS_rlimit, 0));
   CHECK(!pledgeallows(PROM_STDIO, SYS_rlimit, 1));
   CHECK(pledgeallows(PROM_STDIO, SYS_ioctl, FIONREAD));

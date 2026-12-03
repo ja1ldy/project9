@@ -72,7 +72,7 @@ static int inputseed(void)
   for(int i=0;i<32;i++){
     int a=hex(line[2*i]),c=hex(line[2*i+1]);if(a<0 || c<0)goto done;b[i]=(a<<4)|c;
   }
-  r=randomctl(RANDOM_SEED,b,32);
+  r=randomctl(RANDOM_FRESH_SEED,b,32);
 done:
   wipe(line,sizeof line);wipe(b,sizeof b);return r;
 }
@@ -90,8 +90,10 @@ int main(int argc,char **argv)
     printf(1,"random: %s\n",different?"consecutive reads differ":"unexpected repeated output");return !different;
   }
   if(argc!=2 || getuid()!=0){printf(2,"usage: randomseed [-b|-s|-i|-H|-t] (root for changes)\n");return 2;}
+  int ram=randomctl(RANDOM_VOLATILE,0,0);
+  if(ram!=0 && ram!=1){printf(2,"randomseed: cannot determine root storage\n");return 1;}
   if(!strcmp(argv[1],"-b")){
-    if(ready!=1 && load()<0){
+    if(ready!=1 && (ram || load()<0)){
       int pid=fork();
       if(pid==0){
         char *args[]={"jitterseed",0};
@@ -110,6 +112,10 @@ int main(int argc,char **argv)
   }else if(!strcmp(argv[1],"-H")){
     if(randomctl(RANDOM_HARDWARE,0,0)<0){printf(2,"randomseed: rdrand unavailable or failed\n");return 1;}
   }else {printf(2,"usage: randomseed [-b|-s|-i|-H|-t]\n");return 2;}
+  if(ram){
+    if(strcmp(argv[1],"-s"))printf(1,"random: seeded for this RAM rescue boot\n");
+    return 0;
+  }
   if(save()<0){printf(2,"randomseed: seeded but cannot persist next seed\n");return 1;}
   if(strcmp(argv[1],"-s"))printf(1,"random: seeded and next boot seed saved\n");
   return 0;

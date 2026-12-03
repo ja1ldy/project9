@@ -25,6 +25,9 @@ The library must pass startup and collection health tests. If it fails,
 manual trusted seed entry remains necessary. Virtual machines advertising
 a hypervisor bit are excluded from automatic software seeding.
 Other environmental timing samples are mixed but do not establish initial entropy readiness.
-The generator refuses output until seeded. RAM rescue rejects userspace
-seed injection, including copied seed files, but can accept a fresh trusted
-virtio RNG seed. Local sockets with explicit UDP ports do not require entropy.
+The generator refuses output until seeded. RAM rescue skips loading and
+saving persistent seed files. It can accept fresh trusted virtio RNG entropy,
+health-tested Jitterentropy output, explicit trusted console input or opt-in
+RDRAND. If collection fails, the generator remains unseeded.
+Never reuse a seed copied into a RAM image. Local sockets with explicit UDP
+ports do not require entropy.

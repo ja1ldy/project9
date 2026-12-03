@@ -192,10 +192,12 @@ int sys_randomctl(void)
     return randombytes(p,n);
   }
   if(myproc()->uid) return -P9_EPERM;
-  // never trust a seed from a copied ram root
-  if(diskisram()) return -P9_EPERM;
+  if(op==RANDOM_VOLATILE) return diskisram()!=0;
+  // never accept a persistent seed from a copied ram root
+  if(op==RANDOM_SEED && diskisram()) return -P9_EPERM;
   if(op==RANDOM_HARDWARE) return hardwareseed();
-  if(op!=RANDOM_SEED || n!=32 || argptr(1,&p,n)<0) return -P9_EINVAL;
+  if((op!=RANDOM_SEED && op!=RANDOM_FRESH_SEED) || n!=32 ||
+     argptr(1,&p,n)<0) return -P9_EINVAL;
   memmove(input,p,32); randomseedtrusted(input); wipe(input,sizeof input);
   return 0;
 }

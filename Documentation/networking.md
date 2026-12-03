@@ -53,8 +53,9 @@ stack to release the interface; `netping` is not a substitute for `ping`.
 
 The UDP test previously used an unbound source socket. The kernel's
 random UDP port assignment returns `EAGAIN` without trusted entropy.
-Bare-metal RAM rescue deliberately rejects userspace seed injection from
-an image that might contain a copied seed. The second test message,
+Bare-metal RAM rescue previously rejected all userspace seed injection.
+It now rejects persistent seed input but allows fresh privileged input;
+startup skips copied seed files and attempts Jitterentropy collection. The second test message,
 `inet pledge child (Bad file descriptor)`, could report stale parent errno
 instead of the actual child failure. The test now binds explicit loopback
 source and destination ports, reports send/receive separately and reports

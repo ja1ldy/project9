@@ -74,6 +74,8 @@ main(void)
   CHECK(!unveilallows(SYS_link, 0) && !unveilallows(SYS_doas, 0));
   CHECK(!unveilallows(SYS_socket, 0) && !unveilallows(SYS_ioctl, 0));
   CHECK(!unveilallows(SYS_randomctl, RANDOM_SEED) && !unveilallows(SYS_diskctl, 0));
+  CHECK(!unveilallows(SYS_randomctl, RANDOM_FRESH_SEED));
+  CHECK(!unveilallows(SYS_randomctl, RANDOM_HARDWARE));
   CHECK(!unveilallows(SYS_getprocargv, 0) && !unveilallows(9999, 0));
   CHECK(!unveilallows(SYS_klogread, 0));
   CHECK(!unveilallows(SYS_pfctl, 0));

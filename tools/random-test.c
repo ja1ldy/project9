@@ -47,8 +47,18 @@ int main(void)
   op=RANDOM_GET;length=32;CHECK(sys_randomctl()==-P9_EAGAIN);
   badptr=1;CHECK(sys_randomctl()==-P9_EFAULT);badptr=0;
   op=RANDOM_SEED;testproc.uid=1;CHECK(sys_randomctl()==-P9_EPERM);
-  testproc.uid=0;ram=1;CHECK(sys_randomctl()==-P9_EPERM);ram=0;
-  length=31;CHECK(sys_randomctl()==-P9_EINVAL);length=32;
+  testproc.uid=0;ram=1;CHECK(sys_randomctl()==-P9_EPERM);
+  op=RANDOM_VOLATILE;length=0;CHECK(sys_randomctl()==1);
+  testproc.uid=1;CHECK(sys_randomctl()==-P9_EPERM);
+  op=RANDOM_FRESH_SEED;length=32;CHECK(sys_randomctl()==-P9_EPERM);
+  testproc.uid=0;length=31;CHECK(sys_randomctl()==-P9_EINVAL);
+  length=32;badptr=1;CHECK(sys_randomctl()==-P9_EINVAL);badptr=0;
+  CHECK(!randomready());memmove(userbuf,k,32);
+  CHECK(!sys_randomctl() && randomready());
+  CHECK(!randombytes(a,32));
+  ram=0;op=RANDOM_VOLATILE;length=0;CHECK(sys_randomctl()==0);
+  memset(&rng,0,sizeof rng);randominit();
+  op=RANDOM_SEED;length=31;CHECK(sys_randomctl()==-P9_EINVAL);length=32;
   memmove(userbuf,k,32);CHECK(!sys_randomctl() && randomready());
   memmove(old,rng.key,32);
   CHECK(!randombytes(a,256) && memcmp(old,rng.key,32));
@@ -58,7 +68,9 @@ int main(void)
   CHECK(!rng.dirty && !rng.lock.locked);
   CHECK(hardwareseed()==-P9_ENODEV);
   mock_rdrand=1;randominit();mock_fail=0;hardware_calls=0;
-  CHECK(!hardwareseed() && hardware_calls==8 && randomready());
+  ram=1;op=RANDOM_HARDWARE;length=0;
+  testproc.uid=1;CHECK(sys_randomctl()==-P9_EPERM && !hardware_calls);
+  testproc.uid=0;CHECK(!sys_randomctl() && hardware_calls==8 && randomready());
   puts("chacha20 rfc vector and random generator readiness and rekey tests passed");
   return 0;
 }
