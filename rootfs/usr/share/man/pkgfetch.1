@@ -1,0 +1,37 @@
+.Dd December 3, 2026
+.Dt PKGFETCH 1
+.Os Project9
+.Sh NAME
+.Nm pkgfetch
+.Nd retrieve a bounded HTTPS package repository file
+.Sh SYNOPSIS
+.Nm
+.Op Fl C Ar CA-bundle
+.Fl o Ar file
+.Ar https-url
+.Sh DESCRIPTION
+.Nm
+uses the BearSSL TLS 1.2 client to retrieve the body of an HTTP 200
+response with a single Content-Length or plain HTTP/1.1 chunked framing.
+The decoded body is limited to 64 MiB.
+The default CA bundle is /etc/ssl/cert.pem.
+The server certificate and hostname are verified; trusted entropy and a
+correct clock are required.
+Redirects, conflicting lengths, close-delimited responses, chunk extensions,
+nonempty trailers, other transfer encodings and non-identity content encodings
+are rejected.
+Download failures report the failed stage and TLS error number.
+Use a new private directory.
+The body is written to an exclusive mode-0600 file with a .part suffix,
+then linked to the requested output only after complete response framing arrives.
+Existing files are never replaced.
+Normal failures remove the partial file; interruption may leave it behind.
+This is not a crash-durable transaction.
+A complete HTTPS download is not proof of package authenticity.
+Verify the repository signature and archive digest independently.
+.Sh EXIT STATUS
+Zero on success, one on download or file failure, two on invalid arguments.
+.Sh SEE ALSO
+.Xr httpsget 1 ,
+.Xr pkgverify 1 ,
+.Xr randomseed 1

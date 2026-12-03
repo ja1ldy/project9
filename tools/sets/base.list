@@ -339,11 +339,15 @@ f usr/share/man/traceroute.1
 f bin/ftp
 f usr/share/man/ftp.1
 f bin/httpsget
+f bin/pkgfetch
+f bin/pkgverify
 d etc/ssl
 f etc/ssl/cert.pem
 f etc/ssl/CA-LICENSE.txt
 f usr/share/doc/BearSSL-LICENSE.txt
 f usr/share/man/httpsget.1
+f usr/share/man/pkgfetch.1
+f usr/share/man/pkgverify.1
 f bin/cursestest
 d usr/share/terminfo
 d usr/share/terminfo/p

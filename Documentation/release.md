@@ -29,6 +29,9 @@ the live image and covered by its checksum list. The live desktop remains
 complete. `base.tar.gz` is now minimal; older releases used it for the whole
 desktop. Do not combine old and new archives or installer binaries.
 
+Third-party packages use a separate signed repository format; see
+[package infrastructure](packages.md). They do not replace base installation sets.
+
 The tar sets use sorted paths, normalized ownership and modes, and
 `SOURCE_DATE_EPOCH` when provided. Identical staged contents produce
 identical archives. The release filesystem uses fresh

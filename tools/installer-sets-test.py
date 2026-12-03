@@ -55,12 +55,16 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     for required in ('bin/init','bin/login','bin/pksh','bin/sh','bin/passwd','bin/ed',
                      'usr/share/doc/pksh/smoke.sh',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
-                     'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9'):
+                     'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9',
+                     'bin/pkgverify'):
         assert required in groups['base'], required
     for optional in ('bin/netsurf','bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',
-                     'bin/pfetch','bin/ftp','usr/share/man/man.1'):
+                     'bin/pfetch','bin/ftp','bin/pkgfetch','usr/share/man/man.1'):
         assert optional not in groups['base'], optional
+    assert 'bin/pkgfetch' in groups['network']
+    assert 'usr/share/man/pkgfetch.1' in groups['manuals']
+    assert 'usr/share/man/pkgverify.1' in groups['manuals']
     boot = work/'boot.img'
     data = bytearray(129*512)
     struct.pack_into('<II', data,127*512,0x4B395050,52)

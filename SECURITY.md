@@ -39,3 +39,9 @@ publishing detailed reproductions. No security response SLA is promised.
 
 See [accounts](Documentation/accounts.md), [entropy](Documentation/entropy-tls.md)
 and [filesystem recovery](NATIVE-RECOVERY.md) for specific limitations.
+
+Package infrastructure verifies detached repository signatures using an
+independently provisioned public key. It does not yet implement index schema
+validation, freshness/rollback protection, archive validation or safe
+installation. Do not extract downloaded packages as root. See the
+[package format and trust policy](Documentation/packages.md).

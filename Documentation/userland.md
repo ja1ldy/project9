@@ -63,3 +63,8 @@ installed with the logo.
 Additional tools: `rev`, `expand`, `fold`, `comm`, `which`, and `tty`.
 The text tools operate on bytes in the base system's single-byte locale.
 See their manual pages for supported options.
+
+`pkgfetch` retrieves bounded HTTPS bodies into new files, and `pkgverify`
+verifies detached signed repository indexes. See [package infrastructure](packages.md)
+for usage, trust provisioning and the planned package format. These are not
+yet a package installer.

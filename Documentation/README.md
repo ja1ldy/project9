@@ -20,7 +20,8 @@ to accomplish; the historical update notes are not the current user guide.
 - **Hardware and boot:** [hardware support](hardware.md), [boot options](boot.md),
   [graphics and display recovery](graphics.md), [terminal and job control](tty.md).
 - **Networking:** [configuration and diagnosis](networking.md),
-  [firewall](firewall.md), [entropy and TLS](entropy-tls.md).
+  [firewall](firewall.md), [entropy and TLS](entropy-tls.md),
+  [package infrastructure](packages.md).
 - **Storage:** [Ext2](ext2.md), [RockFS](rockfs.md),
   [native recovery](../NATIVE-RECOVERY.md), [stability and recovery](stability.md).
 - **Accounts and security:** [accounts](accounts.md), [security limitations](../SECURITY.md),

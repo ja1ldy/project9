@@ -1,0 +1,27 @@
+.Dd December 3, 2026
+.Dt PKGVERIFY 1
+.Os Project9
+.Sh NAME
+.Nm pkgverify
+.Nd verify a detached Project9 repository index signature
+.Sh SYNOPSIS
+.Nm
+.Ar trusted-key PACKAGES.sig PACKAGES
+.Sh DESCRIPTION
+.Nm
+verifies RSASSA-PKCS1-v1_5 with SHA-256 using BearSSL.
+The public key is a 384-byte big-endian RSA-3072 modulus with exponent 65537.
+The raw signature is 384 bytes.
+The index must begin with P9PKG1 and a newline and be at most 1 MiB.
+The signature covers the exact index bytes.
+All inputs must be regular files, not final-component symbolic links.
+Use independently provisioned trusted keys and a private directory.
+Successful verification does not establish metadata validity, expiry,
+rollback protection, archive integrity, or safe extraction.
+This command does not install packages.
+.Sh EXIT STATUS
+Zero on valid signature, one on verification or input failure,
+two on invalid arguments.
+.Sh SEE ALSO
+.Xr pkgfetch 1 ,
+.Xr httpsget 1

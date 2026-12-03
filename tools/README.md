@@ -100,3 +100,8 @@ upstream provenance and are not removed by this cleanup.
 `make check-gm45` includes `gm45-ggtt-test.c` for reservation ownership,
 alignment, backing allocation, stale handles, pinning and rollback. See
 [graphics memory](../Documentation/graphics-memory.md) for its limits.
+
+`make -j4 check-pkg` extends the existing `httpsget-test.py` fixture with
+HTTPS package downloads and RSA-3072 signatures generated independently by
+OpenSSL. It builds the same BearSSL sources for the host. No new Python
+scripts or guest runtime dependencies are needed.

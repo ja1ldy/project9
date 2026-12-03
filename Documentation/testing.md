@@ -134,3 +134,12 @@ three automatic boot modes, `fb=vesa` recovery, non-GM45 fallback and
 X11. A pinned scanout diagnostic alone is not sufficient: check the
 actual framebuffer geometry, console, brightness and guest security
 tests. See [graphics memory](graphics-memory.md).
+
+## Package infrastructure
+
+Run `make -j4 check-pkg check-netclient check-installer-sets`. The package
+fixtures use the same BearSSL sources as the guest and independently generated
+OpenSSL signatures and certificates. They exercise raw HTTPS compatibility,
+strict response framing, exclusive publication and signature rejection.
+See [package infrastructure](packages.md) for native qualification and
+format limits.

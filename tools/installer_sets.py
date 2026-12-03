@@ -22,7 +22,7 @@ def component(path):
         return 'editors'
     if path in ('bin/' + n for n in ('ifconfig', 'netping', 'route', 'ping', 'host',
                                     'nc', 'httpget', 'netstat', 'wget', 'traceroute',
-                                    'ftp', 'httpsget')):
+                                    'ftp', 'httpsget', 'pkgfetch')):
         return 'network'
     if path == 'usr/X11/bin/xterm':
         return 'xterm'

@@ -20,7 +20,7 @@ static int netconnect(const char *host,const char *port)
   }
   freeaddrinfo(list);if(fd<0)perror(host);return fd;
 }
-static int writeall(int fd,const char *p,int n)
+static inline int writeall(int fd,const char *p,int n)
 {
   while(n){int r=write(fd,p,n);if(r<0 && errno==EINTR)continue;if(r<=0)return -1;p+=r;n-=r;}return 0;
 }
