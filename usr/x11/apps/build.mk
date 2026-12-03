@@ -59,3 +59,23 @@ ifdef X11_SERVER
 check-xsession: $(X11_STARTX)
 	$(Q)$(PYTHON) tools/xsession-test.py
 endif
+
+ifdef X11_SERVER
+XAPPLICATIONS_BINS := $(X11_APPS) $(filter-out %/xinit,$(X11_UPSTREAM)) $(XTERM_PROGRAM)
+.PHONY: xapplications-package
+xapplications-package: $(XAPPLICATIONS_BINS) $(BUILD)/x11/NOTICES
+	$(Q)git diff HEAD --quiet || { echo 'commit tracked source changes before packaging xapplications' >&2; exit 1; }
+	$(Q)set -e; \
+	  mkdir -p '$(BUILD)/packages'; \
+	  tmp=$$(mktemp -d '$(BUILD)/.xapps-package.XXXXXX'); \
+	  trap 'rm -rf "$$tmp"' 0; \
+	  local="$$tmp/root/usr/local"; \
+	  mkdir -p "$$local/bin" "$$local/share/doc/xapplications"; \
+	  cp $(XAPPLICATIONS_BINS) "$$local/bin/"; \
+	  chmod 755 "$$local/bin/"*; \
+	  cp LICENSE '$(BUILD)/x11/NOTICES' "$$local/share/doc/xapplications/"; \
+	  revision=$$(git rev-parse HEAD); \
+	  printf 'source: https://github.com/ja1ldy/project9/tree/%s\nbuild: make ARCH=i386 PKSH=legacy xapplications-package\n' "$$revision" > "$$local/share/doc/xapplications/SOURCE"; \
+	  $(PYTHON) tools/mkpkg.py "$$tmp/root" xapplications 1.0 "$$tmp/xapplications-1.0-i386.tar.gz"; \
+	  mv "$$tmp/xapplications-1.0-i386.tar.gz" '$(BUILD)/packages/'
+endif

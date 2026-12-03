@@ -115,3 +115,8 @@ private staging directory. `tools/pkg-publish.py` prepares a signed current
 repository snapshot while retaining existing package records; it does not
 write into the live repository. See the package documentation for invocation
 and `tools/pkg-publish-test.py` for the host test.
+
+`make ARCH=i386 PKSH=legacy xapplications-package` builds the optional X
+client collection from committed source. Pass its archive as the optional
+third argument to `tools/pkg-publish-test.py` to validate its full contents,
+installation, integrity check and removal using a disposable signing key.

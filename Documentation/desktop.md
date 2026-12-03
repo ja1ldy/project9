@@ -58,6 +58,25 @@ and `cat /etc/motd | less` page inside the graphical terminal. Press
 `q` to quit the pager. `sleep 30` waits in seconds. Use `sleep -t 30`
 for the old tick-based behavior.
 
+## Optional X client collection
+
+`make ARCH=i386 PKSH=legacy xapplications-package` builds the version 1.0
+bundle of standalone X clients from the existing ext2 desktop build. The
+package contains `xdpyinfo`, `xprop`, `xwininfo`, `xkill`, `xrandr`, `p9font`,
+`xsetroot`, `xset`, `xmodmap`, `xhost`, `xrdb`, `xeyes`, `xclock`, `xlogo`,
+`xmessage`, `xev`, `xcalc`, `xmem` and `xterm`. Its binaries live in
+`/usr/local/bin`, with license notices and source revision information in
+`/usr/local/share/doc/xapplications`.
+
+The package does not change the default installation or replace base files.
+It requires the installed X11 environment (including its fonts and locale
+resources); the package manager does not yet express release-set dependencies.
+Tiny-X, FVWM, xinit, startx, NetSurf and Window Maker are not part of the
+bundle. On existing desktop installations `/usr/X11/bin` precedes
+`/usr/local/bin` in PATH, so use `/usr/local/bin/xcalc` (or another explicit
+package path) to test the packaged executable. Removing the package leaves
+base X11 programs available.
+
 ## Kernel interfaces
 
 * AF_UNIX stream sockets are filesystem entries on ext2. They provide

@@ -75,18 +75,32 @@ with tempfile.TemporaryDirectory(prefix='p9-publish-') as tmp:
     assert not (work/'tampered').exists()
     target.write_bytes(archive.read_bytes())
     if extra:
-        snapshot = work / 'wm'
-        publish(new, snapshot, ['--add', 'windowmaker', '0.96.0', str(extra)])
+        bundles = {
+            'windowmaker-0.96.0-i386.tar.gz': ('windowmaker', '0.96.0', ('wmaker',)),
+            'xapplications-1.0-i386.tar.gz': ('xapplications', '1.0', (
+                'xdpyinfo', 'xprop', 'xwininfo', 'xkill', 'xrandr', 'p9font',
+                'xsetroot', 'xset', 'xmodmap', 'xhost', 'xrdb', 'xeyes', 'xclock',
+                'xlogo', 'xmessage', 'xev', 'xcalc', 'xmem', 'xterm')),
+        }
+        name, version, programs = bundles[extra.name]
+        snapshot = work / 'bundle'
+        publish(new, snapshot, ['--add', name, version, str(extra)])
         guest = work / 'guest'
         guest.mkdir()
         (guest/'usr').mkdir()
         args = [str(planner), '-i', '-s', 'current', str(public), str(snapshot/'PACKAGES.sig'),
-                str(snapshot/'PACKAGES'), 'windowmaker', str(snapshot/'packages'/extra.name)]
+                str(snapshot/'PACKAGES'), name, str(snapshot/'packages'/extra.name)]
         subprocess.run(args, cwd=guest, check=True)
-        assert (guest/'usr/local/bin/wmaker').read_bytes()[:7] == b'\x7fELF\x01\x01\x01'
-        subprocess.run([str(planner), '-c', 'windowmaker'], cwd=guest, check=True)
-        subprocess.run([str(planner), '-d', 'windowmaker'], cwd=guest, check=True)
-        assert not (guest/'usr/local/bin/wmaker').exists()
+        bindir = guest/'usr/local/bin'
+        for program in programs:
+            assert (bindir/program).read_bytes()[:7] == b'\x7fELF\x01\x01\x01'
+        if name == 'xapplications':
+            assert {p.name for p in bindir.iterdir()} == set(programs)
+            assert all((guest/'usr/local/share/doc/xapplications'/p).is_file()
+                       for p in ('LICENSE', 'NOTICES', 'SOURCE'))
+        subprocess.run([str(planner), '-c', name], cwd=guest, check=True)
+        subprocess.run([str(planner), '-d', name], cwd=guest, check=True)
+        assert not any((bindir/program).exists() for program in programs)
         assert not (guest/'state/install.lock').exists()
-        print('real windowmaker archive validated, installed, checked and removed in host sandbox')
+        print(f'real {name} archive validated, installed, checked and removed in host sandbox')
     print('package creation determinism, signed addition, renewal and rejection tests passed')
