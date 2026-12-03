@@ -66,6 +66,12 @@ redraw, and the terminal should accept input immediately.
 Run `stability desktop` from the console for the PTY and X11
 infrastructure checks.
 
+Run `make check-x11-clients` for the host bridge admission, saturation and
+slot reuse tests. On a disposable native desktop with `xapplications`
+installed, open at least twelve xeyes clients in sequence, close one and
+open another. Check that existing windows remain responsive. Test xterm
+separately because it consumes a PTY.
+
 ## Sandbox checks
 
 Run `make check-sandbox` for the host policy and checked-copy tests. Boot a

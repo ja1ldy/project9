@@ -7,13 +7,12 @@ as a normal local user and run:
 
 ```sh
 stability desktop
-p9font --check
 startx
 ```
 
 `startx` invokes `xinit`. It starts Tiny-X on display `:0` and opens
 FVWM. Open xterm from the desktop menu to run the regular Project9 shell on a PTY. From
-that shell, try `stty -a`, `vi /tmp/notes`, `p9font`, `xdpyinfo` and
+that shell, try `stty -a`, `vi /tmp/notes` and
 `xsetroot -solid '#25495e'`. Select **End X session** from the desktop
 menu or press Ctrl+Alt+Esc to restore the console.
 After an unclean exit, the socket inode may remain. Confirm the server
@@ -27,7 +26,7 @@ login session, and init cleans stale socket inodes between logins. The
 server continues to support its pipe-client demo
 and `tinyx --check`.
 
-## Shipped clients
+## Desktop and optional clients
 
 | Program | Included features |
 | --- | --- |
@@ -49,7 +48,10 @@ and `tinyx --check`.
 | `xkill` | Close a client by window ID |
 | `xrandr` | Query RandR mode information |
 
-The remaining compact display utilities use Project9's protocol client code.
+The default image includes Tiny-X, FVWM, xinit, startx, xsetroot and xterm.
+The other standalone X clients in the table are available through the
+`xapplications` package. NetSurf and the editors remain separate release sets.
+The compact display utilities use Project9's protocol client code.
 FVWM, xterm and the imported X.Org clients use X.Org Xlib. The desktop programs are static ELF32
 executables for the i386 kernel.
 
@@ -68,14 +70,18 @@ package contains `xdpyinfo`, `xprop`, `xwininfo`, `xkill`, `xrandr`, `p9font`,
 `/usr/local/bin`, with license notices and source revision information in
 `/usr/local/share/doc/xapplications`.
 
-The package does not change the default installation or replace base files.
+The package does not replace base files. The default image retains xsetroot
+for FVWM startup and xterm for the desktop terminal; the other 17 clients
+are supplied by the package. The console-only minimal profile contains no X11.
 It requires the installed X11 environment (including its fonts and locale
 resources); the package manager does not yet express release-set dependencies.
 Tiny-X, FVWM, xinit, startx, NetSurf and Window Maker are not part of the
 bundle. On existing desktop installations `/usr/X11/bin` precedes
 `/usr/local/bin` in PATH, so use `/usr/local/bin/xcalc` (or another explicit
 package path) to test the packaged executable. Removing the package leaves
-base X11 programs available.
+base X11 programs available. Older Window Maker packages with hardcoded
+`/usr/X11/bin/xcalc` and `xmem` menu entries need updated menu paths; run
+`/usr/local/bin/xcalc` and `/usr/local/bin/xmem` directly in the meantime.
 
 ## Kernel interfaces
 
@@ -204,6 +210,14 @@ Cooked PTYs enable `OPOST | ONLCR` by default. The slave stream turns a
 line feed into a carriage return followed by a line feed, including echo.
 Raw mode leaves line feeds untouched. PTY writers notify readers at the
 end of a batch and before waiting for space. xterm is the default X11 terminal.
+
+The native socket bridge admits up to 32 simultaneous X11 connections,
+independent of the eight pending connections in the listener backlog.
+A connection is not a window; a client can create many windows, and window
+managers may open multiple connections. When all slots are occupied the
+server logs the limit and closes only the new connection. The eight-PTY
+limit remains separate. Actual capacity also depends on process, memory
+and descriptor availability.
 
 Tiny-X dispatches buffered X11 requests before waiting for more input.
 It tracks small damage rectangles and copies contiguous full-width

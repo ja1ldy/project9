@@ -71,6 +71,7 @@ NVI_PROGRAM = $(BUILD)/nvi/nvi
 TOP_PROGRAM = $(TOP32)
 X11_APPS := $(addprefix $(BUILD)/x11/,xdpyinfo xprop xwininfo xkill xrandr p9font)
 X11_UPSTREAM := $(addprefix $(BUILD)/x11-upstream/bin/,xsetroot xset xmodmap xhost xrdb xeyes xclock xinit xlogo xmessage xev xcalc xmem)
+X11_SESSION_APPS := $(filter %/xinit %/xsetroot,$(X11_UPSTREAM))
 X11_STARTX := $(BUILD)/x11-upstream/bin/startx
 X11_XINITRC := usr/x11/apps/.xinitrc
 X11_XSERVERRC := usr/x11/apps/.xserverrc
@@ -251,7 +252,7 @@ $(BUILD)/x11/NOTICES: $(X11_LICENSES)
 	$(Q)mv $@.tmp $@
 endif
 
-$(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) usr/x11/windowmaker/fonts.conf $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
+$(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_SESSION_APPS) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) usr/x11/windowmaker/fonts.conf $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
 	$(call quiet,ROOTFS,$@)
 	$(Q)set -e; \
 	printf '%s  %s\n' c894111d34016f08a9a6225f9c7c9e4540828deac3d69e7f5743daad160e526c rootfs/etc/pkg/keys/current.pub | sha256sum -c - >/dev/null; \
@@ -273,7 +274,7 @@ $(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests us
 	ln -s pksh '$@.tmp/bin/sh'; \
 	ln -s pax '$@.tmp/bin/tar'; \
 	ln -s halt '$@.tmp/bin/poweroff'; \
-	$(if $(X11_SERVER),mkdir -p '$@.tmp/usr/X11/bin' && cp '$(X11_SERVER)' $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(FVWM_PROGRAM) $(XTERM_PROGRAM) '$@.tmp/usr/X11/bin/' && mkdir -p '$@.tmp/usr/X11/share' && cp -R '$(X11_LOCALE)' '$@.tmp/usr/X11/share/locale' && cp usr/x11/vendor/tinyx/COPYING '$(BUILD)/x11/NOTICES' '$@.tmp/usr/X11/' && mkdir -p '$@.tmp/usr/share/fonts/truetype' && cp usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE '$@.tmp/usr/share/fonts/truetype/',:); \
+	$(if $(X11_SERVER),mkdir -p '$@.tmp/usr/X11/bin' && cp '$(X11_SERVER)' $(X11_SESSION_APPS) $(X11_STARTX) $(FVWM_PROGRAM) $(XTERM_PROGRAM) '$@.tmp/usr/X11/bin/' && mkdir -p '$@.tmp/usr/X11/share' && cp -R '$(X11_LOCALE)' '$@.tmp/usr/X11/share/locale' && cp usr/x11/vendor/tinyx/COPYING '$(BUILD)/x11/NOTICES' '$@.tmp/usr/X11/' && mkdir -p '$@.tmp/usr/share/fonts/truetype' && cp usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE '$@.tmp/usr/share/fonts/truetype/',:); \
 	$(if $(X11_SERVER),mkdir -p '$@.tmp/etc/fonts' && cp usr/x11/windowmaker/fonts.conf '$@.tmp/etc/fonts/fonts.conf',:); \
 	$(if $(X11_XINITRC),mkdir -p '$@.tmp/etc/X11/xinit' && \
 	  cp '$(X11_XINITRC)' '$@.tmp/etc/X11/xinit/xinitrc' && \
@@ -657,6 +658,10 @@ check-ext2-buffer:
 .PHONY: check-x11-cleanup check-x11-console check-netping
 check-x11-console:
 	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/x11-console-test.py
+
+.PHONY: check-x11-clients
+check-x11-clients:
+	$(Q)HOSTCC="$(HOSTCC)" $(PYTHON) tools/x11-client-test.py
 
 .PHONY: check-init-services
 check-init-services:

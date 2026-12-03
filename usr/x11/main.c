@@ -319,7 +319,8 @@ pump(tinyx_server *server, tinyx_client *client, pid_t *child,
   return 0;
 }
 
-enum { client_limit = 8 };
+enum { client_limit = 32, listener_backlog = 8 };
+_Static_assert(client_limit + 3 <= FD_SETSIZE, "x11 poll capacity exceeded");
 struct link {
   int fd;
   tinyx_client *client;
@@ -344,7 +345,7 @@ listener(void)
   mode_t previous = umask(0077);
   int bound = bind(fd, (struct sockaddr*)&address, sizeof(address));
   umask(previous);
-  if(bound < 0 || listen(fd, client_limit) < 0 || nonblock(fd) < 0){
+  if(bound < 0 || listen(fd, listener_backlog) < 0 || nonblock(fd) < 0){
     int saved = errno;
     close(fd);
     if(bound == 0)
@@ -400,6 +401,29 @@ transfer(struct link *c, short events)
   return 0;
 }
 
+static void
+acceptpeer(tinyx_server *server, int fd, struct link *peers)
+{
+  int new = accept(fd, NULL, NULL);
+  if(new < 0)
+    return;
+  int i = 0;
+  while(i < client_limit && peers[i].fd >= 0)
+    i++;
+  if(i == client_limit){
+    fprintf(stderr, "tinyx: client limit reached (%d)\n", client_limit);
+    close(new);
+    return;
+  }
+  if(nonblock(new) < 0 ||
+     tinyx_client_open(server, NULL, &peers[i].client) != TINYX_OK){
+    fputs("tinyx: cannot open client transport\n", stderr);
+    close(new);
+    return;
+  }
+  peers[i].fd = new;
+}
+
 static int
 multiplex(tinyx_server *server, int fd, int keyboard, int pointer,
           const struct framebuffer *fb)
@@ -444,19 +468,8 @@ multiplex(tinyx_server *server, int fd, int keyboard, int pointer,
     for(int i = 0; i < client_limit; i++)
       if(peers[i].fd >= 0 && transfer(&peers[i], wait[i+3].revents) < 0)
         drop(&peers[i]);
-    if(wait[0].revents & POLLIN){
-      int new = accept(fd, NULL, NULL);
-      if(new >= 0){
-        int i = 0;
-        while(i < client_limit && peers[i].fd >= 0)
-          i++;
-        if(i == client_limit || nonblock(new) < 0 ||
-           tinyx_client_open(server, NULL, &peers[i].client) != TINYX_OK)
-          close(new);
-        else
-          peers[i].fd = new;
-      }
-    }
+    if(wait[0].revents & POLLIN)
+      acceptpeer(server, fd, peers);
     if(wait[1].revents & POLLIN)
       input(server, keyboard, 1);
     if(wait[2].revents & POLLIN)

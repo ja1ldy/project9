@@ -227,7 +227,6 @@ f usr/share/man/xinit.1
 f usr/share/man/vmstat.1
 d tmp/.X11-unix
 f usr/X11/bin/xinit
-f usr/X11/bin/xdpyinfo
 f usr/X11/bin/xsetroot
 f usr/X11/bin/startx
 d usr/bin
@@ -246,12 +245,6 @@ f usr/share/doc/nvi/DB-LICENSES
 d usr/share/doc
 d usr/share/doc/neatvi
 f usr/share/doc/neatvi/LICENSE
-f usr/X11/bin/xprop
-f usr/X11/bin/xwininfo
-f usr/X11/bin/xkill
-f usr/X11/bin/xmodmap
-f usr/X11/bin/xrandr
-f usr/X11/bin/p9font
 f usr/X11/bin/fvwm
 d usr/share/fonts
 d usr/share/fonts/truetype
@@ -264,11 +257,6 @@ d usr/X11/share/locale/C
 f usr/X11/share/locale/C/XLC_LOCALE
 f usr/X11/share/locale/locale.dir
 
-f usr/X11/bin/xset
-f usr/X11/bin/xhost
-f usr/X11/bin/xrdb
-f usr/X11/bin/xeyes
-f usr/X11/bin/xclock
 f usr/bin/top
 d usr/share/doc/top
 f usr/share/doc/top/COPYING
@@ -322,11 +310,6 @@ f usr/share/man/nc.1
 f usr/share/man/httpget.1
 f bin/netstat
 f bin/wget
-f usr/X11/bin/xlogo
-f usr/X11/bin/xmessage
-f usr/X11/bin/xev
-f usr/X11/bin/xcalc
-f usr/X11/bin/xmem
 f usr/share/man/netstat.1
 f usr/share/man/wget.1
 f usr/share/man/xlogo.1

@@ -100,7 +100,7 @@ own fresh account database.
 | --- | --- |
 | `editors` | nvi, neatvi and vi/ex/view links; ed stays in base |
 | `network` | Optional IPv4 administration, diagnostics and client tools; dhclient and netstart stay in base |
-| `x11` | TinyX, startx, xinit, mandatory FVWM, X clients, fonts and configuration |
+| `x11` | TinyX, startx, xinit, mandatory FVWM, xsetroot, fonts and configuration |
 | `xterm` | Terminal emulator; requires x11 |
 | `browser` | NetSurf and resources; requires network; framebuffer use does not require X11 |
 | `utilities` | pfetch, top, usertests, stability and other diagnostics |
@@ -112,7 +112,7 @@ Adding a dependent component adds its prerequisites; removing a prerequisite
 removes dependent components. No file belonging to an omitted set is
 extracted. The installed shell remains the release's PKSH selection
 (default legacy). The base profile selects ed when vi is absent. Every installation with X11 includes FVWM, the default session.
-Console-only profiles need no window manager. Window Maker is not shipped
+Console-only profiles need no window manager. Additional standalone X clients are available through `pkg_add xapplications` with X11 and networking installed. Window Maker is not shipped
 in the release; it is available as an optional port build and can be published separately. Manuals may describe tools not installed. This is
 installation-time set selection, not a runtime package manager. An upgrade
 wizard, preserving arbitrary existing partitions, GPT and multi-partition

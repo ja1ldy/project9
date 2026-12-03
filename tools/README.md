@@ -28,7 +28,7 @@ emulator workflow does not use them.
 ## Regression entry points
 
 ```sh
-make check-installer-sets check-new-userland check-xsession
+make check-installer-sets check-new-userland check-xsession check-x11-clients
 make check-rockfs check-native-journal check-ext2-buffer check-large-storage
 make check-usb-storage check-boot-root check-reboot check-ipv4
 make check-doas-policy check-sandbox check-resource

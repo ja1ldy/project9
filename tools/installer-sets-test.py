@@ -65,6 +65,10 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                      'bin/pfetch','bin/ftp','bin/pkgfetch','usr/share/man/man.1'):
         assert optional not in groups['base'], optional
     assert 'usr/X11/bin/fvwm' in groups['x11'] and 'etc/fvwmrc' in groups['x11']
+    assert {path for path in groups['x11'] if path.startswith('usr/X11/bin/')} == {
+        'usr/X11/bin/' + name for name in ('tinyx', 'fvwm', 'startx', 'xinit', 'xsetroot')}
+    assert 'usr/X11/bin/xterm' in groups['xterm']
+    assert not any(path.startswith('usr/X11/') for path in groups['base'])
     assert not any('WindowMaker' in path or '/wmaker' in path or '/WPrefs' in path for path in base)
     assert 'wmaker' not in SETS and 'fvwm' not in SETS
     assert 'bin/pkgfetch' in groups['network']
