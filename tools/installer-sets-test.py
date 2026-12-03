@@ -31,8 +31,8 @@ def fixture(stage, manifest, base):
         elif kind == 'l':
             path.symlink_to(release.LINKS[name])
         elif base and root_executable(name):
-            if name == 'bin/pkg_add':
-                path.write_bytes(Path('usr/pkg/pkg_add').read_bytes())
+            if name in ('bin/pkg_add', 'bin/pkg_info'):
+                path.write_bytes(Path('usr/pkg', Path(name).name).read_bytes())
             elif name == 'usr/X11/bin/startx':
                 path.write_bytes(b'#!/bin/sh\n')
             else:
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                      'usr/share/doc/pksh/smoke.sh',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
                      'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9',
-                     'bin/pkgverify','bin/pkg_add','bin/pkgplan'):
+                     'bin/pkgverify','bin/pkg_add','bin/pkgplan','bin/pkg_info','etc/pkg/keys/current.pub'):
         assert required in groups['base'], required
     for optional in ('bin/netsurf','bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',
@@ -69,6 +69,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     assert 'usr/share/man/pkgverify.1' in groups['manuals']
     for name, data, message in (
             ('bin/pkg_add', b'#!/bin/bash\n', 'not a Project9 shell script'),
+            ('bin/pkg_info', b'#!/bin/bash\n', 'not a Project9 shell script'),
             ('usr/X11/bin/startx', b'#!/bin/bash\n', 'not a Project9 shell script'),
             ('bin/pkgplan', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
             ('bin/pkgverify', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
@@ -119,9 +120,11 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
         with tarfile.open(output/f'{name}.tar.gz') as archive:
             assert {m.name.removeprefix('./').rstrip('/') for m in archive} == set(groups[name])
             if name == 'base':
-                member = archive.getmember('./bin/pkg_add')
-                assert member.isfile() and member.mode == 0o755
-                assert archive.extractfile(member).read() == Path('usr/pkg/pkg_add').read_bytes()
+                for command in ('pkg_add', 'pkg_info'):
+                    member = archive.getmember('./bin/'+command)
+                    assert member.isfile() and member.mode == 0o755
+                    assert archive.extractfile(member).read() == Path('usr/pkg', command).read_bytes()
+                assert archive.getmember('./etc/pkg/keys/current.pub').mode == 0o644
             if name == 'x11':
                 assert archive.getmember('./usr/X11/bin/startx').mode == 0o755
 

@@ -59,7 +59,7 @@ USER_PROGRAMS := $(basename $(notdir $(USRC)))
 ifeq ($(FILESYSTEM),xv6-fs)
 USER_PROGRAMS := $(filter-out nsfbtest,$(USER_PROGRAMS))
 endif
-UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[ $(BUILD)/bin/pkgplan $(BUILD)/bin/pkg_add
+UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[ $(BUILD)/bin/pkgplan $(BUILD)/bin/pkg_add $(BUILD)/bin/pkg_info
 ROOTFS := $(BUILD)/rootfs
 ifeq ($(FILESYSTEM),ext2)
 UPROGS += $(BUILD)/bin/install $(BUILD)/bin/netsurf
@@ -253,9 +253,10 @@ $(BUILD)/x11/NOTICES: $(X11_LICENSES)
 	$(Q)mv $@.tmp $@
 endif
 
-$(ROOTFS): $(ROOTFS_INPUTS) usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) $(WM_RELEASE_PROGRAMS) $(WM_RELEASE_DATA) $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
+$(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_APPS) $(X11_UPSTREAM) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) $(WM_RELEASE_PROGRAMS) $(WM_RELEASE_DATA) $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
 	$(call quiet,ROOTFS,$@)
 	$(Q)set -e; \
+	printf '%s  %s\n' c894111d34016f08a9a6225f9c7c9e4540828deac3d69e7f5743daad160e526c rootfs/etc/pkg/keys/current.pub | sha256sum -c - >/dev/null; \
 	test -z "$$(find rootfs ! -type d ! -type f -print)" || { \
 		echo 'rootfs must contain only files and directories' >&2; exit 1; \
 	}; \

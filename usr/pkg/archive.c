@@ -105,8 +105,8 @@ alnum(int c)
   return (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9');
 }
 
-static int
-canonical(const char *p)
+int
+pkgpath(const char *p)
 {
   if(strlen(p)>100 || strncmp(p,"usr/local",9) || (p[9] && p[9]!='/'))return 0;
   for(;;){
@@ -148,7 +148,7 @@ matchdigest(const unsigned char *digest, const char *hex)
 }
 
 static int
-payload(struct stream *s, unsigned long bytes, const char *hex)
+payload(struct stream *s, unsigned long bytes, const char *hex, int fd)
 {
   br_sha256_context hash;
   unsigned char digest[32];
@@ -156,7 +156,7 @@ payload(struct stream *s, unsigned long bytes, const char *hex)
   br_sha256_init(&hash);
   while(remaining){
     unsigned int n=remaining>sizeof block ? sizeof block : remaining;
-    if(exact(s,block,n)<0)return -1;
+    if(exact(s,block,n)<0 || (fd>=0 && pkgwrite(fd,block,n)<0))return -1;
     br_sha256_update(&hash,block,n);remaining-=n;
   }
   br_sha256_out(&hash,digest);
@@ -164,7 +164,7 @@ payload(struct stream *s, unsigned long bytes, const char *hex)
 }
 
 static int
-validate(struct stream *s, const struct package *pkg)
+validate(struct stream *s, const struct package *pkg, int install, int *entries)
 {
   char path[101], *p=manifest, *v[6], *line;
   unsigned long mode,bytes,expected;
@@ -172,6 +172,7 @@ validate(struct stream *s, const struct package *pkg)
   if(exact(s,block,512)<0 || header(block,path,&dir,&mode,&bytes)<0 || dir ||
      strcmp(path,"+MANIFEST") || bytes>PKG_TEXT_MAX || !bytes ||
      exact(s,manifest,bytes)<0 || memchr(manifest,0,bytes) || padding(s,bytes)<0)return -1;
+  if(install && pkgstagerecord(manifest,bytes)<0)return -1;
   manifest[bytes]=0;
   line=pkgline(&p);
   if(!line || strcmp(line,"P9META1") || pkgfields(pkgline(&p),v,6)<0 || strcmp(v[0],"pkg") ||
@@ -183,11 +184,17 @@ validate(struct stream *s, const struct package *pkg)
     if(pkgfields(line,v,dir?3:5)<0 || strcmp(v[0],dir?"d":"f") ||
        strcmp(v[1],mode==0755?"0755":"0644"))return -1;
     char *name=v[dir?2:4];
-    if(!canonical(name) || strcmp(path,name) || (!dir && !strcmp(name,"usr/local")) ||
+    if(!pkgpath(name) || strcmp(path,name) || (!dir && !strcmp(name,"usr/local")) ||
        (count && strcmp(paths[count-1],name)>=0) || !parent(name,count))return -1;
     paths[count]=name;dirs[count++]=dir;
-    if(!dir && (pkgdecimal(v[2],PKG_EXPANDED_MAX,&expected)<0 || bytes!=expected ||
-                !pkgdigest(v[3]) || payload(s,bytes,v[3])<0))return -1;
+    if(!dir){
+      if(pkgdecimal(v[2],PKG_EXPANDED_MAX,&expected)<0 || bytes!=expected || !pkgdigest(v[3]))return -1;
+      int fd=install?pkgstagefile(count-1,mode):-1;
+      if(install && fd<0)return -1;
+      int r=payload(s,bytes,v[3],fd);
+      if(fd>=0 && pkgstageclose(fd)<0)r=-1;
+      if(r<0)return -1;
+    }
   }
   if(!count || exact(s,block,1024)<0 || !zero(block,1024))return -1;
   while(!s->ended){
@@ -198,6 +205,7 @@ validate(struct stream *s, const struct package *pkg)
   if(s->z.avail_in || fill(s)!=0 || s->input!=pkg->bytes || s->output%512)return -1;
   unsigned char digest[32];
   br_sha256_out(&s->hash,digest);
+  *entries=count;
   return matchdigest(digest,pkg->digest) ? 0 : -1;
 }
 
@@ -214,18 +222,23 @@ authenticate(struct stream *s, const struct package *pkg)
 }
 
 int
-pkgarchive(const char *path, const struct package *pkg)
+pkgarchive(const char *path, const struct package *pkg, int install)
 {
   struct stream *s=&stream;
   memset(s,0,sizeof *s);
   s->fd=pkgopen(path,pkg->bytes);
   if(s->fd<0)return -1;
   s->limit=pkg->bytes;br_sha256_init(&s->hash);
-  int result=-1;
+  int result=-1,entries=0;
+  if(install && pkgstagebegin(pkg)<0){close(s->fd);return -1;}
   if(authenticate(s,pkg)==0 && inflateInit2(&s->z,15+16)==Z_OK){
-    result=validate(s,pkg);
+    result=validate(s,pkg,install,&entries);
     if(inflateEnd(&s->z)!=Z_OK)result=-1;
   }
   if(close(s->fd)<0)result=-1;
+  if(install){
+    if(result==0)result=pkgpublish(pkg,paths,dirs,entries);
+    if(pkgstagefinish(result==0)<0)result=-1;
+  }
   return result;
 }

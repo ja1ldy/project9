@@ -41,7 +41,13 @@ See [accounts](Documentation/accounts.md), [entropy](Documentation/entropy-tls.m
 and [filesystem recovery](NATIVE-RECOVERY.md) for specific limitations.
 
 Package infrastructure verifies detached repository signatures using an
-independently provisioned public key. The verification-only frontend checks the index schema, dependency graph,
-expiry and archive integrity and structure. Persistent rollback protection,
-trusted clock establishment and safe installation are not implemented. Do not extract downloaded packages as root. See the
-[package format and trust policy](Documentation/packages.md).
+independently authenticated public key bundled in official root filesystems.
+Stateful verification rejects older generations and same-generation index
+changes using root-owned local state bound to the signing key. Installation
+stages validated dependency-free payloads, rejects existing and registered
+file conflicts, and publishes only below `/usr/local`. No package scripts
+are executed by the installer. An interrupted publication may leave partial
+payloads and a retained lock; automatic recovery, native crash qualification,
+trusted clock establishment, removal and upgrades remain unimplemented.
+First use, volatile storage, deleted state and restored snapshots are outside
+rollback protection. See the [package format and trust policy](Documentation/packages.md).

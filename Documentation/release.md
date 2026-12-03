@@ -22,8 +22,9 @@ The lists in `tools/sets/` specify each path and whether it is a
 directory, file, or approved symbolic link. Missing and unexpected paths fail the build.
 Regular executables in `/bin`, `/usr/bin`, and `/usr/X11/bin` must be
 stripped i386 ELF32 executables no larger than 64 MiB, except for the
-explicit shell frontends `/bin/pkg_add` and `/usr/X11/bin/startx`, which
-must begin with `#!/bin/sh` followed by a newline. Both scripts are
+explicit shell frontends `/bin/pkg_add`, `/bin/pkg_info` and
+`/usr/X11/bin/startx`, which must begin with `#!/bin/sh` followed by a
+newline. These scripts are
 packaged with mode `0755`. The `x11` set includes the TinyX ELF32 server.
 `tools/installer_sets.py` partitions the complete root manifest into disjoint
 sets and validates parent-directory dependencies. Update the manifest and

@@ -3,11 +3,16 @@
 PATH=/bin:/usr/bin
 export PATH
 umask 077 || exit 1
-if [ "$#" -ne 2 ] || [ "$1" != -n ]; then
-    echo 'usage: pkg_add -n name (verify only)' >&2
+install=-i
+if [ "$#" -eq 2 ] && [ "$1" = -n ]; then
+    install=
+    shift
+fi
+if [ "$#" -ne 1 ]; then
+    echo 'usage: pkg_add [-n] name' >&2
     exit 2
 fi
-name=$2
+name=$1
 if [ "$(whoami)" != root ]; then
     echo 'pkg_add: root required for the private work directory' >&2
     exit 1
@@ -31,9 +36,9 @@ archive=
 status=1
 if pkgfetch -o PACKAGES "$base/PACKAGES" &&
    pkgfetch -o PACKAGES.sig "$base/PACKAGES.sig"; then
-    if archive=$(pkgplan current "$key" PACKAGES.sig PACKAGES "$name") &&
+    if archive=$(pkgplan -s current "$key" PACKAGES.sig PACKAGES "$name") &&
        [ -n "$archive" ] && pkgfetch -o "$archive" "$base/packages/$archive" &&
-       pkgplan current "$key" PACKAGES.sig PACKAGES "$name" "$archive"; then
+       pkgplan $install -s current "$key" PACKAGES.sig PACKAGES "$name" "$archive"; then
         status=0
     fi
 fi
@@ -45,6 +50,10 @@ for file in PACKAGES PACKAGES.part PACKAGES.sig PACKAGES.sig.part "$archive" "$a
 done
 cd /root && rmdir "$work" || status=1
 if [ "$status" -eq 0 ]; then
-    echo 'pkg_add: package verified only; no files installed'
+    if [ -n "$install" ]; then
+        echo 'pkg_add: package installed'
+    else
+        echo 'pkg_add: package verified only; no files installed'
+    fi
 fi
 exit "$status"

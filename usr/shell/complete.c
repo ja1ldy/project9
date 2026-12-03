@@ -132,7 +132,7 @@ sh_complete(const char *line, int pos, char *out, int cap)
     }
     path = lookvar("PATH");
     if(!path)
-      path = "/bin:/usr/bin:/usr/X11/bin";
+      path = "/bin:/usr/bin:/usr/X11/bin:/usr/local/bin";
     do {
       for(end = path; *end && *end != ':'; end++)
         ;

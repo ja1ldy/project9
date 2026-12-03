@@ -186,9 +186,19 @@ acyclic(void)
   return 0;
 }
 
+static void
+hex(char out[65], const unsigned char digest[32])
+{
+  static const char digits[]="0123456789abcdef";
+  for(int i=0;i<32;i++){
+    out[2*i]=digits[digest[i]>>4];out[2*i+1]=digits[digest[i]&15];
+  }
+  out[64]=0;
+}
+
 int
 pkgindex(const char *channel, const char *keyfile, const char *sigfile,
-         const char *path, const char *name, struct package *out)
+         const char *path, const char *name, struct package *out, struct repository *repo)
 {
   unsigned char modulus[384], sig[384], digest[32], got[32], exponent[]={1,0,1};
   br_rsa_public_key key={modulus,sizeof modulus,exponent,sizeof exponent};
@@ -221,5 +231,9 @@ pkgindex(const char *channel, const char *keyfile, const char *sigfile,
   int i=lookup(name);
   if(i<0)return -1;
   *out=records[i];
+  repo->generation=generation;
+  hex(repo->indexdigest,digest);
+  br_sha256_init(&hash);br_sha256_update(&hash,modulus,sizeof modulus);br_sha256_out(&hash,got);
+  hex(repo->keydigest,got);
   return 0;
 }

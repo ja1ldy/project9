@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='p9-pksh-') as tmp:
     for name, body in {
         'whoami': 'echo root',
         'pkgfetch': 'test "$1" = -o || exit 1; printf "data" > "$2"',
-        'pkgplan': 'test "$5" = hello || exit 1; echo hello-1.0-i386.tar.gz',
+        'pkgplan': 'if test "$1" = -q; then echo hello-1.0; exit 0; fi; if test "$1" = -i; then shift; fi; test "$1" = -s && test "$6" = hello || exit 1; echo hello-1.0-i386.tar.gz',
     }.items():
         command = commands / name
         command.write_text('#!/bin/sh\n' + body + '\n')
@@ -69,7 +69,11 @@ with tempfile.TemporaryDirectory(prefix='p9-pksh-') as tmp:
     run(frontend, code=1, extra=('-n', 'hello'))
     assert (private / '.pkg-check').is_dir()
     (private / '.pkg-check').rmdir()
-    run(frontend, code=2, extra=('hello',))
+    run(frontend, 'hello-1.0-i386.tar.gz\npkg_add: package installed\n', extra=('hello',))
+    run(frontend, code=2, extra=())
+    info = (root / 'usr/pkg/pkg_info').read_text().replace(
+        'PATH=/bin:/usr/bin', f'PATH={commands}:/bin:/usr/bin')
+    run(info, 'hello-1.0\n')
 
     run('echo "$(printf \'one\\n\\n\')"', 'one\n')
     run('echo "$(echo "$(echo inner)")"', 'inner\n')

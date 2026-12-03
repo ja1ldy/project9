@@ -179,7 +179,7 @@ initvars(void)
     strcpy(pwd, "/");
   if(defaultvar("HOME", info.home) < 0 || defaultvar("USER", info.name) < 0 ||
      defaultvar("LOGNAME", info.name) < 0 ||
-     defaultvar("PATH", "/bin:/usr/bin:/usr/X11/bin") < 0 || defaultvar("SHELL", "/bin/pksh") < 0 || defaultvar("TERM", "project9") < 0 ||
+     defaultvar("PATH", "/bin:/usr/bin:/usr/X11/bin:/usr/local/bin") < 0 || defaultvar("SHELL", "/bin/pksh") < 0 || defaultvar("TERM", "project9") < 0 ||
      setvar("IFS", " \t\n", 0) < 0 || setvar("PWD", pwd, 1) < 0)
     return -1;
   return 0;

@@ -2,7 +2,7 @@
 
 # Commands and shell
 
-The default login profile sets `PATH` to `/bin:/usr/bin:/usr/X11/bin`. Add directories to `PATH` or use a command
+The default login profile sets `PATH` to `/bin:/usr/bin:/usr/X11/bin:/usr/local/bin`. Add directories to `PATH` or use a command
 name with a slash, such as `./name`. The shell supports quotes, variables,
 pipelines, file and descriptor redirection, conditional lists, scripts,
 and background jobs. See the [v0.3 shell notes](history/v0.3.md#use-the-shell) or

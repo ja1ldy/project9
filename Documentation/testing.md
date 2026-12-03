@@ -146,4 +146,13 @@ format limits.
 
 Run `make check-pkg-plan check-pksh-interpreter` for signed index grammar,
 expiry, dependency graph, gzip/USTAR validation and verification-only shell
-frontend fixtures. No packages are installed by these tests.
+frontend fixtures. The rollback tests cover generation advancement, replay,
+key binding, malformed state, insecure file modes and interruption artifacts.
+No packages are installed by these tests. Native rollback persistence and
+crash behavior must be qualified on disposable persistent storage.
+
+For staged package installation, run `make check-pkg-plan` for the signed
+installation, ownership, duplicate, conflict and stale-lock host fixtures.
+Run `make check-pksh-interpreter check-installer-sets` for both frontends and
+base-set packaging. Native installation, persistence and interrupted
+publication require disposable guest tests; see [packages](packages.md).

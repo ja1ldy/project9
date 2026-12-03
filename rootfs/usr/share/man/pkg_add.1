@@ -3,32 +3,48 @@
 .Os Project9
 .Sh NAME
 .Nm pkg_add
-.Nd fetch and verify a package without installing it
+.Nd fetch and install an authenticated package
 .Sh SYNOPSIS
 .Nm
-.Fl n
+.Op Fl n
 .Ar name
 .Sh DESCRIPTION
 .Nm
 requires root and a trusted public key at
 .Pa /etc/pkg/keys/current.pub .
+The official root filesystem includes the independently authenticated
+current public key.
 It fetches and verifies the current repository index and archive using
 .Xr pkgfetch 1
 and
 .Xr pkgplan 1 .
 The
 .Fl n
-option is mandatory in this version.
-No files are installed.
+option verifies without installing.
+Without it, files are staged, validated and installed below
+.Pa /usr/local .
+Existing files and installed package names are rejected.
+Installed manifests are recorded in
+.Pa /var/db/pkg/installed .
+An interrupted publication can leave partial files and
+.Pa /var/db/pkg/install.lock .
+Do not remove the lock without inspecting the transaction.
+Automatic recovery, removal and upgrades are not implemented.
 Packages with dependencies are rejected.
 An interrupted run may leave the private directory
 .Pa /root/.pkg-check .
 Inspect it and remove it only when no package operation is running.
 The system clock must be correct.
-Expiry is checked but persistent rollback protection is not implemented.
+Expiry is checked and the highest accepted repository generation and
+index and key digests are recorded in
+.Pa /var/db/pkg/current .
+An older or changed same-generation index is rejected.
+RAM rescue does not retain the record across boots.
+Do not remove state to bypass a rollback rejection.
 .Sh EXIT STATUS
-Zero on successful verification, one on failure, two on invalid arguments.
+Zero on successful installation or verification, one on failure, two on invalid arguments.
 .Sh SEE ALSO
+.Xr pkg_info 1 ,
 .Xr pkgfetch 1 ,
 .Xr pkgverify 1 ,
 .Xr pkgplan 1

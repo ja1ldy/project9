@@ -7,8 +7,9 @@ in [release.md](release.md). This increment supplies two native commands,
 Update 23b adds `pkg_add -n` for verification without installation, backed by
 the native `pkgplan` index and archive validator. The package manager uses
 POSIX sh for orchestration and native tools for security-sensitive parsing.
-Installation, removal, upgrades, persistent rollback state and the installed
-package database are not implemented.
+Update 23c adds persistent repository rollback state, dependency-free
+package installation and an installed manifest database. Removal, upgrades
+and automatic crash recovery are not implemented.
 
 ## Repository layout
 
@@ -110,10 +111,10 @@ with `P9PKG1` followed by LF, no larger than 1 MiB. It does not mean the index
 has been parsed or is current, the key is trusted, or any archive is safe.
 `pkgverify` rejects non-regular input files and final-component symlinks.
 Callers must ensure the key, index and signature cannot be replaced during
-verification or subsequent use. A future package manager must use a private,
-locked cache, bind the index to the configured repository/channel/architecture/
-ABI, enforce expiry and persist the highest accepted generation before use.
-Valid signatures on old indexes can otherwise be replayed. Do not implement
+verification or subsequent use. The package frontend uses a private, locked
+work directory, checks the configured repository channel, architecture and
+ABI, and persists the highest accepted generation before use. Stateless
+diagnostic tools do not enforce rollback protection. Do not implement
 automatic key downloads or signature bypasses.
 
 ### Host signing (OpenSSL command-line tools)
@@ -164,9 +165,9 @@ The `repo` token is literal. `channel` is `current` or `stable`, `arch` is
 must be formally tied to a compatible SDK baseline before publishing real
 packages. `generation` is a strictly increasing positive decimal integer;
 `expires` is a positive UTC Unix timestamp. Both are bounded by 2147483647
-for the current 32-bit implementation. The future client must reject an
-expired index, an untrusted clock, or a generation older than the last
-accepted one; reuse of a generation must have the same index digest.
+for the current 32-bit implementation. The frontend rejects expired indexes
+and generations older than the last accepted one; reuse of a generation must
+have the same index digest. The client still depends on a correct clock.
 
 The remaining lines have exactly these fields:
 
@@ -251,24 +252,25 @@ covered by the archive digest in the signed index; it is not installed as a
 payload file. The archive must contain `usr/local` and all parents under it.
 A directory may be shared between packages; a regular file may have only one
 owner in the installed database. Streaming decompression and exact archive/manifest matching are implemented
-in `pkgplan`. Conflict handling, transactional installation, rollback,
-upgrades and removal remain future work. Never pass a downloaded archive directly to root `pax` or
-`tar` as a substitute for the forthcoming validator.
+in `pkgplan`. Installation stages verified payload files, checks existing
+paths and registered ownership, and publishes without overwriting files.
+Never pass a downloaded archive directly to root `pax` or `tar`.
 
-## Planned guest layout
+## Guest layout
 
-* `/bin/pkg_add`: POSIX sh verification frontend.
+* `/bin/pkg_add`: POSIX sh installation and verification frontend.
+* `/bin/pkg_info`: POSIX sh installed database query frontend.
 * `/etc/pkg/keys/`: independently provisioned repository keys.
 * `/var/db/pkg/`: root-only installed database and rollback state.
-* `/var/cache/pkg/`: root-only downloads and temporary transactions.
+* `/root/.pkg-check/`: private temporary downloads.
+* `/var/db/pkg/install.lock/`: private installation staging directory.
 * `/usr/local/`: third-party payload only; no changes to the kernel or libc.
 
-The key directory and persistent database are not created automatically by
-this increment. The
-shell search path is unchanged. The eventual installer must use the native
-archive verifier before staging, must not follow symlinks in target parents,
-and must prevent collisions with base files or other packages. RAM rescue
-changes remain volatile; a future package manager must report that explicitly.
+The current public key is bundled in the official root filesystem after
+independent provisioning on the development host. The rollback state is
+created on first stateful verification; the installed database is created
+on first installation. `/usr/local/bin` is appended to the default search
+path, after base directories. RAM rescue changes remain volatile.
 
 ## Testing
 
@@ -302,8 +304,8 @@ hosting and physical hardware were not tested for this increment.
 
 ## update 23b: repository verification
 
-The public frontend is `pkg_add`, not a monolithic `pkg` command. The first
-increment deliberately accepts only `pkg_add -n name`. It fetches the signed
+The public frontend is `pkg_add`, not a monolithic `pkg` command. Update
+23b initially accepted only `pkg_add -n name`. It fetches the signed
 current/i386 index, authenticates it with `/etc/pkg/keys/current.pub`, checks
 all records and dependency edges, checks expiry against the system clock,
 and derives a package filename. It downloads the archive and authenticates
@@ -320,8 +322,8 @@ confirming that no package operation is running. Do not use an untrusted key,
 index or archive in a directory writable by other users. The verifier trusts
 the clock provided by the kernel; its lower-bound check is not a trusted time
 source. Expiry alone does not prevent replay of a still-valid older signed
-index. Persistent generation tracking and installation are intentionally
-blocked until the transaction and rollback design is implemented.
+index. Update 23c adds the generation checks described below. Installation
+remains blocked until the transaction design is implemented.
 
 ### publish a test package
 
@@ -352,9 +354,162 @@ On Project9 with a correct clock, trusted entropy, networking and a provisioned
 key, run `pkg_add -n hello`. Expect the verified archive name followed by
 `pkg_add: package verified only; no files installed`. Wrong keys, changed
 metadata, expired indexes and malformed archives must fail. A plain
-`pkg_add hello` must fail because installation is not yet implemented.
+In the original verification-only increment, `pkg_add hello` was rejected.
+The installation increment below enables it.
 
 Run `make check-pkg-plan check-pksh-interpreter check-pkg` on the host. The
 new validator tests use independently signed positive and negative fixtures;
 the shell test exercises the real frontend with isolated mock commands. They
 are not a substitute for native guest qualification.
+
+
+## update 23c: persistent repository rollback state
+
+The verification frontend now invokes `pkgplan -s` before downloading an
+archive and again when verifying it. The stateless `pkgplan` interface is
+retained for independent diagnostics, not package installation. Only a
+successfully authenticated, unexpired, fully parsed index with a selected
+supported package can advance the stored generation. The state is recorded
+before accepting an archive; even a later archive or download failure does
+not permit rolling back the index. Retrying the identical index is allowed.
+An older generation, a different index with the same generation, or a changed
+public modulus is rejected. The current and stable channels have independent
+records; the frontend still uses only the fixed current repository URL.
+
+The on-disk record is a single ASCII line with literal TAB separators and a
+final LF:
+
+```
+P9STATE1<TAB>generation<TAB>index-sha256<TAB>key-sha256
+```
+
+Generation follows the signed index grammar. Both digests are exactly 64
+lowercase hex digits; the key digest covers the raw 384-byte modulus and the
+index digest covers the exact signed bytes. The record is
+`/var/db/pkg/current` (or `/var/db/pkg/stable` for a stateful diagnostic of
+that channel), mode 0600, root owned, regular, with one link. The package
+state directory is root owned, mode 0700. Existing parent directories must
+be root owned, non-symlink directories with no group or other write access.
+The implementation assumes trusted root, local filesystem and exclusive
+administration of these paths and the trust anchor.
+
+Stateful calls acquire `/var/db/pkg/lock` using exclusive directory creation.
+They never reuse a pre-existing lock or `<channel>.new` file. A filesystem
+sync checks for latched storage errors before the record is read. New records
+are exclusively created in the state directory, written and closed, synced
+with Project9's existing filesystem sync syscall, renamed over the previous
+record, and synced again. Failed syncs fail verification. The lock is removed
+and its removal synced before returning success. This is not a guarantee
+against hardware that lies about flushes or against restoring an older disk
+image. Native crash and power-loss behavior still requires qualification.
+
+If interrupted, check that no package process is running. Inspect the state,
+lock and any `.new` file as root. Preserve the highest authenticated record;
+never delete the current record to fix a rollback error. An interrupted
+publication or corrupt state requires maintainer review and authenticated
+recovery, not an automatic reset. Key rotation needs a separately designed
+trusted migration; changing the pinned key without migration fails closed.
+First use, deleted state, a restored disk snapshot, or RAM rescue cannot
+provide rollback protection against earlier sessions. The system clock must
+still be correct. The installation increment below adds staging and installed ownership
+records on top of this state format.
+
+### qualification
+
+Run `make check-pkg-plan check-pksh-interpreter`. The host fixtures test
+independently signed increasing generations, exact index reuse, older and
+changed generations, expired and tampered indexes, key changes, state file
+permissions, corrupt records, links and interrupted-publication artifacts.
+The host state directory is an isolated fixture and uses host fsync; guest
+code uses the Project9 filesystem sync syscall. On a disposable persistent
+Project9 installation, verify generation 1, publish generation 2 with the
+same key, verify it, then reboot and retry a valid older generation in an
+isolated test repository or with local signed test inputs to `pkgplan -s`.
+It must fail without changing the generation 2 record. Do not roll back the
+public repository to conduct this test. Restore neither older state nor an
+older signing key. Repeat the valid current index after the failure.
+
+
+## update 23c: staged installation and installed manifests
+
+### bundled trust anchor
+
+The official current repository uses the raw 384-byte RSA-3072 public
+modulus with SHA-256 fingerprint
+`c894111d34016f08a9a6225f9c7c9e4540828deac3d69e7f5743daad160e526c`.
+The maintainer must provide the independently authenticated bytes at
+`rootfs/etc/pkg/keys/current.pub` before building a root filesystem. The
+root filesystem recipe checks the exact fingerprint and fails if the file
+is absent or different. The base set includes the public key at
+`/etc/pkg/keys/current.pub`, mode 0644, including in RAM rescue. The key
+is not fetched automatically during a build or package operation. Commit
+only the public modulus, not the private signing key or passphrase. Key
+rotation requires a deliberate source and local state migration.
+
+### installation and database
+
+`pkg_add name` requires root and downloads from the fixed current channel.
+`pkg_add -n name` verifies without installing; both authenticate the index,
+check expiration and rollback state, and validate the archive. The installer
+holds the repository state lock until publication finishes so that a later
+index cannot supersede it concurrently. Only dependency-free packages are
+supported. Installation never executes package payloads or maintainer scripts.
+
+After acquiring an exclusive staging directory at
+`/var/db/pkg/install.lock` (0700), the native validator authenticates the
+compressed bytes, validates the manifest, and streams each regular file into
+an exclusively created private staging file named `file-N`, where N is the
+zero-based manifest entry number. The exact `+MANIFEST` bytes are stored as
+`manifest` (0600). No payload path is created until the entire archive,
+including the second compressed digest and gzip trailer, has validated.
+Existing installed manifests are checked for conflicts, even if an owned
+file has been manually removed. Shared directories are allowed. The scan
+is bounded to 4096 records and 32 MiB of manifest data, reserving room for
+one additional manifest during installation. A corrupt record blocks
+installation. All target parents must be root-owned directories without
+non-root write access; symlinks and existing regular files are rejected.
+
+The installer syncs staging, creates missing directories in manifest order,
+and publishes each regular file using a hard link from its staged inode.
+This requires a single filesystem for the database and `/usr/local` and
+avoids replacing existing files. Publication is synced before the manifest
+is linked to `/var/db/pkg/installed/name` (0600). The installed directory
+is root owned and mode 0700. Its records contain the exact `P9META1` manifest
+and identify the package version, architecture, ABI, dependencies, file
+paths, modes, sizes and hashes. After syncing the record, the installer
+removes staging links and the staging directory and syncs again. A duplicate
+package name is rejected; upgrades and removal are not implemented.
+`pkg_info` lists installed names and versions; `pkg_info name` prints the
+validated manifest. These commands require root and do not check the live
+file contents. There is no database or installed payload in factory images.
+
+### failure and recovery limits
+
+Validation and preflight failures discard staged files and do not publish
+payloads. Once publication begins, a failure can leave directories or files
+visible. The staging directory and manifest are retained on publication
+failure; interruption during cleanup can leave only part of staging. Further
+stateful package commands and database queries reject a surviving lock.
+There is no automatic rollback or recovery. Do not remove either lock to
+resume without inspecting the installed record, staged files, inode links
+and filesystem state. Use a disposable test disk and restore a trusted image
+if recovery is uncertain. Native power-loss and storage-failure behavior
+has not been qualified. The design assumes trusted root, a local filesystem,
+and no concurrent out-of-band administration of package paths. RAM rescue
+can test installation and the bundled key but loses payloads, records and
+rollback state on reboot.
+
+### qualification
+
+Run `make check-pkg-plan check-pksh-interpreter check-installer-sets check-pkg`.
+The host package fixtures cover successful publication and installed record
+queries, duplicate and missing-owned-path conflicts, symlink and writable
+parent rejection, invalid signatures and archives, rollback and stale locks.
+The release fixture exercises both shell frontends and the base-set key path.
+On a disposable guest, verify the bundled key fingerprint, run
+`pkg_add -n hello`, `pkg_add hello`, `hello`, `pkg_info` and `pkg_info hello`.
+Check that the installed file and record match their authenticated manifest.
+A repeated install and nonexistent package must fail without altering the
+installed file or record. Reboot a persistent disk and verify the record and
+payload remain; repeat the RAM rescue test and confirm they do not persist.
+Do not consider host fixtures a substitute for guest crash qualification.

@@ -1,0 +1,24 @@
+.Dd December 3, 2026
+.Dt PKG_INFO 1
+.Os Project9
+.Sh NAME
+.Nm pkg_info
+.Nd query installed package manifests
+.Sh SYNOPSIS
+.Nm
+.Op Ar name
+.Sh DESCRIPTION
+.Nm
+requires root and lists installed package names and versions.
+With a package name, print its installed manifest, including file paths,
+modes, sizes and digests.
+Records are stored in
+.Pa /var/db/pkg/installed .
+This command does not verify the live payload contents.
+An interrupted installation lock prevents database queries.
+RAM rescue does not retain installed packages after reboot.
+.Sh EXIT STATUS
+Zero on success, one on database or package failure, two on invalid arguments.
+.Sh SEE ALSO
+.Xr pkg_add 1 ,
+.Xr pkgplan 1

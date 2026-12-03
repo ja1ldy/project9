@@ -3,9 +3,11 @@
 .Os Project9
 .Sh NAME
 .Nm pkgplan
-.Nd validate a signed package index and optional archive
+.Nd validate a signed package index and optionally install its archive
 .Sh SYNOPSIS
 .Nm
+.Op Fl i
+.Op Fl s
 .Ar channel key signature index name
 .Op Ar archive
 .Sh DESCRIPTION
@@ -15,13 +17,33 @@ complete dependency graph, and selects a dependency-free package.
 If an archive is supplied, it verifies the compressed length and digest,
 then validates the bounded gzip and USTAR stream against its manifest.
 On success it prints the canonical archive filename.
-It never extracts or installs files.
+With
+.Fl i ,
+.Fl s
+and an archive are mandatory.
+The verified payload is staged and published without overwriting files.
+An interrupted publication requires manual inspection.
+The internal
+.Fl q
+mode queries the installed database through
+.Xr pkg_info 1 .
 Inputs must be protected from concurrent replacement and the supplied key
 must be independently trusted.
 The system clock must be correct.
-Persistent rollback protection is not implemented.
+With
+.Fl s ,
+record the highest accepted generation and exact index and key digests in
+.Pa /var/db/pkg/ .
+Older generations, changed same-generation indexes and changed keys are
+rejected before the archive is accepted.
+Root is required for stateful use.
+Without this option the command is a stateless diagnostic.
+A missing record starts a new trust history; RAM rescue and restored disk
+images cannot protect earlier sessions.
+Do not remove state to bypass a rollback rejection.
 .Sh EXIT STATUS
 Zero on success, one on verification failure, two on invalid arguments.
 .Sh SEE ALSO
 .Xr pkg_add 1 ,
+.Xr pkg_info 1 ,
 .Xr pkgverify 1

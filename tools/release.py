@@ -68,7 +68,7 @@ def package(stage, listing, output, base, epoch):
                 file = stage / name
                 if base and kind == "f" and root_executable(name):
                     data = file.read_bytes()
-                    if name in ("bin/pkg_add", "usr/X11/bin/startx"):
+                    if name in ("bin/pkg_add", "bin/pkg_info", "usr/X11/bin/startx"):
                         if not data.startswith(b"#!/bin/sh\n"):
                             raise ValueError(f"{file} is not a Project9 shell script")
                     else:

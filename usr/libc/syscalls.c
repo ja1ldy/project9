@@ -512,7 +512,7 @@ execvp(const char *name, char *const argv[])
 
   const char *path = getenv("PATH");
   if(!path)
-    path = "/bin:/usr/bin:/usr/X11/bin";
+    path = "/bin:/usr/bin:/usr/X11/bin:/usr/local/bin";
   char file[PATH_MAX];
   size_t length = strlen(name);
   int found = 0;

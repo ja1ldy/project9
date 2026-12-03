@@ -44,7 +44,7 @@ hierarchy into `build/i386/fs.factory.img` and initializes the protected
 account database there. Init creates `/dev/console` on first boot.
 
 The VM can use `build/i386/install.img` as the local writable guest disk. The default shell
-`PATH` is `/bin:/usr/bin:/usr/X11/bin`. If root runs `rm /bin/ls`, `ls` stops resolving on
+`PATH` is `/bin:/usr/bin:/usr/X11/bin:/usr/local/bin`. If root runs `rm /bin/ls`, `ls` stops resolving on
 that disk and stays absent across a reboot. For a reversible test, move
 it to `/tmp/ls.saved` first and move it back afterward. A fresh factory
 image includes the staged `ls` again. A normal source build preserves
