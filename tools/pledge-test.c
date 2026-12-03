@@ -82,6 +82,10 @@ main(void)
   CHECK(pledgeallows(PROM_UNIX, SYS_socket, AF_UNIX));
   CHECK(!pledgeallows(PROM_UNIX, SYS_socket, AF_INET));
   CHECK(pledgeallows(PROM_INET, SYS_ip4config, IP4_GET));
+  CHECK(pledgeallows(PROM_INET, SYS_ip4config, IP4_GET_EM));
+  CHECK(pledgeallows(PROM_INET, SYS_ip4config, IP4_GET_RE));
+  CHECK(!pledgeallows(PROM_UNIX, SYS_ip4config, IP4_GET_EM));
+  CHECK(!pledgeallows(PROM_STDIO, SYS_ip4config, IP4_GET_RE));
   CHECK(!pledgeallows(PROM_ALL, SYS_ip4config, IP4_SET));
   CHECK(!pledgeallows(PROM_UNIX, SYS_ip4config, IP4_GET));
   CHECK(!pledgeallows(PROM_ALL, SYS_ip4echo, 0));

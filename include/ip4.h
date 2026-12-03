@@ -3,6 +3,8 @@
 #define P9_IP4_H
 #define IP4_GET 0
 #define IP4_SET 1
+#define IP4_GET_EM 2
+#define IP4_GET_RE 3
 #define IP4_MAX_UDP 1472
 #define IP4_BROADCAST 0xffffffffU
 #define IP4_ACTIVE 1

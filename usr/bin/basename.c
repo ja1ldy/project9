@@ -16,7 +16,7 @@ main(int argc, char **argv)
 
   if(argc < 2 || argc > 3){
     printf(2, "usage: basename path [suffix]\n");
-    exit();
+    return 2;
   }
   base = argv[1];
   end = base + strlen(base);
@@ -28,9 +28,9 @@ main(int argc, char **argv)
   }
   if(argc == 3){
     suffix = strlen(argv[2]);
-    if(suffix > 0 && suffix < end-base && !strcmp(end-suffix, argv[2]))
-      end[-suffix] = 0;
+    if(suffix > 0 && suffix < (uint)(end-base) && !strcmp(end-suffix, argv[2]))
+      *(end-suffix) = 0;
   }
   printf(1, "%s\n", base);
-  exit();
+  return 0;
 }

@@ -164,3 +164,18 @@ base-set packaging. Native installation, persistence and interrupted
 publication require disposable guest tests; see [packages](packages.md).
 
 `make check-pkg-plan` also checks modified, missing, hard-linked and symbolic-link payload rejection, successful removal and shared directory preservation. Native reboot and interrupted-removal recovery require separate guest tests.
+
+Test the browser package with `tools/pkg-publish-test.py` using its real archive. Installer fixtures reject obsolete set metadata and omit the browser; package startup and local and HTTPS navigation require guest tests.
+
+`check-new-userland` also tests legacy command error statuses, `head` counts and short output writes through host adapters.
+
+### minimal installation administration
+
+Install the minimal profile on a disposable disk and boot from that disk.
+Check `pfetch`, `ifconfig`, `ping`, `df -h` and `mount`. Sign in as a local
+administrator, use `doas pkg_add hello`, `doas pkg_info hello`,
+`doas pkg_check hello` and `doas pkg_delete hello`. Verify that a user without
+an applicable doas rule cannot run these privileged commands. Check that
+unprivileged `login` returns an error without prompting and that exiting the
+session returns to the original login prompt. Repeat on ext2 and RockFS.
+Compare installer page redraws on the framebuffer console and serial terminal.

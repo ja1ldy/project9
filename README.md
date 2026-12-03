@@ -60,8 +60,8 @@ and run `/install` as root. Normal disk boot does not authorize installation.
 
 | Profile | Contents |
 | --- | --- |
-| Minimal | Console, PKSH, ed, accounts, storage and network startup |
-| Desktop (default) | Editors, X11 with mandatory FVWM, NetSurf, utilities, manuals and oksh |
+| Minimal | Console, PKSH, ed, accounts, storage, network startup and signed package tools |
+| Desktop (default) | Editors, networking, X11 with mandatory FVWM, xterm, utilities, manuals and oksh |
 | Server | Editors, network utilities, system utilities and manuals |
 | Development | Desktop components and development SDK |
 | Custom | Mandatory base and individually selected optional sets |
@@ -82,7 +82,7 @@ Use matched archives and installation media from the same release.
   the `fb=native` firmware-mode override and `fb=vesa` recovery remain available.
 - Ext2 root with a private undo journal, ATA/AHCI and selected USB storage.
 - Experimental RockFS v1/v2 root images, v2 metadata and full-sector checksums, journal-integrated directory, indirect block and file-data integrity, redundant primary header, native formatting and checking, reference-backed copy-only recovery and read-only rescue.
-- IPv4 networking, DHCP, DNS, TLS clients and a NetSurf browser. The experimental [IPv4 flow filter](Documentation/firewall.md) blocks unsolicited new inbound flows by default.
+- IPv4 networking, DHCP, DNS, TLS clients and an optional NetSurf browser package. The experimental [IPv4 flow filter](Documentation/firewall.md) blocks unsolicited new inbound flows by default.
 - Native pksh with bounded command substitution, field splitting, pathname
   expansion, job status, history and completion; nvi, Unix utilities, libc
   and development SDK.

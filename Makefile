@@ -62,7 +62,7 @@ endif
 UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[ $(BUILD)/bin/pkgplan $(BUILD)/bin/pkg_add $(BUILD)/bin/pkg_info $(BUILD)/bin/pkg_check $(BUILD)/bin/pkg_delete
 ROOTFS := $(BUILD)/rootfs
 ifeq ($(FILESYSTEM),ext2)
-UPROGS += $(BUILD)/bin/install $(BUILD)/bin/netsurf
+UPROGS += $(BUILD)/bin/install
 X11_SERVER := $(BUILD)/x11/tinyx
 VI32 := $(BUILD)/vi/vi
 TOP32 := $(BUILD)/top/top
@@ -252,7 +252,7 @@ $(BUILD)/x11/NOTICES: $(X11_LICENSES)
 	$(Q)mv $@.tmp $@
 endif
 
-$(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_SESSION_APPS) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) usr/x11/windowmaker/fonts.conf $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
+$(ROOTFS): $(ROOTFS_INPUTS) usr/pkg/pkg_add usr/pkg/pkg_info usr/pkg/pkg_check usr/pkg/pkg_delete rootfs/etc/pkg/keys/current.pub usr/bin usr/tests usr/init $(UPROGS) $(if $(X11_SERVER),usr/x11/fonts/DejaVuSansMono.ttf usr/x11/fonts/NOTICE) $(X11_SERVER) $(X11_SESSION_APPS) $(X11_STARTX) $(X11_XINITRC) $(X11_XSERVERRC) $(FVWM_PROGRAM) $(XTERM_PROGRAM) usr/x11/windowmaker/fonts.conf $(X11_LOCALE_FILES) $(VI_PROGRAM) $(NVI_PROGRAM) $(TOP_PROGRAM) $(if $(TOP_PROGRAM),usr/top/COPYING) $(if $(X11_SERVER),$(BUILD)/x11/NOTICES) $(BUILD)/LICENSE Makefile
 	$(call quiet,ROOTFS,$@)
 	$(Q)set -e; \
 	printf '%s  %s\n' c894111d34016f08a9a6225f9c7c9e4540828deac3d69e7f5743daad160e526c rootfs/etc/pkg/keys/current.pub | sha256sum -c - >/dev/null; \
@@ -267,6 +267,9 @@ $(ROOTFS): $(ROOTFS_INPUTS) rootfs/etc/pkg/keys/current.pub usr/bin usr/tests us
 		sed '1{/^# Project9 contributions are under ISC/d;}' "$$file" > "$@.tmp/$${file#rootfs/}"; \
 	done; \
 	cp $(UPROGS) '$@.tmp/bin/'; \
+	mkdir -p '$@.tmp/usr/libexec/pkg'; \
+	cp usr/pkg/pkg_add usr/pkg/pkg_info usr/pkg/pkg_check usr/pkg/pkg_delete '$@.tmp/usr/libexec/pkg/'; \
+	chmod 644 '$@.tmp/usr/libexec/pkg/'*; \
 	cp '$(BUILD)/shell-legacy/pksh' '$@.tmp/bin/pksh-legacy'; \
 	$(if $(filter ext2,$(FILESYSTEM)),cp '$(BUILD)/shell-oksh/pksh' '$@.tmp/bin/oksh',:); \
 	mkdir -p '$@.tmp/usr/share/doc/oksh'; \
@@ -698,6 +701,8 @@ check-ipv4:
 	$(Q)$(BUILD)/ip4-test
 	$(Q)$(HOSTCC) -O2 -Wall -Wextra tools/network-wire-test.c -o $(BUILD)/network-wire-test
 	$(Q)$(BUILD)/network-wire-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -Wno-sign-compare -fno-builtin -ffunction-sections -fdata-sections -Iinclude tools/netinfo-syscall-test.c kernel/pledge.c -Wl,--gc-sections -o $(BUILD)/netinfo-syscall-test
+	$(Q)$(BUILD)/netinfo-syscall-test
 
 .PHONY: check-netclient
 check-netclient:

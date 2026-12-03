@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import io
+import os
 import pathlib
 import subprocess
 import sys
@@ -219,7 +220,9 @@ with tempfile.TemporaryDirectory() as tmp:
     entry = installed / 'hello'
     assert entry.read_bytes() == meta and entry.stat().st_mode & 0o777 == 0o600
     assert entry.stat().st_nlink == 1
-    assert info() == b'hello-1.0\n' and info('hello') == meta
+    assert info() == b'hello-1.0\n' and info('-m', 'hello') == meta
+    summary=info('hello')
+    assert b'name: hello\nversion: 1.0\n' in summary and b'files: 1\n' in summary
     info('missing', ok=False)
     check('duplicate install rejected', fifth, good, state=True, install=True)
     assert target.read_bytes() == body and entry.read_bytes() == meta
@@ -245,6 +248,28 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (proc.returncode == 0) == ok, (args, proc.stdout, proc.stderr)
         return proc
 
+    transaction.mkdir()
+    pending = subprocess.run([str(plan), '-q', 'hello'], cwd=root, capture_output=True, timeout=10)
+    assert pending.returncode == 0 and b'name: hello' in pending.stdout and b'transaction active or interrupted' in pending.stderr
+    info(ok=False)
+    operate('-c', 'hello', ok=False)
+    transaction.rmdir()
+    if len(sys.argv)>2:
+        cancelled_plan = pathlib.Path(sys.argv[2]).resolve()
+        cancelpath = 'usr/local/bin/cancelled'
+        cancelled = archive(manifest=meta.replace(b'pkg\thello\t', b'pkg\tcancelled\t').replace(b'usr/local/bin/hello', cancelpath.encode()), path=cancelpath)
+        eighth = index(cancelled, generation='8', name='cancelled')
+        (root/'PACKAGES').write_bytes(eighth)
+        (root/'archive').write_bytes(cancelled)
+        openssl('dgst', '-sha256', '-sign', 'private.pem', '-out', 'PACKAGES.sig', 'PACKAGES')
+        args = [str(cancelled_plan), '-i', '-s', 'current', 'current.pub', 'PACKAGES.sig', 'PACKAGES', 'cancelled', 'archive']
+        proc = subprocess.run(args, cwd=root, env=dict(os.environ, P9_TEST_CANCEL_STAGE='1'), capture_output=True, timeout=10)
+        assert proc.returncode == 130 and b'interrupted' in proc.stderr, (proc.returncode, proc.stderr)
+        assert not transaction.exists() and not lock.exists() and not (root/cancelpath).exists() and not (installed/'cancelled').exists()
+        assert record.read_text().split('\t')[1] == '8' and info('hello').startswith(b'name: hello')
+        check('retry cancelled package', eighth, cancelled, state=True, install=True, name='cancelled', ok=True)
+        operate('-d', 'cancelled')
+        print('package stage interrupt, rollback state preservation, lock cleanup and retry passed')
     assert b'hello-1.0: 1 files verified' in operate('-c', 'hello').stdout
     assert b'other-1.0' in operate('-c').stdout
     operate('-c', 'missing', ok=False)

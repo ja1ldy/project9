@@ -1,6 +1,7 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 #include "../crypto/https-client.h"
 #include <stdio.h>
+#include <signal.h>
 #include <string.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -192,6 +193,7 @@ chunks(struct input *in,int out)
 int
 main(int argc,char **argv)
 {
+  if(signal(SIGINT,SIG_DFL)==SIG_ERR){fprintf(stderr,"pkgfetch: cannot configure cancellation\n");return 1;}
   const char *ca="/etc/ssl/cert.pem",*path;
   int verbose=argc>1 && !strcmp(argv[1],"-v");
   if(verbose){argc--;argv++;}

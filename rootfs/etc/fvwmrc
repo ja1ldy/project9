@@ -10,7 +10,7 @@ AddToFunc "InitFunction" "I" Exec exec xsetroot -solid '#253041'
 
 AddToMenu "Project9" "Project9" Title
 + "&Terminal" Exec exec xterm
-+ "&Web Browser" Exec exec netsurf -f x
++ "&Web Browser (optional)" Exec exec netsurf -f x
 + "" Nop
 + "&End X session" Quit
 

@@ -26,6 +26,8 @@ extern int diskctl(int, int, int, int, void *);
 
 static int active;
 static SCREEN *terminal;
+static int viewrows, viewtop, viewleft, viewwidth, colors;
+enum { background_pair=1, dialog_pair, shadow_pair, title_pair, selected_pair };
 static struct diskinfo disks[DC_MAX];
 static int ids[DC_MAX], count;
 
@@ -70,6 +72,16 @@ screen(void)
     leave_screen();
     return -1;
   }
+  viewrows = LINES < 22 ? LINES : 22;
+  viewtop = (LINES-viewrows)/2;
+  viewwidth = COLS-2 < 72 ? COLS-2 : 72;
+  viewleft = (COLS-viewwidth)/2;
+  colors = has_colors() && start_color()==OK && COLORS>=8 && COLOR_PAIRS>selected_pair &&
+    init_pair(background_pair,COLOR_CYAN,COLOR_BLUE)==OK &&
+    init_pair(dialog_pair,COLOR_BLACK,COLOR_WHITE)==OK &&
+    init_pair(shadow_pair,COLOR_BLACK,COLOR_BLACK)==OK &&
+    init_pair(title_pair,COLOR_BLUE,COLOR_WHITE)==OK &&
+    init_pair(selected_pair,COLOR_WHITE,COLOR_BLUE)==OK;
   clear();
   return 0;
 }
@@ -77,24 +89,48 @@ screen(void)
 static void
 line(int y, const char *s)
 {
-  move(y, 2);
-  addnstr(s, COLS-4);
+  move(viewtop+y, viewleft+2);
+  addnstr(s, viewwidth-4);
+}
+
+static void
+highlight(int on)
+{
+  if(colors) attrset(COLOR_PAIR(on ? selected_pair : dialog_pair));
+  else if(on) standout();
+  else standend();
 }
 
 static void
 header(const char *s)
 {
-  clear();
+  bkgdset(' ' | (colors ? COLOR_PAIR(background_pair) : A_NORMAL));
+  erase();
+  clearok(stdscr, TRUE);
   move(0, 2);
-  standout();
-  addstr(" Project9 installation ");
-  standend();
-  line(2, s);
-  for(int i = 2; i < COLS-2; i++){
-    mvaddch(1, i, '-');
-    mvaddch(LINES-5, i, '-');
+  addstr("Project9 installer");
+  if(viewtop>1) mvhline(1,2,'-',COLS-4);
+  if(colors && viewleft+viewwidth+2<=COLS && viewtop+viewrows<LINES){
+    attrset(COLOR_PAIR(shadow_pair));
+    for(int y=2;y<=viewrows;y++) mvhline(viewtop+y,viewleft+2,' ',viewwidth);
   }
-  line(LINES-1, " Project9 sysinstall   Esc cancel before confirmation");
+  bkgdset(' ' | (colors ? COLOR_PAIR(dialog_pair) : A_NORMAL));
+  attrset(colors ? COLOR_PAIR(dialog_pair) : A_NORMAL);
+  for(int y=1;y<viewrows;y++) mvhline(viewtop+y,viewleft,' ',viewwidth);
+  for(int y=2;y<viewrows-1;y++){
+    mvaddch(viewtop+y,viewleft,'|');
+    mvaddch(viewtop+y,viewleft+viewwidth-1,'|');
+  }
+  for(int y=1;y<viewrows;y+=viewrows-2){
+    mvhline(viewtop+y,viewleft+1,'-',viewwidth-2);
+    mvaddch(viewtop+y,viewleft,'+');
+    mvaddch(viewtop+y,viewleft+viewwidth-1,'+');
+  }
+  if(colors)attrset(COLOR_PAIR(title_pair)|A_BOLD);
+  else attrset(A_BOLD);
+  line(2,s);
+  attrset(colors ? COLOR_PAIR(dialog_pair) : A_NORMAL);
+  mvaddnstr(viewtop+viewrows-1,viewleft+2," Esc cancels before confirmation ",viewwidth-4);
 }
 
 static int
@@ -102,8 +138,8 @@ inputline(char *s,int max)
 {
   int n=0,y,x,overflow=0;
   getyx(stdscr,y,x);
-  if(max>COLS-x-1)max=COLS-x-1;
-  if(max<0)return ERR;
+  int width=viewleft+viewwidth-x-2;
+  if(max<0 || width<1)return ERR;
   s[0]=0;
   for(;;){
     refresh();
@@ -112,13 +148,21 @@ inputline(char *s,int max)
     if(c=='\n' || c=='\r' || c==KEY_ENTER)return overflow?ERR:OK;
     if(c==KEY_BACKSPACE || c==8 || c==127){
       if(overflow){overflow--;continue;}
-      if(n){s[--n]=0;mvaddch(y,x+n,' ');move(y,x+n);}
+      if(!n)continue;
+      s[--n]=0;
     } else if(c>=32 && c<127){
       if(n==max){if(overflow<1000000)overflow++;beep();continue;}
-      s[n++]=c;s[n]=0;addch(c);
-    }
+      s[n++]=c;s[n]=0;
+    } else continue;
+    /* keep the cursor inside the dialog without shortening valid input */
+    int start=n>=width?n-width+1:0;
+    mvhline(y,x,' ',width);
+    mvaddnstr(y,x,s+start,width-1);
+    move(y,x+n-start);
   }
 }
+
+static int choice_input(char *, int);
 
 static char rootpass[ACCOUNT_PASSWORD], userpass[ACCOUNT_PASSWORD];
 static char username[ACCOUNT_NAME], primary[6];
@@ -158,36 +202,48 @@ secret(char *password)
 static int
 password_pair(const char *label, char *password)
 {
-  char again[ACCOUNT_PASSWORD] = {0};
-  header(label);
-  line(4, "Password (12 to 96 characters, input hidden): ");
-  int n = secret(password);
-  if(n < 0) return -1;
-  line(6, "Retype password: ");
-  int m = secret(again);
-  int ok = n >= ACCOUNT_MIN_PASSWORD && n == m && !strcmp(password, again);
-  volatile char *p = again;
-  for(size_t i = 0; i < sizeof(again); i++) p[i] = 0;
-  if(!ok){
+  char again[ACCOUNT_PASSWORD], input[8];
+  for(;;){
+    memset(again,0,sizeof again);
+    header(label);
+    line(4, "Password (12 to 96 characters, input hidden): ");
+    int n = secret(password);
+    if(n < 0) return -1;
+    line(6, "Retype password: ");
+    int m = secret(again);
+    int ok = n >= ACCOUNT_MIN_PASSWORD && n == m && !strcmp(password, again);
+    volatile char *p = again;
+    for(size_t i = 0; i < sizeof(again); i++) p[i] = 0;
+    if(ok)return 0;
+    p=password;
+    for(size_t i=0;i<ACCOUNT_PASSWORD;i++)p[i]=0;
+    if(m<0)return -1;
     line(8, "Passwords do not match or are too short");
-    refresh();
-    return -1;
+    line(10, "Press Enter to retry or Esc to cancel: ");
+    if(inputline(input,sizeof(input)-1)==ERR)return -1;
   }
-  return 0;
 }
 
 static int
 accounts(void)
 {
   char answer[8];
+  int choice=1;
   for(;;){
     header("6. Account configuration");
-    line(4, "p: set root password and optionally create a local user");
-    line(5, "n: defer account setup to first boot (default)");
-    line(7, "accounts: ");
-    if(inputline(answer, sizeof(answer)-1) == ERR) return -1;
-    if(!answer[0] || !strcmp(answer, "n")) return 0;
-    if(!strcmp(answer, "p")) break;
+    highlight(choice==0);
+    line(4, choice==0?"> p: set passwords and optional local user":"  p: set passwords and optional local user");
+    highlight(choice==1);
+    line(5, choice==1?"> n: defer account setup to first boot (default)":"  n: defer account setup to first boot (default)");
+    highlight(0);
+    line(7, "Up/down select, Enter accepts");
+    line(8, "accounts: ");
+    int key=choice_input(answer,sizeof(answer)-1);
+    if(key==ERR)return -1;
+    if(key==KEY_UP || key==KEY_DOWN){choice=1-choice;continue;}
+    if(!answer[0]){if(choice)return 0;break;}
+    if(!strcmp(answer,"n"))return 0;
+    if(!strcmp(answer,"p"))break;
   }
   if(password_pair("Set the installed root password", rootpass) < 0) return -1;
   header("Create a local user");
@@ -248,7 +304,7 @@ choice_input(char *input, int max)
 static int
 choose(void)
 {
-  int selected = 0, perpage = LINES - 10;
+  int selected = 0, perpage = viewrows - 10;
   char text[128], input[32], disk[16];
   while(selected < count && !eligible(&disks[ids[selected]])) selected++;
   if(selected == count) return -1;
@@ -263,13 +319,13 @@ choose(void)
                d->flags & DC_BOOT_DISK ? "boot disk protected" :
                d->flags & DC_ACTIVE ? "active protected" :
                eligible(d) ? "available target" : "protected");
-      if(page+i == selected) standout();
+      if(page+i == selected) highlight(1);
       line(4+i, text);
-      if(page+i == selected) standend();
+      if(page+i == selected) highlight(0);
     }
-    line(LINES-4, "Up/down select   Enter accepts   q quit");
-    line(LINES-3, "Or type an exact disk name");
-    line(LINES-2, "disk: ");
+    line(viewrows-4, "Up/down select   Enter accepts   q quit");
+    line(viewrows-3, "Or type an exact disk name");
+    line(viewrows-2, "disk: ");
     int key = choice_input(input, sizeof(input)-1);
     if(key == ERR) return -1;
     if(key == KEY_UP || key == KEY_DOWN){
@@ -389,16 +445,16 @@ choose_sets(unsigned int sectors, int rockfs, unsigned int *selected, int *profi
   for(;;){
     header("4. Select installation profile");
     for(int i = 0; i < 5; i++){
-      if(i == choice) standout();
+      if(i == choice) highlight(1);
       struct setsize budget = setbudget(setprofile(i), sizes);
-      snprintf(text, sizeof(text), "  %-12s %u MiB%s", profiles[i], (budget.blocks+255)/256,
+      snprintf(text, sizeof(text), "%c %-12s %u MiB%s", i == choice ? '>' : ' ', profiles[i], (budget.blocks+255)/256,
                i == 4 ? " starting with base" : setfits(sectors, rockfs, budget) ? "" : " (too large)");
       line(4+i, text);
-      if(i == choice) standend();
+      if(i == choice) highlight(0);
     }
-    line(LINES-4, "Up/down select   Enter accepts   q quit");
-    line(LINES-3, "Or type a profile name");
-    line(LINES-2, "profile: ");
+    line(viewrows-4, "Up/down select   Enter accepts   q quit");
+    line(viewrows-3, "Or type a profile name");
+    line(viewrows-2, "profile: ");
     int key = choice_input(input, sizeof(input)-1);
     if(key == ERR || (key == OK && !strcmp(input,"q"))) return -1;
     if(key == KEY_UP || key == KEY_DOWN){
@@ -413,26 +469,34 @@ choose_sets(unsigned int sectors, int rockfs, unsigned int *selected, int *profi
     }
     unsigned int mask = setprofile(choice);
     if(choice == 4){
+      int component=1;
       for(;;){
         header("Custom components (base always installed)");
-        for(int i = 1; i < SET_COUNT; i += 2){
-          snprintf(text, sizeof(text), "[%c] %-12s [%c] %s",
-                   mask & SET_BIT(i) ? 'x' : ' ', setnames[i],
-                   i+1 < SET_COUNT && (mask & SET_BIT(i+1)) ? 'x' : ' ',
-                   i+1 < SET_COUNT ? setnames[i+1] : "");
-          if(i+1 == SET_COUNT) snprintf(text, sizeof(text), "[%c] %s", mask & SET_BIT(i) ? 'x' : ' ', setnames[i]);
-          line(4+i/2, text);
+        for(int i=1;i<SET_COUNT;i++){
+          snprintf(text,sizeof(text),"%c [%c] %-16s",i==component?'>':' ',mask & SET_BIT(i)?'x':' ',setnames[i]);
+          if(i==component)highlight(1);
+          move(viewtop+4+(i-1)/2,viewleft+2+((i-1)%2)*24);
+          addnstr(text,22);
+          if(i==component)highlight(0);
         }
         struct setsize budget = setbudget(mask,sizes);
         snprintf(text,sizeof(text),"Budget: %u MiB%s", (budget.blocks+255)/256,
                  setfits(sectors,rockfs,budget) ? "" : " (too large)");
         line(10,text);
-        line(LINES-4,"Dependencies added/removed automatically");
-        line(LINES-3,"Type name to toggle, Enter done, q cancel");
-        line(LINES-2,"component: ");
-        if(inputline(input,sizeof(input)-1)==ERR || !strcmp(input,"q")) return -1;
-        if(!input[0]) break;
-        for(int i=1;i<SET_COUNT;i++) if(!strcmp(input,setnames[i])) mask=settoggle(mask,i);
+        line(viewrows-4,"Dependencies added/removed automatically");
+        line(viewrows-3,"Arrows/Space toggle, Enter done, q cancel");
+        line(viewrows-2,"component: ");
+        refresh();
+        int key=getch();
+        if(key==KEY_UP || key==KEY_DOWN || key==KEY_LEFT || key==KEY_RIGHT){
+          int n=SET_COUNT-1, delta=key==KEY_UP?-2:key==KEY_DOWN?2:key==KEY_LEFT?-1:1;
+          component=1+(component-1+n+delta)%n;
+          continue;
+        }
+        if(key==' '){mask=settoggle(mask,component);continue;}
+        if(key==ERR || ungetch(key)==ERR || inputline(input,sizeof(input)-1)==ERR || !strcmp(input,"q"))return -1;
+        if(!input[0])break;
+        for(int i=1;i<SET_COUNT;i++)if(!strcmp(input,setnames[i]))mask=settoggle(mask,i);
       }
     }
     if(setfits(sectors, rockfs, setbudget(mask, sizes))){
@@ -451,14 +515,26 @@ static int
 network_setup(void)
 {
   char input[16], addr[16], mask[16], gateway[16], dns[16];
+  const char *const options[]={"manual","dhcp","static"};
+  const char *const labels[]={"manual: configure networking later (default)","dhcp: request IPv4 lease at startup","static: enter IPv4 settings"};
+  int choice=0;
   for(;;){
     header("5. Network configuration");
-    line(4,"manual: no automatic network configuration (default)");
-    line(5,"dhcp: request an IPv4 lease at startup");
-    line(6,"static: configure IPv4 address, mask, gateway and DNS");
-    line(8,"network: ");
-    if(inputline(input,sizeof(input)-1)==ERR || !strcmp(input,"q")) return -1;
-    if(!input[0] || !strcmp(input,"manual")) return 0;
+    for(int i=0;i<3;i++){
+      char text[64];
+      snprintf(text,sizeof text,"%c %s",i==choice?'>':' ',labels[i]);
+      if(i==choice)highlight(1);
+      line(4+i,text);
+      if(i==choice)highlight(0);
+    }
+    line(8,"Up/down select, Enter accepts");
+    line(9,"network: ");
+    int key=choice_input(input,sizeof(input)-1);
+    if(key==ERR)return -1;
+    if(key==KEY_UP || key==KEY_DOWN){choice=(choice+(key==KEY_UP?2:1))%3;continue;}
+    if(!strcmp(input,"q"))return -1;
+    if(!input[0])strcpy(input,options[choice]);
+    if(!strcmp(input,"manual"))return 0;
     if(!strcmp(input,"dhcp")){ strcpy(network,"dhcp"); return 0; }
     if(strcmp(input,"static")) continue;
     header("Static IPv4 configuration (0.0.0.0 for no gateway/DNS)");
@@ -490,9 +566,12 @@ review(unsigned int selected)
   char input[16], text[128];
   header("7. Review selected installation components");
   for(int i=0;i<SET_COUNT;i+=2){
-    snprintf(text,sizeof(text),"[%c] %-12s [%c] %s",
-             selected & SET_BIT(i)?'x':' ',setnames[i],
-             selected & SET_BIT(i+1)?'x':' ',setnames[i+1]);
+    if(i+1 < SET_COUNT)
+      snprintf(text,sizeof(text),"[%c] %-12s [%c] %s",
+               selected & SET_BIT(i)?'x':' ',setnames[i],
+               selected & SET_BIT(i+1)?'x':' ',setnames[i+1]);
+    else
+      snprintf(text,sizeof(text),"[%c] %s",selected & SET_BIT(i)?'x':' ',setnames[i]);
     line(4+i/2,text);
   }
   if(!strncmp(network,"static ",7)){
@@ -503,8 +582,8 @@ review(unsigned int selected)
   } else {
     snprintf(text,sizeof(text),"network: %s",network); line(10,text);
   }
-  line(LINES-3,"Enter to review destructive confirmation; Esc cancels");
-  line(LINES-2,"review: ");
+  line(viewrows-3,"Enter to review destructive confirmation; Esc cancels");
+  line(viewrows-2,"review: ");
   return inputline(input,sizeof(input)-1)==ERR || input[0] ? -1 : 0;
 }
 
@@ -603,27 +682,36 @@ main(int argc, char **argv)
   snprintf(part, sizeof(part), "%sp1", disk);
   int large = disks[id].sectors - DC_START - 1 >= 2048U*2048U;
   unsigned int mib = large ? 2048 : 0;
-  int rockfs = 0;
+  int rockfs = 0, fschoice = 0;
   for(;;){
+    const char *const layouts[] = {"ext2 - 2 GiB (fast install)", "ext2 - full disk",
+                                  "RockFS v2 - 2 GiB (experimental)", "RockFS v2 - full disk (experimental)"};
     header("2. Filesystem and boot configuration");
-    line(4, "Ext2 (default) or experimental RockFS v2, BIOS boot");
-    if(large){
-      if(mib) standout();
-      line(6, "  2 GiB system partition (fast install)");
-      if(mib) standend();
+    line(4, "Choose a filesystem and partition layout");
+    for(int i=0;i<(large?4:2);i++){
+      int layout=large?i:2*i+1;
+      snprintf(text,sizeof(text),"%c %s",i==fschoice?'>':' ',layouts[layout]);
+      if(i==fschoice)highlight(1);
+      line(6+i,text);
+      if(i==fschoice)highlight(0);
     }
-    if(!mib) standout();
-    line(7, "  Full disk system partition");
-    if(!mib) standend();
-    if(large) line(9, "Fast layout leaves remaining space unallocated");
-    line(LINES-4, "Up/down select   Enter accepts   q quit");
-    line(LINES-3, "ext2 / small / rfs / rfs-small / ext2 N / rfs N");
-    line(LINES-2, "filesystem: ");
+    if(large) line(10, "Fast layout leaves remaining space unallocated");
+    line(viewrows-4, "Up/down select   Enter accepts   q quit");
+    line(viewrows-3, large ? "ext2 / small / rfs / rfs-small / ext2 N / rfs N" : "ext2 / rfs / ext2 N / rfs N");
+    line(viewrows-2, "filesystem: ");
     int key = choice_input(input, sizeof(input)-1);
     if(key == ERR) return 1;
-    if(key == KEY_UP || key == KEY_DOWN){ if(large) mib = mib ? 0 : 2048; continue; }
+    if(key == KEY_UP || key == KEY_DOWN){
+      int n=large?4:2;
+      fschoice=(fschoice+(key==KEY_UP?n-1:1))%n;
+      continue;
+    }
     if(!strcmp(input, "q")) return 1;
-    if(!input[0]) break;
+    if(!input[0]){
+      rockfs=large?fschoice>=2:fschoice==1;
+      mib=large && !(fschoice%2)?2048:0;
+      break;
+    }
     if(!strcmp(input, "ext2")){ mib = 0; break; }
     if(!strcmp(input, "rfs")){ rockfs = 1; mib = 0; break; }
     if(large && !strcmp(input, "rfs-small")){ rockfs = 1; mib = 2048; break; }
@@ -640,7 +728,7 @@ main(int argc, char **argv)
     header("3. System configuration");
     line(4, "Enter hostname (default " P9_DEFAULT_HOSTNAME ") or ! to cancel");
     line(6, "hostname: ");
-    if(inputline(hostname, COLS-15 < P9_HOSTNAME_MAX ? COLS-15 : P9_HOSTNAME_MAX) == ERR || !strcmp(hostname, "!")) return 1;
+    if(inputline(hostname,P9_HOSTNAME_MAX) == ERR || !strcmp(hostname, "!")) return 1;
     if(!hostname[0]) strcpy(hostname, P9_DEFAULT_HOSTNAME);
     if(p9_valid_hostname(hostname)) break;
     line(8, "Invalid hostname. Press Enter to retry");
@@ -692,6 +780,24 @@ main(int argc, char **argv)
     fprintf(stderr, "install: incomplete installation; do not boot the target\n"); return 1;
   }
   time_t finished = time(NULL);
+  if(screen()==0){
+    header("Installation completed");
+    snprintf(text,sizeof text,"Project9 installed successfully on %s",disk);
+    line(4,text);
+    if(started!=(time_t)-1 && finished>=started){
+      snprintf(text,sizeof text,"Total installation time: %ld seconds",(long)(finished-started));
+      line(5,text);
+    }
+    line(7,"Remove installation media before rebooting.");
+    line(9,"Press Enter to exit");
+    highlight(1);
+    mvaddstr(viewtop+11,viewleft+(viewwidth-8)/2,"[  OK  ]");
+    highlight(0);
+    refresh();
+    int key;
+    do { key=getch(); } while(key!=ERR && key!='\n' && key!='\r' && key!=KEY_ENTER && key!=27 && key!=3 && key!=4);
+    leave_screen();
+  }
   if(started != (time_t)-1 && finished >= started)
     printf("\nTotal disk installation time: %ld seconds\n", (long)(finished-started));
   printf("\nInstallation completed. Remove installation media before rebooting.\n");

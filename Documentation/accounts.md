@@ -75,6 +75,11 @@ trusted `/bin/pksh` executable with no arguments.
 Commands may be absolute paths or bare names searched in `/bin`, `/usr/bin`
 and `/usr/X11/bin`, in that order. The caller's PATH is never consulted.
 The kernel still verifies ownership, permissions and the static ELF image.
+The package commands are native launchers and can be authorized directly
+(e.g. `doas pkg_add hello`). They invoke only their fixed root-owned internal
+scripts; arbitrary privileged scripts are not supported. An unprivileged
+`login` invocation is rejected; exit the current shell to return to the
+privileged login prompt.
 `poweroff` and `/bin/poweroff` resolve to `/bin/halt`, the native shutdown
 program; a rule naming either path applies to the same executable. Other
 symbolic links are not followed by the elevated execution path. To permit

@@ -38,8 +38,8 @@ printf 'pkg_add: fetching repository index for %s\n' "$name" >&2
 if pkgfetch -o PACKAGES "$base/PACKAGES" &&
    pkgfetch -o PACKAGES.sig "$base/PACKAGES.sig"; then
     echo 'pkg_add: authenticating repository index' >&2
-    if archive=$(pkgplan -s current "$key" PACKAGES.sig PACKAGES "$name") &&
-       [ -n "$archive" ]; then
+    if pkgplan -s current "$key" PACKAGES.sig PACKAGES "$name" > selected &&
+       read -r archive < selected && [ -n "$archive" ]; then
         printf 'pkg_add: downloading %s\n' "$archive" >&2
         if pkgfetch -v -o "$archive" "$base/packages/$archive" &&
            pkgplan $install -s current "$key" PACKAGES.sig PACKAGES "$name" "$archive"; then
@@ -47,8 +47,8 @@ if pkgfetch -o PACKAGES "$base/PACKAGES" &&
         fi
     fi
 fi
-# the legacy shell has no trap builtin so interruptions leave the lock intact
-for file in PACKAGES PACKAGES.part PACKAGES.sig PACKAGES.sig.part "$archive" "$archive.part"; do
+# the native launcher preserves the shell for cleanup on interrupt
+for file in PACKAGES PACKAGES.part PACKAGES.sig PACKAGES.sig.part selected "$archive" "$archive.part"; do
     if [ -n "$file" ] && [ -f "$file" ]; then
         rm "$file" || status=1
     fi

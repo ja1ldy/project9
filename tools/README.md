@@ -120,3 +120,5 @@ and `tools/pkg-publish-test.py` for the host test.
 client collection from committed source. Pass its archive as the optional
 third argument to `tools/pkg-publish-test.py` to validate its full contents,
 installation, integrity check and removal using a disposable signing key.
+
+- `make netsurf-package`: optional NetSurf 3.11 binary package with relocated resources and notices.

@@ -15,7 +15,7 @@ main(int argc, char **argv)
 
   if(argc != 2){
     printf(2, "usage: dirname path\n");
-    exit();
+    return 2;
   }
   path = argv[1];
   end = path + strlen(path);
@@ -25,11 +25,11 @@ main(int argc, char **argv)
     end--;
   if(end == path){
     printf(1, "%s\n", *path == '/' ? "/" : ".");
-    exit();
+    return 0;
   }
   while(end > path+1 && end[-1] == '/')
     end--;
   *end = 0;
   printf(1, "%s\n", path);
-  exit();
+  return 0;
 }

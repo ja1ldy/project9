@@ -5,14 +5,14 @@
 #include <string.h>
 #include "../../include/p9newfs.h"
 
-#define SET_COUNT 10
+#define SET_COUNT 9
 #define SET_BIT(i) (1U<<(i))
 #define SET_ALL ((1U<<SET_COUNT)-1)
 enum { SET_BASE, SET_EDITORS, SET_NETWORK, SET_X11, SET_XTERM,
-       SET_BROWSER, SET_UTILITIES, SET_MANUALS, SET_OKSH, SET_SDK };
+       SET_UTILITIES, SET_MANUALS, SET_OKSH, SET_SDK };
 static const char *const setnames[SET_COUNT] = {
   "base", "editors", "network", "x11", "xterm",
-  "browser", "utilities", "manuals", "oksh", "sdk"
+  "utilities", "manuals", "oksh", "sdk"
 };
 struct setsize { unsigned int blocks, inodes; };
 
@@ -20,7 +20,6 @@ static inline unsigned int
 setdeps(unsigned int mask)
 {
   if(mask & SET_BIT(SET_XTERM)) mask |= SET_BIT(SET_X11);
-  if(mask & SET_BIT(SET_BROWSER)) mask |= SET_BIT(SET_NETWORK);
   return mask | SET_BIT(SET_BASE);
 }
 
@@ -31,7 +30,6 @@ settoggle(unsigned int mask, int id)
   if(!(mask & SET_BIT(id))) return setdeps(mask | SET_BIT(id));
   mask &= ~SET_BIT(id);
   if(id == SET_X11) mask &= ~SET_BIT(SET_XTERM);
-  if(id == SET_NETWORK) mask &= ~SET_BIT(SET_BROWSER);
   return mask;
 }
 
@@ -67,7 +65,7 @@ static inline int
 setread(FILE *f, struct setsize sizes[SET_COUNT])
 {
   char line[80];
-  if(!fgets(line, sizeof(line), f) || strcmp(line, "P9SETS2\n")) return -1;
+  if(!fgets(line, sizeof(line), f) || strcmp(line, "P9SETS3\n")) return -1;
   for(int i = 0; i < SET_COUNT; i++){
     size_t n = strlen(setnames[i]);
     if(!fgets(line, sizeof(line), f) || strncmp(line, setnames[i], n) || line[n] != ' ')

@@ -3,6 +3,8 @@
 #define P9_PKG_FORMAT_H
 
 #include <stddef.h>
+#include <signal.h>
+extern volatile sig_atomic_t pkgcancelled;
 #define PKG_TEXT_MAX (1024U*1024)
 #define PKG_ARCHIVE_MAX (64U*1024*1024)
 #define PKG_EXPANDED_MAX (128U*1024*1024)
@@ -38,6 +40,6 @@ int pkgstagefile(int, unsigned long);
 int pkgstageclose(int);
 int pkgstagefinish(int);
 int pkgpublish(const struct package *, char **, const unsigned char *, int);
-int pkginfo(const char *);
+int pkginfo(const char *, int);
 int pkgoperate(const char *, int);
 #endif

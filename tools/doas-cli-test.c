@@ -17,7 +17,7 @@ int statx(const char *path, struct statx *st)
   memset(st, 0, sizeof(*st));
   st->st.type = T_FILE;
   st->mode = 0755;
-  if(!strcmp(path,"/bin/halt") || !strcmp(path,"/bin/reboot") || !strcmp(path,"/bin/id")) return 0;
+  if(!strcmp(path,"/bin/halt") || !strcmp(path,"/bin/reboot") || !strcmp(path,"/bin/id") || !strcmp(path,"/bin/pkg_add")) return 0;
   if(!strcmp(path,"/bin/unsafe")){ st->mode = 0777; return 0; }
   return -1;
 }
@@ -57,5 +57,8 @@ int main(void)
   if(doas_main(2,power)!=1 || prompts!=4 || calls!=3) return 5;
   uid = 0; fail = 0; expected = "/bin/halt"; argument = 0;
   if(doas_main(2,power) || prompts!=4 || calls!=4) return 6;
+  char *pkg[] = {"doas","pkg_add","hello",0};
+  uid=1000; expected="/bin/pkg_add"; argument="hello";
+  if(doas_main(3,pkg) || prompts!=5 || calls!=5) return 7;
   return 0;
 }

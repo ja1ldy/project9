@@ -4,8 +4,8 @@ from pathlib import PurePosixPath
 
 # order is also extraction order; parent directories precede dependent sets
 SETS = ('base', 'editors', 'network', 'x11', 'xterm',
-        'browser', 'utilities', 'manuals', 'oksh', 'sdk')
-DEPS = {'xterm': {'x11'}, 'browser': {'network'}}
+        'utilities', 'manuals', 'oksh', 'sdk')
+DEPS = {'xterm': {'x11'}}
 
 
 def under(path, prefix):
@@ -19,9 +19,8 @@ def component(path):
         return 'oksh'
     if path in ('usr/bin/' + n for n in ('nvi', 'neatvi', 'vi', 'ex', 'view')):
         return 'editors'
-    if path in ('bin/' + n for n in ('ifconfig', 'netping', 'route', 'ping', 'host',
-                                    'nc', 'httpget', 'netstat', 'wget', 'traceroute',
-                                    'ftp', 'httpsget', 'pkgfetch')):
+    if path in ('bin/' + n for n in ('netping', 'nc', 'httpget', 'netstat', 'wget', 'traceroute',
+                                    'ftp', 'httpsget')):
         return 'network'
     if path == 'usr/X11/bin/xterm':
         return 'xterm'
@@ -31,10 +30,8 @@ def component(path):
                                     'usr/share/fonts', 'tmp/.X11-unix'))
             or path == 'root/.xinitrc'):
         return 'x11'
-    if path == 'bin/netsurf' or under(path, 'usr/share/netsurf'):
-        return 'browser'
     if path == 'usr/bin/top' or path in ('bin/' + n for n in (
-            'pfetch', 'stability', 'ttytest', 'usertests', 'v02test', 'v03test',
+            'stability', 'ttytest', 'usertests', 'v02test', 'v03test',
             'cursestest', 'duktest', 'nsfbtest', 'imgtest', 'jpegtest', 'webptest',
             'nscoretest', 'openssltest', 'curltest')):
         return 'utilities'

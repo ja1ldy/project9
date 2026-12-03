@@ -106,7 +106,7 @@ def installer(work):
             host = work / f"hostname-{i}"
             env = dict(os.environ, P9_TEST_HOST=str(host), P9_TEST_FAIL=fail, TERM="project9", P9_TEST_TERMINFO=str(ROOT / "rootfs/usr/share/terminfo"), TERMINFO="/nonexistent-p9-test-terminfo", TERMINFO_DIRS="/nonexistent-p9-test-terminfo")
             sizes = work / f"sets-{i}"
-            sizes.write_text("P9SETS2\n" + "".join(f"{name} 1000 10\n" for name in SETS)
+            sizes.write_text("P9SETS3\n" + "".join(f"{name} 1000 10\n" for name in SETS)
                              + ("unexpected 1 1\n" if i == 22 else ""))
             net = work / f"net-{i}"
             env.update(P9_TEST_SETS=str(sizes), P9_TEST_NET=str(net))
@@ -123,7 +123,7 @@ def installer(work):
             rockfs = i in (15,16,17,18,26)
             provision = i in (9, 10)
             env["P9_TEST_POLICY"] = str(work / f"policy-{i}")
-            name = b"" if i == 1 else b"sl510.home.arpa" if i == 0 else b"testhost"
+            name = b"" if i == 1 else b"sl510.home.arpa" if i == 0 else b"a"*63 if i == 28 else b"testhost"
             if large: env["P9_TEST_LARGE"] = "1"
             process = subprocess.Popen([target], stdin=slave, stdout=slave, stderr=slave, env=env)
             output = bytearray()
@@ -140,7 +140,7 @@ def installer(work):
             if i == 8: chosen = "server"
             if confirm is not None:
                 for marker, value in ((b"disk:", b"\n" if large else b"hd1\n"),
-                                      (b"filesystem:", b"rfs 64\n" if i == 26 else b"ext2 16\n" if i == 24 else b"rfs-small\n" if i == 16 else b"rfs\n" if rockfs else b"\n" if i == 7 else b"\x1b[B\n" if large else b"ext2\n"),
+                                      (b"filesystem:", b"rfs 64\n" if i == 26 else b"ext2 16\n" if i == 24 else b"rfs-small\n" if i == 16 else b"\x1b[B\n" if i == 15 else b"rfs\n" if rockfs else b"\n" if i == 7 else b"\x1b[B\n" if large else b"ext2\n"),
                                       (b"hostname:", name+b"\n"), (b"profile:", b"\x1b[B\n" if i == 8 else b"development\n" if i == 24 else chosen.encode()+b"\n")):
                     see(marker)
                     os.write(master, value)
@@ -150,9 +150,10 @@ def installer(work):
                 else:
                     if i == 19:
                         see(b"component:")
-                        os.write(master,b"xterm\nnetwork\nbrowser\nnetwork\n\n")
+                        os.write(master,b"\x1b[B xterm\nnetwork\nnetwork\n\n")
+                        # toggle x11 with the keyboard then xterm with its name
                     see(b"network:")
-                    os.write(master,b"static\n" if i == 20 else b"dhcp\n" if i == 19 else b"\n")
+                    os.write(master,b"static\n" if i == 20 else b"\x1b[B\n" if i == 19 else b"\n")
                     if i == 20:
                         for marker,value in ((b"address:",b"10.0.2.15\n"),(b"netmask:",b"255.255.255.0\n"),(b"gateway:",b"10.0.2.2\n"),(b"nameserver:",b"10.0.2.3\n")):
                             see(marker); os.write(master,value)
@@ -162,8 +163,12 @@ def installer(work):
                     see(b"input hidden")
                     os.write(master, b"root-test-password\n")
                     see(b"Retype password:")
-                    os.write(master, b"root-test-password\n" if i == 9 else b"wrong-password\n")
+                    os.write(master, b"wrong-password\n")
+                    see(b"Passwords do not match")
+                    if i == 10:
+                        os.write(master,b"\x1b")
                     if i == 9:
+                        os.write(master,b"\nroot-test-password\nroot-test-password\n")
                         see(b"user:")
                         os.write(master, b"alice\n")
                         see(b"Primary numeric group")
@@ -177,6 +182,9 @@ def installer(work):
                     os.write(master,b"\n")
                     see(b"confirmation:")
                     os.write(master, confirm)
+            if expected == 0:
+                see(b"Press Enter to exit")
+                os.write(master,b"\n")
             process.wait(5)
             while select.select([master], [], [], 0.05)[0]:
                 output.extend(os.read(master, 65536))
@@ -195,6 +203,7 @@ def installer(work):
                     assert b"ACCOUNT ROOT" not in output
             commands = re.findall(rb"EXEC /bin/([\w.]+)", output)
             if expected == 0:
+                assert b"\x1b[44m" in output and b"[  OK  ]" in output
                 expected_sets = (SETS if chosen == "development" else SETS[:-1] if chosen == "desktop" else
                                  ("base","editors","network","utilities","manuals") if chosen == "server" else
                                  ("base","x11","xterm") if chosen == "custom" else ("base",))
@@ -281,6 +290,53 @@ static inline int parseuint(const char *s, unsigned *v) {
     else:
         assert output("cksum", b"123456789") == b"930766865 9\n"
     print("native text utility and cksum tests passed")
+
+    # use host adapters for legacy command error handling and short writes
+    legacy = work / "legacy"
+    shutil.copytree(inc, legacy)
+    (legacy / "param.h").write_text("#define NOFILE 64\n")
+    (legacy / "fcntl.h").write_text("#include_next <fcntl.h>\n#define O_CREATE O_CREAT\n")
+    with (legacy / "user.h").open("a") as out:
+        out.write("#define exitstatus exit\n#define unlinkdir rmdir\nstatic inline int pledge(const char *a, const char *b) { (void)a; (void)b; return 0; }\n")
+        out.write("#include <fcntl.h>\n#include <sys/stat.h>\n#define open(path, flags) open(path, flags, 0644)\n")
+    short = work / "short-write.c"
+    short.write_text("#include <unistd.h>\nssize_t __real_write(int, const void *, size_t);\nssize_t __wrap_write(int fd, const void *buf, size_t n) { return __real_write(fd, buf, n > 7 ? 7 : n); }\n")
+    for name in ("head", "tee", "seq", "basename", "dirname", "ln", "rmdir"):
+        src = [ROOT / "usr/bin" / (name + ".c")]
+        flags = []
+        if name in ("head", "tee"):
+            src.append(short)
+            flags.append("-Wl,--wrap=write")
+        build(work / name, legacy, src, *flags)
+    assert output("head", b"a\nb\nc\n", "-n", "2") == b"a\nb\n"
+    assert output("head", b"a\n", "-0") == b""
+    assert output("head", b"a\x00b\n", "-1", "-") == b"a\x00b\n"
+    assert subprocess.run([work/"head", "-n", "bad"], capture_output=True).returncode == 2
+    assert subprocess.run([work/"head", work/"missing"], capture_output=True).returncode == 1
+    assert subprocess.run([work/"head", work], capture_output=True).returncode == 1
+    dest = work / "tee-output"
+    data = bytes(range(256))*20
+    assert output("tee", data, dest) == data and dest.read_bytes() == data
+    assert output("tee", b"end", "-a", dest) == b"end" and dest.read_bytes() == data+b"end"
+    result = subprocess.run([work/"tee", work/"missing"/"file", dest], input=data, capture_output=True)
+    assert result.returncode == 1 and result.stdout == data and dest.read_bytes() == data
+    if Path("/dev/full").exists():
+        assert subprocess.run([work/"tee", "/dev/full"], input=data, capture_output=True).returncode == 1
+    assert output("basename", b"", "/a/test.txt", ".txt") == b"test\n"
+    assert output("dirname", b"", "/a/test") == b"/a\n"
+    assert output("seq", b"", "2", "4") == b"2\n3\n4\n"
+    for name in ("basename", "dirname", "seq", "ln", "rmdir"):
+        assert subprocess.run([work/name], capture_output=True).returncode == 2
+    assert subprocess.run([work/"ln", work/"missing", work/"link"], capture_output=True).returncode == 1
+    subprocess.run([work/"ln", dest, work/"link"], check=True)
+    assert (work/"link").stat().st_ino == dest.stat().st_ino
+    assert subprocess.run([work/"rmdir", work/"missing"], capture_output=True).returncode == 1
+    empty = work/"empty-dir"
+    empty.mkdir()
+    subprocess.run([work/"rmdir", empty], check=True)
+    assert not empty.exists()
+    print("legacy utility exit status, head count and short write tests passed")
+
 
     (inc / "p9abi.h").write_text("#define P9_HZ 100\n")
     with (inc / "user.h").open("a") as out:
@@ -415,13 +471,26 @@ int p9_test_statvfs(const char *path, struct p9_fsstat *s) {
     def df(*args):
         return subprocess.run([work / "df", *args], capture_output=True)
     r = df()
-    assert r.returncode == 0 and r.stdout.splitlines()[1:] == [
-        b"root\t4000\t1200\t2600\t32%\t/", b"ext2\t4000\t1200\t2600\t32%\t/ext2"]
+    assert r.returncode == 0 and [line.split() for line in r.stdout.splitlines()[1:]] == [
+        b"root 4000 1200 2600 32% /".split(), b"ext2 4000 1200 2600 32% /ext2".split()]
     assert df("-l").stdout == r.stdout
-    assert df("-P", "/").stdout.splitlines()[1] == b"root\t8000\t2400\t5200\t32%\t/"
-    assert df("-i", "/data").stdout.splitlines()[1] == b"ext2\t100\t20\t80\t20%\t/ext2"
+    assert df("-P", "/").stdout.splitlines()[1].split() == b"root 8000 2400 5200 32% /".split()
+    assert df("-i", "/data").stdout.splitlines()[1].split() == b"ext2 100 20 80 20% /ext2".split()
+    assert df("-h", "/").stdout.splitlines()[1].split() == b"root 3.9M 1.1M 2.5M 32% /".split()
     assert df("/missing").returncode == 1 and df("-z").returncode == 2
-    print("df unit selection and filesystem deduplication tests passed")
+    print("df unit selection, human sizes and filesystem deduplication tests passed")
+    shutil.copyfile(ROOT / "include/diskuser.h", inc / "diskuser.h")
+    mountshim = work / "mount-host.c"
+    mountshim.write_text('int installmount(int id, int flags) { return id==1 && flags==0 ? 0 : -1; }\n')
+    build(work / "mount", inc, [ROOT / "usr/bin/mount.c", shim, mountshim], "-Dstatvfs=p9_test_statvfs")
+    def mount(*args):
+        return subprocess.run([work / "mount", *args], capture_output=True)
+    assert mount().stdout.splitlines() == [b"root on / (ext2, read-write)", b"ext2 on /ext2 (ext2, read-write)"]
+    assert mount("hd1p1", "/mnt").returncode == 0
+    assert mount("hd0p1", "/mnt").returncode == 1
+    assert mount("hd1p1", "/bad").returncode == 2
+    print("mount listing and invalid target tests passed")
+    (inc / "diskuser.h").unlink()
 
     inc = work / "passwd-headers"
     inc.mkdir()

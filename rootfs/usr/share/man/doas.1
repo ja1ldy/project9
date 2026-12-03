@@ -18,6 +18,9 @@ DESCRIPTION
     /bin/pksh without arguments; -u root selects the only supported
     target user.
 
+    The native package launchers may be invoked directly, for example
+    doas pkg_add hello, if permitted by policy.
+
     This is not the OpenBSD implementation. The policy is a strict
     subset: permit or deny, a user name or :numeric_gid, optional
     as root, optionally cmd and an absolute command path. Optional args

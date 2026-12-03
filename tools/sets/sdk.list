@@ -1,6 +1,5 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
 f NetBSD-LICENSES.txt
-f crt0.d
 f crt0.o
 d include
 f include/.ready

@@ -20,7 +20,7 @@ static char manifest[PKG_TEXT_MAX+1];
 static char *paths[PKG_COUNT_MAX];
 static unsigned char dirs[PKG_COUNT_MAX];
 static unsigned char block[4096];
-static unsigned long payloadbytes;
+static unsigned long payloadbytes, processed;
 static int files;
 
 static int
@@ -33,6 +33,7 @@ zero(const unsigned char *p, size_t n)
 static int
 fill(struct stream *s)
 {
+  if(pkgcancelled)return -1;
   ssize_t n;
   do {n=read(s->fd,s->buf,sizeof s->buf);}while(n<0 && errno==EINTR);
   if(n<0 || (unsigned long)n>s->limit-s->input)return -1;
@@ -45,6 +46,7 @@ fill(struct stream *s)
 static int
 pull(struct stream *s, void *buf, unsigned int len)
 {
+  if(pkgcancelled)return -1;
   s->z.next_out=buf;s->z.avail_out=len;
   while(s->z.avail_out && !s->ended){
     if(!s->z.avail_in && fill(s)!=1)return -1;
@@ -161,6 +163,10 @@ payload(struct stream *s, unsigned long bytes, const char *hex, int fd)
     unsigned int n=remaining>sizeof block ? sizeof block : remaining;
     if(exact(s,block,n)<0 || (fd>=0 && pkgwrite(fd,block,n)<0))return -1;
     br_sha256_update(&hash,block,n);remaining-=n;
+    unsigned long before=processed;
+    processed+=n;
+    if(processed/(1024*1024)!=before/(1024*1024))
+      fprintf(stderr,"pkgplan: %lu MiB payload %s\n",processed/(1024*1024),fd>=0?"staged":"verified");
   }
   br_sha256_out(&hash,digest);
   return matchdigest(digest,hex) ? padding(s,bytes) : -1;
@@ -234,20 +240,24 @@ pkgarchive(const char *path, const struct package *pkg, int install)
   if(s->fd<0)return -1;
   s->limit=pkg->bytes;br_sha256_init(&s->hash);
   int result=-1,entries=0;
-  files=0;payloadbytes=0;
+  files=0;payloadbytes=processed=0;
   fprintf(stderr,"pkgplan: checking archive sha256 and manifest\n");
   if(install && pkgstagebegin(pkg)<0){close(s->fd);return -1;}
   if(authenticate(s,pkg)==0 && inflateInit2(&s->z,15+16)==Z_OK){
+    fprintf(stderr,"pkgplan: %s authenticated archive\n",install?"staging":"validating");
     result=validate(s,pkg,install,&entries);
     if(inflateEnd(&s->z)!=Z_OK)result=-1;
   }
-  if(close(s->fd)<0)result=-1;
+  if(close(s->fd)<0 || pkgcancelled)result=-1;
   if(result==0)fprintf(stderr,"pkgplan: validated %d files, %d directories, %lu payload bytes\n",files,entries-files,payloadbytes);
   if(install){
     if(result==0){
       fprintf(stderr,"pkgplan: checking ownership and publishing files under /usr/local\n");
       result=pkgpublish(pkg,paths,dirs,entries);
-      if(result==0)fprintf(stderr,"pkgplan: registered %s-%s in the installed database\n",pkg->name,pkg->version);
+      if(result==0){
+        fprintf(stderr,"pkgplan: registered %s-%s in the installed database\n",pkg->name,pkg->version);
+        if(pkgcancelled)fprintf(stderr,"pkgplan: publication completed safely after interrupt\n");
+      }
     }
     if(pkgstagefinish(result==0)<0)result=-1;
   }

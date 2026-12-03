@@ -2099,9 +2099,16 @@ int
 sys_ip4config(void)
 {
   int cmd; char *data; struct ip4config cfg;
-  if(argint(0,&cmd)<0 || (cmd!=IP4_GET && cmd!=IP4_SET)) return -P9_EINVAL;
+  if(argint(0,&cmd)<0 || (cmd!=IP4_GET && cmd!=IP4_SET && cmd!=IP4_GET_EM && cmd!=IP4_GET_RE)) return -P9_EINVAL;
   if(myproc()->pledged && !pledgeallows(myproc()->promises, SYS_ip4config, cmd)) return -P9_EACCES;
   if(cmd==IP4_SET && myproc()->uid) return -P9_EACCES;
+  if(cmd==IP4_GET_EM || cmd==IP4_GET_RE){
+    struct netinfo info;
+    if(argptrwrite(1,&data,sizeof(info))<0)return -P9_EFAULT;
+    int r=netminorinfo(cmd==IP4_GET_RE,&info);
+    if(!r && copyout(myproc()->pgdir,(uint)(uptr)data,&info,sizeof(info))<0)return -P9_EFAULT;
+    return r;
+  }
   if((cmd==IP4_GET?argptrwrite(1,&data,sizeof(cfg)):argptr(1,&data,sizeof(cfg)))<0) return -P9_EFAULT;
   if(cmd==IP4_SET && copyin(myproc()->pgdir, &cfg, (uint)(uptr)data, sizeof(cfg)) < 0)
     return -P9_EFAULT;

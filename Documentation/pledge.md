@@ -85,7 +85,8 @@ operations check the actual descriptor family, including inherited and
 duplicated descriptors. IPv4 and Unix-domain sockets are not interchangeable.
 Unix socket bind additionally needs `cpath` (it creates a filesystem entry);
 Unix connect needs `rpath` (it looks up the socket path). The existing inode
-permission checks also apply. `inet` permits read-only `IP4_GET`, not network
+permission checks also apply. `inet` permits read-only `IP4_GET`, `IP4_GET_EM`
+and `IP4_GET_RE`, not network
 configuration changes, raw echo/traceroute syscalls, or raw device access.
 Both stream and datagram send/receive syscalls require their corresponding
 family promise. Ordinary `read` and `write` with `stdio` continue to work on

@@ -19,7 +19,7 @@ LINKS = {"bin/sh": "pksh", "bin/tar": "pax", "bin/poweroff": "halt",
          "usr/bin/vi": "nvi", "usr/bin/ex": "nvi", "usr/bin/view": "nvi"}
 
 
-def manifest(stage, listed):
+def manifest(stage, listed, sdk=False):
     expected = {}
     for line in listed.read_text().splitlines():
         if not line or line.startswith("#"):
@@ -27,11 +27,14 @@ def manifest(stage, listed):
         kind, name = line.split(" ", 1)
         if kind not in ("d", "f", "l") or name in expected:
             raise ValueError(f"invalid set entry in {listed}: {line}")
-        expected[name] = kind
+        if not sdk or not name.endswith(".d"):
+            expected[name] = kind
 
     actual = {}
     for path in stage.rglob("*"):
         name = path.relative_to(stage).as_posix()
+        if sdk and name.endswith(".d") and path.is_file() and not path.is_symlink():
+            continue
         actual[name] = ("l" if path.is_symlink() and LINKS.get(name) == os.readlink(path)
                         else "?" if path.is_symlink() else "d" if path.is_dir()
                         else "f" if path.is_file() else "?")
@@ -68,11 +71,16 @@ def package(stage, listing, output, base, epoch):
                 file = stage / name
                 if base and kind == "f" and root_executable(name):
                     data = file.read_bytes()
-                    if name in ("bin/pkg_add", "bin/pkg_info", "bin/pkg_check", "bin/pkg_delete", "usr/X11/bin/startx"):
+                    if name == "usr/X11/bin/startx":
                         if not data.startswith(b"#!/bin/sh\n"):
                             raise ValueError(f"{file} is not a Project9 shell script")
                     else:
                         verify_elf(file, data)
+                if base and kind == "f" and name in (
+                        "usr/libexec/pkg/pkg_add", "usr/libexec/pkg/pkg_info",
+                        "usr/libexec/pkg/pkg_check", "usr/libexec/pkg/pkg_delete"):
+                    if not file.read_bytes().startswith(b"#!/bin/sh\n"):
+                        raise ValueError(f"{file} is not a Project9 shell script")
                 info = tarfile.TarInfo("./" + name)
                 info.mtime = epoch
                 if kind == "d":
@@ -123,7 +131,7 @@ def generate(where, stage, boot, mkfs, fsck, debugfs, size=128, block=1024):
         root_tree = stage / "rootfs"
         sdk_tree = stage / "sdk"
         groups = split_sets(manifest(root_tree, Path("tools/sets/base.list")))
-        sdk = manifest(sdk_tree, Path("tools/sets/sdk.list"))
+        sdk = manifest(sdk_tree, Path("tools/sets/sdk.list"), sdk=True)
         groups["sdk"] = {path: kind for path, kind in sdk.items()
                          if path != "include/.ready" and not path.endswith(".d")}
         sizes = []
@@ -133,7 +141,7 @@ def generate(where, stage, boot, mkfs, fsck, debugfs, size=128, block=1024):
             package(tree, entries, work / (name + ".tar.gz"), name != "sdk", epoch)
             blocks, inodes = estimate(tree, entries)
             sizes.append(f"{name} {blocks} {inodes}\n")
-        (work / "sets.info").write_text("P9SETS2\n" + "".join(sizes))
+        (work / "sets.info").write_text("P9SETS3\n" + "".join(sizes))
         archives = tuple(name + ".tar.gz" for name in SETS) + ("sets.info",)
         with tempfile.TemporaryDirectory(prefix=".live-", dir=stage) as temporary_live:
             live = Path(temporary_live)
@@ -159,7 +167,7 @@ def generate(where, stage, boot, mkfs, fsck, debugfs, size=128, block=1024):
         # all inputs are checked before replacing a published file
         for name in (*archives, "install.img", "SHA256SUMS"):
             (work / name).replace(where / name)
-        for name in ("wmaker.tar.gz", "fvwm.tar.gz"):
+        for name in ("wmaker.tar.gz", "fvwm.tar.gz", "browser.tar.gz"):
             (where / name).unlink(missing_ok=True)
 
 

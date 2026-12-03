@@ -12,23 +12,22 @@ Older architecture-specific output directories can be moved out of
 | File | Contents |
 | --- | --- |
 | `base.tar.gz` | Mandatory system executables, configuration, directories and required notices |
-| `editors`, `network`, `x11`, `xterm`, `browser`, `utilities`, `manuals`, `oksh` `.tar.gz` | Individually selectable optional sets |
+| `editors`, `network`, `x11`, `xterm`, `utilities`, `manuals`, `oksh` `.tar.gz` | Individually selectable optional sets |
 | `sets.info` | Versioned allocation estimates (4 KiB blocks and inode counts per set) |
 | `sdk.tar.gz` | Headers, libc.a, libm.a, crt0.o, and the linker script |
 | `install.img` | BIOS disk with the i386 kernel, ext2 filesystem, and the live installer |
-| `SHA256SUMS` | Checksums of the image, all ten archives and size metadata |
+| `SHA256SUMS` | Checksums of the image, all nine archives and size metadata |
 
 The lists in `tools/sets/` specify each path and whether it is a
 directory, file, or approved symbolic link. Missing and unexpected paths fail the build.
 Regular executables in `/bin`, `/usr/bin`, and `/usr/X11/bin` must be
 stripped i386 ELF32 executables no larger than 64 MiB, except for the
-explicit shell frontends `/bin/pkg_add`, `/bin/pkg_info`, `/bin/pkg_check`,
-`/bin/pkg_delete` and
-`/usr/X11/bin/startx`, which must begin with `#!/bin/sh` followed by a
-newline. These scripts are
-packaged with mode `0755`. The `x11` set includes the TinyX ELF32 server and mandatory FVWM.
-The installer metadata is now `P9SETS2`; older set lists are rejected.
-The release removes the retired Window Maker and separate FVWM archives.
+session frontend `/usr/X11/bin/startx`, which must begin with `#!/bin/sh`
+followed by a newline and is packaged with mode `0755`. The four package
+commands are static ELF launchers; their fixed internal scripts under
+`/usr/libexec/pkg` must have the same shell header and are mode `0644`. The `x11` set includes the TinyX ELF32 server and mandatory FVWM.
+The installer metadata is now `P9SETS3`; older set lists are rejected.
+The release removes the retired Window Maker, separate FVWM and browser archives. NetSurf is an optional signed package. SDK dependency sidecars (`.d`) are host build products, not release inputs.
 `tools/installer_sets.py` partitions the complete root manifest into disjoint
 sets and validates parent-directory dependencies. Update the manifest and
 classification after adding files. All sets and `sets.info` are copied into

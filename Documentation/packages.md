@@ -260,9 +260,10 @@ Never pass a downloaded archive directly to root `pax` or `tar`.
 
 ## Guest layout
 
-* `/bin/pkg_add`: POSIX sh installation and verification frontend.
-* `/bin/pkg_info`: POSIX sh installed database query frontend.
+* `/bin/pkg_add`: native launcher for the POSIX sh installation and verification frontend.
+* `/bin/pkg_info`: installed database query frontend.
 * `/bin/pkg_check`, `/bin/pkg_delete`: integrity check and guarded removal.
+* `/usr/libexec/pkg/`: root-owned internal POSIX sh frontends, mode 0644.
 * `/etc/pkg/keys/`: independently provisioned repository keys.
 * `/var/db/pkg/`: root-only installed database and rollback state.
 * `/root/.pkg-check/`: private temporary downloads.
@@ -319,9 +320,13 @@ The complete gzip stream must be consumed, including its CRC and length.
 
 The frontend requires root and creates `/root/.pkg-check` exclusively, with
 mode 0700. An existing work directory is a failure, not an invitation to
-reuse untrusted files. The legacy shell has no trap builtin; interrupted
-runs may leave the directory behind. Inspect and remove its files only after
-confirming that no package operation is running. Do not use an untrusted key,
+reuse untrusted files. The native frontend preserves the script on SIGINT;
+the downloader is interruptible and the planner handles cancellation at
+safe boundaries. The script then removes its private temporary downloads.
+The native frontend must be used rather than executing the internal script
+by hand. Forced termination or power loss may still leave the work directory
+behind. Inspect it only after confirming no package operation is running.
+Do not use an untrusted key,
 index or archive in a directory writable by other users. The verifier trusts
 the clock provided by the kernel; its lower-bound check is not a trusted time
 source. Expiry alone does not prevent replay of a still-valid older signed
@@ -482,9 +487,15 @@ and identify the package version, architecture, ABI, dependencies, file
 paths, modes, sizes and hashes. After syncing the record, the installer
 removes staging links and the staging directory and syncs again. A duplicate
 package name is rejected; upgrades are not implemented.
-`pkg_info` lists installed names and versions; `pkg_info name` prints the
-validated manifest. These commands require root and do not check the live
-file contents. There is no database or installed payload in factory images.
+`pkg_info` lists installed names and versions; `pkg_info name` prints a
+summary of the validated installed record. Use `pkg_info -m name` for the
+exact manifest. These commands require root and do not check the live
+file contents. An authorized administrator can use `doas pkg_add hello`,
+`doas pkg_info hello`, `doas pkg_check hello` and `doas pkg_delete hello`.
+The static launchers invoke only their fixed system script with a fixed
+shell and environment after checking root ownership, filesystem identity,
+file types and writable permission bits along both paths. The kernel's
+existing ELF-only doas authorization is unchanged. There is no database or installed payload in factory images.
 
 ### failure and recovery limits
 
@@ -492,7 +503,8 @@ Validation and preflight failures discard staged files and do not publish
 payloads. Once publication begins, a failure can leave directories or files
 visible. The staging directory and manifest are retained on publication
 failure; interruption during cleanup can leave only part of staging. Further
-stateful package commands and database queries reject a surviving lock.
+stateful package commands and whole database queries reject a surviving lock.
+Named metadata queries warn and validate the selected record independently.
 There is no automatic rollback or recovery. Do not remove either lock to
 resume without inspecting the installed record, staged files, inode links
 and filesystem state. Use a disposable test disk and restore a trusted image
@@ -508,7 +520,9 @@ Run `make check-pkg-plan check-pksh-interpreter check-installer-sets check-pkg`.
 The host package fixtures cover successful publication and installed record
 queries, duplicate and missing-owned-path conflicts, symlink and writable
 parent rejection, invalid signatures and archives, rollback and stale locks.
-The release fixture exercises both shell frontends and the base-set key path.
+The release fixture exercises the native launchers, internal scripts and
+base-set key path. Host launcher tests cover argument forwarding and rejection
+of untrusted paths. Guest tests must cover authorization and execution on disk.
 On a disposable guest, verify the bundled key fingerprint, run
 `pkg_add -n hello`, `pkg_add hello`, `hello`, `pkg_info` and `pkg_info hello`.
 Check that the installed file and record match their authenticated manifest.
@@ -521,8 +535,16 @@ Do not consider host fixtures a substitute for guest crash qualification.
 
 `pkg_add` reports index retrieval, authentication, the selected version and
 compressed size, archive validation, file and directory counts, payload bytes,
-and publication. Stage messages use standard error so the native helper's
-archive-name output remains usable by the shell. The archive download reports received bytes at approximately one MiB intervals
+and publication. Authenticated staging reports payload bytes at one MiB
+intervals, separately from compressed download progress. Stage messages use
+standard error so the native helper's archive-name output remains usable by
+the shell. A SIGINT before publication cancels the stage, removes its owned
+staged files and releases the state lock, while preserving the highest signed
+generation. Once publication begins, cancellation is deferred until it
+finishes; an I/O failure still retains the transaction. The host fault
+injection test interrupts a staged file write and checks cleanup, generation
+preservation and successful retry. Native foreground signal delivery still
+requires guest testing. The archive download reports received bytes at approximately one MiB intervals
 and on completion, with a total when Content-Length is present. No speed or
 time estimate is fabricated.
 
@@ -534,7 +556,11 @@ directories. Both commands serialize against the repository state lock.
 Removal preserves the manifest in `install.lock/remove` before deleting files
 and removes the installed record only after payload removal. A failed or
 interrupted removal can leave a partial payload and a retained lock; inspect
-on disposable storage before recovery. Automatic recovery, upgrades and
+on disposable storage before recovery. Named `pkg_info` queries may read an
+individually valid installed record while a transaction exists, with an
+explicit warning that this is metadata, not proof of payload integrity.
+Whole database queries, checks, and mutations still fail closed while a
+transaction is retained. Old locks are never removed automatically. Automatic recovery, upgrades and
 dependency installation are not implemented. Do not delete state or locks to
 bypass these protections.
 

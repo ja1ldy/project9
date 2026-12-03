@@ -9,6 +9,9 @@ struct netinfo {
   unsigned short device;
   unsigned int link, rx, tx, drops;
 };
+#ifndef P9_KERNEL_IP4
+int p9_netinfo(int, struct netinfo *);
+#endif
 struct pci_device;
 void refound(const struct pci_device *);
 int reonline(void);

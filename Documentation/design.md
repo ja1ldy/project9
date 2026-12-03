@@ -64,7 +64,7 @@ See [stability update 1](stability-update-1.md),
 TinyX provides a local X11 display over Unix-domain sockets, with a framebuffer
 shadow and CPU copy/fill paths. FVWM is the mandatory window manager for installations with X11.
 Window Maker is no longer part of the release. Fontconfig uses in-memory matching caches, with FreeType/Xft for
-scalable fonts. NetSurf is a lightweight browser with JavaScript disabled by
+scalable fonts. The optional NetSurf package is a lightweight browser with JavaScript disabled by
 default. These choices reduce resource requirements without depending on an
 external OS or compositor. Network support is an evolving native IPv4 stack;
 TLS uses imported libraries, with trusted entropy required before use.

@@ -7,11 +7,16 @@
 .Sh SYNOPSIS
 .Nm
 .Op Ar name
+.Nm
+.Fl m Ar name
 .Sh DESCRIPTION
 .Nm
 requires root and lists installed package names and versions.
-With a package name, print its installed manifest, including file paths,
-modes, sizes and digests.
+With a package name, print its version, architecture, ABI, dependencies,
+file count and payload size.
+.Fl m
+prints the exact installed manifest, including file paths, modes, sizes
+and digests.
 Records are stored in
 .Pa /var/db/pkg/installed .
 This command does not verify the live payload contents.

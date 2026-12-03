@@ -221,7 +221,6 @@ f usr/share/man/whoami.1
 f usr/share/man/yes.1
 d var
 f usr/share/man/tinyx.1
-f usr/share/man/netsurf.1
 f usr/share/man/startx.1
 f usr/share/man/xinit.1
 f usr/share/man/vmstat.1
@@ -362,21 +361,6 @@ f bin/nscoretest
 f bin/openssltest
 f bin/curltest
 f bin/jitterseed
-f bin/netsurf
-d usr/share/netsurf
-f usr/share/netsurf/licence.html
-f usr/share/netsurf/internal.css
-f usr/share/netsurf/favicon.png
-f usr/share/netsurf/COPYING
-f usr/share/netsurf/Messages
-f usr/share/netsurf/p9-test.html
-f usr/share/netsurf/Choices
-f usr/share/netsurf/default.css
-f usr/share/netsurf/credits.html
-f usr/share/netsurf/adblock.css
-f usr/share/netsurf/quirks.css
-f usr/share/netsurf/welcome.html
-f usr/share/netsurf/netsurf.png
 d etc/fonts
 f etc/fonts/fonts.conf
 
@@ -393,3 +377,10 @@ f bin/pkg_check
 f bin/pkg_delete
 f usr/share/man/pkg_check.1
 f usr/share/man/pkg_delete.1
+d usr/libexec
+d usr/libexec/pkg
+f usr/libexec/pkg/pkg_add
+f usr/libexec/pkg/pkg_info
+f usr/libexec/pkg/pkg_check
+f usr/libexec/pkg/pkg_delete
+f usr/share/man/mount.1

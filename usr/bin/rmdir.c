@@ -6,12 +6,18 @@
 int
 main(int argc, char **argv)
 {
-  int i;
+  int i = 1, failed = 0;
 
-  if(argc < 2)
+  if(i < argc && !strcmp(argv[i], "--"))
+    i++;
+  if(i == argc){
     printf(2, "usage: rmdir dir ...\n");
-  for(i = 1; i < argc; i++)
-    if(unlinkdir(argv[i]) < 0)
+    return 2;
+  }
+  for(; i < argc; i++)
+    if(unlinkdir(argv[i]) < 0){
       printf(2, "rmdir: cannot remove %s\n", argv[i]);
-  exit();
+      failed = 1;
+    }
+  return failed;
 }

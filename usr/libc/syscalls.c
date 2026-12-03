@@ -564,13 +564,17 @@ fstatvfs(int fd, struct statvfs *out)
 }
 
 #include <project9/ip4.h>
-RAW(int,ip4config,(int,struct ip4config *));
+RAW(int,ip4config,(int,void *));
 RAW(int,ip4echo,(struct ip4echo *));
 RAW(int,ip4trace,(struct ip4trace *));
 RAW(int,sendto,(int,const void *,size_t,int,const struct sockaddr *,socklen_t));
 RAW(int,recvfrom,(int,void *,size_t,int,struct sockaddr *,socklen_t *));
 RAW(int,setsockopt,(int,int,int,const void *,socklen_t));
 int p9_ip4config(int cmd,struct ip4config *cfg) { return p9_result(raw_ip4config(cmd,cfg),EINVAL); }
+int p9_netinfo(int minor,struct netinfo *n) {
+  if(minor!=0 && minor!=1)return p9_result(-1,EINVAL);
+  return p9_result(raw_ip4config(minor?IP4_GET_RE:IP4_GET_EM,n),EINVAL);
+}
 int p9_ip4echo(struct ip4echo *e) { return p9_result(raw_ip4echo(e),EINVAL); }
 int p9_ip4trace(struct ip4trace *t) { return p9_result(raw_ip4trace(t),EINVAL); }
 ssize_t sendto(int f,const void *b,size_t n,int flags,const struct sockaddr *a,socklen_t l) { return p9_result(raw_sendto(f,b,n,flags,a,l),EINVAL); }

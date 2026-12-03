@@ -23,8 +23,7 @@ qemu-system-i386 -m 512 -display none -serial mon:stdio \
 ```
 
 Press **2** for direct Live disk at the boot menu. Option **3** loads the
-root filesystem into RAM. RAM rescue skips the virtio RNG even when
-Project9 detects the device on the PCI bus.
+root filesystem into RAM. RAM rescue can initialize entropy from a supported virtio RNG or trusted jitter source.
 The snapshot drive option keeps the test source image unchanged in QEMU.
 Set the live-session root password
 when prompted, sign in, and run these commands in Project9.
@@ -36,10 +35,15 @@ sysctl hw.bootdisk
 ```
 
 The installer requires an interactive terminal of at least 60 columns by 18
-rows. On the native console it uses the `project9` terminal description when
+rows. Color terminals use a blue backdrop, centered gray dialog panels,
+highlighted selections and an ASCII border; monochrome terminals use the
+same layout with standout selection. The native graphical console is the
+visual reference. Disk commands retain their text progress and diagnostics. On the native console it uses the `project9` terminal description when
 `TERM` is unset or empty. To see the terminal type inherited by programs, run
 `env | grep '^TERM='`. Use Up/Down and Enter to select an available disk, or
-type its name (e.g. `hd1`). Select the ext2 layout (default). On disposable test disks only, type `rfs` for RockFS v2 full disk or `rfs-small` for the 2 GiB layout. New RockFS formats include a full-sector
+type its name (e.g. `hd1`). Select the ext2 layout (default) with Up/Down and Enter. RockFS v2 layouts
+are visible in the same menu but remain experimental; use them on disposable
+test disks only. The typed `rfs` and `rfs-small` shortcuts remain available. New RockFS formats include a full-sector
 checksum table; formatting and offline checking read the entire filesystem,
 so use a small disposable target for qualification. On disks with sufficient room, a 2 GiB system partition is selected initially;
 choose the full disk layout if desired. Enter `ext2 N` or `rfs N` for a
@@ -47,7 +51,9 @@ single system partition of N MiB (at least 16 MiB, subject to capacity and
 filesystem overhead). All layouts erase the existing partition table.
 Enter a hostname or press Enter for `my.domain`.
 
-Choose an installation profile or `custom` (see below). The installer
+Choose an installation profile or `custom` (see below). Use arrow keys and
+Space to toggle custom components, or type their names. Enter accepts the
+selection. The installer
 reads the checksummed `sets.info` allocation estimate and rejects selections
 that exceed the available data blocks or inodes, including filesystem
 metadata, journal and RockFS sector-checksum reservation. The estimate is
@@ -63,7 +69,7 @@ live system. Server profile does not enable any listening service.
 At the account screen, press `p` to set the installed root password and
 optionally create a local user with a primary numeric GID. The optional
 administrator choice grants that user full root command access through
-doas; the default is no. Passwords are hidden and confirmed. Press `n` or
+doas; the default is no. Passwords are hidden and confirmed. A mismatch allows retry or Escape to cancel without writing the target. Press `n` or
 Enter to defer setup. Review the selected components and network settings,
 then press Enter for the final disk summary. Type exactly `erase hd1` to
 confirm. Escape, a wrong confirmation, a changed disk, or a failed checksum
@@ -74,7 +80,7 @@ loss or hardware failure cannot guarantee cleanup. If cleanup fails, reboot
 the live media before retrying; do not boot an incomplete target.
 Boot code is published only after selected sets are extracted, configuration
 is written, and the synchronized, unmounted filesystem passes its check.
-After the success message, run `poweroff`.
+After the success dialog, press Enter to exit, then run `poweroff`.
 Boot the installed disk by itself to test persistence.
 
 ```sh
@@ -90,7 +96,7 @@ own fresh account database.
 
 | Profile | Sets in addition to mandatory base |
 | --- | --- |
-| `minimal` | None; console tools, PKSH, ed, account/storage tools, network startup tools and required notices |
+| `minimal` | None; console tools, PKSH, ed, account/storage tools, network startup and diagnostic tools (`dhclient`, `ifconfig`, `route`, `ping`, `host`), `pfetch`, package commands and required notices |
 | `desktop` (default) | All optional sets except SDK |
 | `server` | Editors, network utilities, system utilities and manuals; no desktop or SDK |
 | `development` | All optional sets including SDK |
@@ -99,10 +105,9 @@ own fresh account database.
 | Component | Contents / dependencies |
 | --- | --- |
 | `editors` | nvi, neatvi and vi/ex/view links; ed stays in base |
-| `network` | Optional IPv4 administration, diagnostics and client tools; dhclient and netstart stay in base |
+| `network` | Optional IPv4 administration, diagnostics and client tools; dhclient, netstart and pkgfetch stay in base |
 | `x11` | TinyX, startx, xinit, mandatory FVWM, xsetroot, fonts and configuration |
 | `xterm` | Terminal emulator; requires x11 |
-| `browser` | NetSurf and resources; requires network; framebuffer use does not require X11 |
 | `utilities` | pfetch, top, usertests, stability and other diagnostics |
 | `manuals` | man, apropos and manual pages; legal notices remain mandatory |
 | `oksh` | Separate native `/bin/oksh` binary from the existing port; does not replace `/bin/pksh` |
@@ -112,7 +117,7 @@ Adding a dependent component adds its prerequisites; removing a prerequisite
 removes dependent components. No file belonging to an omitted set is
 extracted. The installed shell remains the release's PKSH selection
 (default legacy). The base profile selects ed when vi is absent. Every installation with X11 includes FVWM, the default session.
-Console-only profiles need no window manager. Additional standalone X clients are available through `pkg_add xapplications` with X11 and networking installed. Window Maker is not shipped
+Console-only profiles need no window manager. NetSurf is an optional repository package; after configuring networking, run `pkg_add netsurf` once it is published, and use `netsurf -f x` in an X11 session. Additional standalone X clients are available through `pkg_add xapplications` with X11 and networking installed. Window Maker is not shipped
 in the release; it is available as an optional port build and can be published separately. Manuals may describe tools not installed. This is
 installation-time set selection, not a runtime package manager. An upgrade
 wizard, preserving arbitrary existing partitions, GPT and multi-partition

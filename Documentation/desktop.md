@@ -34,7 +34,7 @@ and `tinyx --check`.
 | `fvwm` | OpenBSD's FVWM 2.2.5 core with window frames, focus, movement, resize and a desktop menu |
 | `xterm` | Upstream VT terminal emulator with a Project9 PTY |
 | `vi`, `ex`, `view` | nvi2 2.2.2; Neatvi remains available as `neatvi` |
-| `netsurf` | Native graphical web browser |
+| `netsurf` | Optional native graphical web browser installed with `pkg_add netsurf` after publication |
 | `p9font` | FreeType 2.14.3 TrueType rasterization with the bundled DejaVu Sans Mono font or a local font file |
 | `xdpyinfo` | X11 version and root screen geometry |
 | `xsetroot` | Upstream X.Org root colors and patterns |
@@ -50,7 +50,7 @@ and `tinyx --check`.
 
 The default image includes Tiny-X, FVWM, xinit, startx, xsetroot and xterm.
 The other standalone X clients in the table are available through the
-`xapplications` package. NetSurf and the editors remain separate release sets.
+`xapplications` package. NetSurf and Window Maker are optional packages; the editors remain a separate release set.
 The compact display utilities use Project9's protocol client code.
 FVWM, xterm and the imported X.Org clients use X.Org Xlib. The desktop programs are static ELF32
 executables for the i386 kernel.

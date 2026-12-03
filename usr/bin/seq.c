@@ -12,10 +12,10 @@ main(int argc, char **argv)
      (argc == 3 && parseuint(argv[1], &first) < 0) ||
      parseuint(argv[argc-1], &last) < 0){
     printf(2, "usage: seq [first] last (nonnegative integers)\n");
-    exit();
+    return 2;
   }
   while(first <= last){
     printf(1, "%d\n", first++);
   }
-  exit();
+  return 0;
 }

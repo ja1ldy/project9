@@ -42,6 +42,11 @@ main(void)
   uint groups[ACCOUNT_GROUPS];
   const struct termios defaults = TTY_DEFAULTS;
 
+  if(getuid()!=0){
+    printf(2, "login: exit your current session to sign in as another user\n");
+    return 1;
+  }
+
   // each login starts with line editing and echo enabled
   tcsetattr(0, TCSAFLUSH, &defaults);
 

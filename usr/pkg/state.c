@@ -103,7 +103,8 @@ pkgstate(const char *channel, const struct repository *repo, int hold)
      secure_dir("/var/db",1,0)<0)return -1;
 #endif
   if(strcmp(channel,"current") && strcmp(channel,"stable"))return -1;
-  if(secure_dir(STATE_DIR,1,1)<0 || mkdir(lock,0700)<0)return -1;
+  if(secure_dir(STATE_DIR,1,1)<0)return -1;
+  if(mkdir(lock,0700)<0){fprintf(stderr,"pkgplan: repository transaction active or interrupted\n");return -1;}
   snprintf(path,sizeof path,"%s/%s",STATE_DIR,channel);
   snprintf(temp,sizeof temp,"%s/%s.new",STATE_DIR,channel);
   int r=-1;
@@ -111,7 +112,9 @@ pkgstate(const char *channel, const struct repository *repo, int hold)
   if(sync_state()<0)goto done;
   /* an interrupted publication must be inspected before reuse */
   if(lstat(temp,&st)==0 || errno!=ENOENT ||
-     lstat(STATE_DIR "/install.lock",&st)==0 || errno!=ENOENT)goto done;
+     lstat(STATE_DIR "/install.lock",&st)==0 || errno!=ENOENT){
+    fprintf(stderr,"pkgplan: retained transaction or temporary state; inspect before retrying\n");goto done;
+  }
   int found=read_state(path,&generation,digest,key);
   if(found<0 || (found && (strcmp(key,repo->keydigest) || generation>repo->generation ||
      (generation==repo->generation && strcmp(digest,repo->indexdigest)))))goto done;

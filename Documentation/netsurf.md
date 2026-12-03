@@ -1,12 +1,14 @@
 # NetSurf and desktop performance
 
+NetSurf 3.11 is no longer an installation set. Install the signed `netsurf` package as root when available in the repository, after configuring networking. It uses the base CA bundle and existing X11 server and fonts. The package installs `/usr/local/bin/netsurf`, resources under `/usr/local/share/netsurf`, and documentation and notices under `/usr/local/share/doc/netsurf`.
+
 Start the desktop with `startx`. In its terminal, test the offline page first:
 
 ```sh
-netsurf -f x file:///usr/share/netsurf/welcome.html
+netsurf -f x file:///usr/local/share/netsurf/welcome.html
 ```
 
-It should load without DNS, a network connection or an entropy seed. Test toolbar navigation and repeated redraws before testing online pages. For HTTPS, configure the interface with `dhclient em0` (or its actual name) and check `randomseed` first. Certificate checking remains enabled. JavaScript defaults to off for a lighter session; set `enable_javascript:1` in `/usr/share/netsurf/Choices` and restart to enable it. NetSurf is not a full modern browser engine.
+It should load without DNS, a network connection or an entropy seed. Test toolbar navigation and repeated redraws before testing online pages. For HTTPS, configure the interface with `dhclient em0` (or its actual name) and check `randomseed` first. Certificate checking remains enabled. JavaScript defaults to off for a lighter session; set `enable_javascript:1` in `/usr/local/share/netsurf/Choices` and restart to enable it. NetSurf is not a full modern browser engine.
 
 ## Implementation
 
@@ -31,3 +33,7 @@ python3 tools/qemu-safe.py --disk build/i386/install.img --accel kvm --cpu host
 ```
 
 On other hosts keep TCG or use a supported acceleration backend. KVM accelerates the virtual CPU, not the guest X11 rendering algorithm. No runtime speedup is claimed until measured on a guest.
+
+## Package build
+
+From committed sources run `make ARCH=i386 PKSH=legacy netsurf-package`. The archive is `build/i386/packages/netsurf-3.11-i386.tar.gz`. Validate with `tools/pkg-publish-test.py` before signing and publishing. Native X11 and HTTPS startup need guest qualification.

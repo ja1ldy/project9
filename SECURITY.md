@@ -54,3 +54,16 @@ retains directories. An interrupted removal retains a private transaction
 record and blocks subsequent mutations; automatic repair is not implemented.
 First use, volatile storage, deleted state and restored snapshots are outside
 rollback protection. See the [package format and trust policy](Documentation/packages.md).
+
+The four package commands use static native launchers for their fixed
+system shell scripts. The launchers require root and check both paths for
+root ownership, non-writable-by-others permissions, expected types and the
+root filesystem. They pass only a fixed environment and the command's
+arguments. Kernel doas policy still applies to the native launcher; no
+arbitrary privileged script execution or policy relaxation is added.
+Read-only Ethernet status operations expose link state, MAC address and
+counters without opening a raw Ethernet descriptor. Configuration and raw
+packet access remain restricted; the existing inet pledge gate applies.
+Orderly package cancellation cleans up staging before publication and defers
+interrupts during publication. Forced termination, storage errors and power
+loss remain outside that cleanup guarantee.

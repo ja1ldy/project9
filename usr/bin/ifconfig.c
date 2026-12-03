@@ -17,10 +17,8 @@ int main(int argc,char **argv)
   struct ip4config c;
   if(argc>1 && !netif_name(argv[1]) && strcmp(argv[1],"-a")) return usage();
   if(p9_ip4config(IP4_GET,&c)<0){perror("ifconfig");return 1;}
-  const char *name=0;struct netinfo n;int fd=netif_open(argc>1 && netif_name(argv[1])?argv[1]:0,&name,O_RDONLY|O_NONBLOCK);
-  if(fd<0){perror("ifconfig: ethernet");return 1;}
-  if(ioctl(fd,NETIOINFO,&n)<0){perror("ifconfig: NETIOINFO");close(fd);return 1;}
-  close(fd);
+  const char *name=0;struct netinfo n;
+  if(netif_status(argc>1 && netif_name(argv[1])?argv[1]:0,&name,&n)<0){perror("ifconfig: interface status");return 1;}
   if(argc>2){
     if(!netif_name(argv[1])) return usage();
     if(argc==3 && !strcmp(argv[2],"down")) memset(&c,0,sizeof c);

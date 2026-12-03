@@ -161,7 +161,7 @@ pkgpublish(const struct package *pkg, char **paths, const unsigned char *dirs, i
       if(!dirs[i] || secure(path,0,0)<0)return -1;
     }else if(errno!=ENOENT)return -1;
   }
-  if(syncdir(LOCK)<0 || syncdir(DB)<0)return -1;
+  if(syncdir(LOCK)<0 || syncdir(DB)<0 || pkgcancelled)return -1;
   /* retain the authenticated manifest and staged files after partial publication */
   publishing=1;
   umask(022);
@@ -244,7 +244,7 @@ readrecord(const char *name, int output, char **paths, const unsigned char *dirs
 {
   char path[128],*buf=NULL,*v[6],*line,*p,*version,*previous=NULL;
   struct stat st;
-  unsigned long bytes;
+  unsigned long bytes, total=0;
   if(!pkgname(name))return -1;
   snprintf(path,sizeof path,INSTALLED "/%s",name);
   int fd=pkgopen(path,PKG_TEXT_MAX),r=-1,entries=0,files=0;
@@ -270,7 +270,11 @@ readrecord(const char *name, int output, char **paths, const unsigned char *dirs
        (previous && strcmp(previous,file)>=0) ||
        (!dir && (pkgdecimal(v[2],PKG_EXPANDED_MAX,&bytes)<0 || !pkgdigest(v[3]))) ||
        conflict(file,dir,paths,dirs,count))goto done;
-    if(output>=3){
+    if(!dir){
+      if(bytes>PKG_EXPANDED_MAX-total)goto done;
+      files++;total+=bytes;
+    }
+    if(output==3 || output==4){
       char target[128];
       snprintf(target,sizeof target,PREFIX "%s",file);
       if(dir){
@@ -279,7 +283,6 @@ readrecord(const char *name, int output, char **paths, const unsigned char *dirs
         if(checkfile(file,v[1],bytes,v[3])<0){
           fprintf(stderr,"pkgplan: missing, modified or unsafe file: %s\n",file);goto done;
         }
-        files++;
         if(output==4){
           if(unlink(target)<0)goto done;
           *strrchr(target,'/')=0;
@@ -293,6 +296,7 @@ readrecord(const char *name, int output, char **paths, const unsigned char *dirs
   if(output==1)printf("%s-%s\n",name,version);
   if(output==3)printf("%s-%s: %d files verified\n",name,version,files);
   if(output==4)printf("%s-%s: %d files removed\n",name,version,files);
+  if(output==5)printf("name: %s\nversion: %s\narchitecture: i386\nabi: p9-i386-1\ndependencies: none\nfiles: %d\npayload: %lu bytes\n",name,version,files,total);
   if(output==2){
     if(lseek(fd,0,SEEK_SET)!=0 || pkgread(fd,buf,st.st_size)<0 ||
        fwrite(buf,1,st.st_size,stdout)!=(size_t)st.st_size)goto done;
@@ -324,17 +328,21 @@ scan(int output, char **paths, const unsigned char *dirs, int count)
 }
 
 int
-pkginfo(const char *name)
+pkginfo(const char *name, int raw)
 {
 #ifndef PKG_HOST_TEST
   if(geteuid()!=0)return -1;
 #endif
   if(absent(DB))return name?-1:0;
-  if(parents()<0 || !absent(LOCK) || !absent(DB "/lock"))return -1;
+  if(parents()<0)return -1;
+  if(!absent(LOCK) || !absent(DB "/lock")){
+    fprintf(stderr,"pkg_info: transaction active or interrupted; metadata does not verify payload integrity\n");
+    if(!name)return -1;
+  }
   if(absent(INSTALLED))return name?-1:0;
   if(secure(INSTALLED,0,1)<0)return -1;
   unsigned long budget=PKG_TEXT_MAX;
-  if(name)return readrecord(name,2,NULL,NULL,0,&budget);
+  if(name)return readrecord(name,raw?2:5,NULL,NULL,0,&budget);
   return scan(1,NULL,NULL,0);
 }
 
@@ -348,13 +356,16 @@ pkgoperate(const char *name, int remove)
 #endif
   if((remove && !name) || (name && !pkgname(name)))return -1;
   if(absent(DB))return name?-1:0;
-  if(parents()<0 || mkdir(DB "/lock",0700)<0)return -1;
-  if(syncdir(DB)<0 || !absent(LOCK))goto done;
+  if(parents()<0)return -1;
+  if(mkdir(DB "/lock",0700)<0){fprintf(stderr,"pkgplan: repository transaction active or interrupted\n");return -1;}
+  if(syncdir(DB)<0)goto done;
+  if(!absent(LOCK)){fprintf(stderr,"pkgplan: installation or removal transaction retained; inspect before retrying\n");goto done;}
   if(absent(INSTALLED)){r=name?-1:0;goto done;}
   if(secure(INSTALLED,0,1)<0)goto done;
   if(!name){r=scan(3,NULL,NULL,0);goto done;}
   if(readrecord(name,3,NULL,NULL,0,&budget)<0)goto done;
   if(!remove){r=0;goto done;}
+  if(pkgcancelled)goto done;
   if(scan(0,NULL,NULL,0)<0 || mkdir(LOCK,0700)<0)goto done;
   pending=1;
   char path[128];

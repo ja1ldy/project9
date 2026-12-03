@@ -30,10 +30,10 @@ def fixture(stage, manifest, base):
             path.mkdir(exist_ok=True)
         elif kind == 'l':
             path.symlink_to(release.LINKS[name])
+        elif name.startswith('usr/libexec/pkg/'):
+            path.write_bytes(Path('usr/pkg', Path(name).name).read_bytes())
         elif base and root_executable(name):
-            if name in ('bin/pkg_add', 'bin/pkg_info', 'bin/pkg_check', 'bin/pkg_delete'):
-                path.write_bytes(Path('usr/pkg', Path(name).name).read_bytes())
-            elif name == 'usr/X11/bin/startx':
+            if name == 'usr/X11/bin/startx':
                 path.write_bytes(b'#!/bin/sh\n')
             else:
                 data = bytearray(52)
@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     stage = work / 'stage'
     base = fixture(stage/'rootfs', Path('tools/sets/base.list'), True)
     sdk = fixture(stage/'sdk', Path('tools/sets/sdk.list'), False)
+    (stage/'sdk'/'stale.d').write_text('obsolete dependency\n')
     sdk = {n:k for n,k in sdk.items() if n != 'include/.ready' and not n.endswith('.d')}
     groups = split_sets(base)
     groups['sdk'] = sdk
@@ -58,11 +59,12 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                      'usr/share/doc/pksh/smoke.sh',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
                      'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9',
-                     'bin/pkgverify','bin/pkg_add','bin/pkgplan','bin/pkg_info','bin/pkg_check','bin/pkg_delete','etc/pkg/keys/current.pub'):
+                     'bin/pfetch','bin/ifconfig','bin/route','bin/ping','bin/host',
+                     'bin/pkgverify','bin/pkgfetch','bin/pkg_add','bin/pkgplan','bin/pkg_info','bin/pkg_check','bin/pkg_delete','etc/pkg/keys/current.pub'):
         assert required in groups['base'], required
-    for optional in ('bin/netsurf','bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
+    for optional in ('bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',
-                     'bin/pfetch','bin/ftp','bin/pkgfetch','usr/share/man/man.1'):
+                     'bin/ftp','usr/share/man/man.1'):
         assert optional not in groups['base'], optional
     assert 'usr/X11/bin/fvwm' in groups['x11'] and 'etc/fvwmrc' in groups['x11']
     assert {path for path in groups['x11'] if path.startswith('usr/X11/bin/')} == {
@@ -71,12 +73,15 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     assert not any(path.startswith('usr/X11/') for path in groups['base'])
     assert not any('WindowMaker' in path or '/wmaker' in path or '/WPrefs' in path for path in base)
     assert 'wmaker' not in SETS and 'fvwm' not in SETS
-    assert 'bin/pkgfetch' in groups['network']
+    assert 'bin/pkgfetch' in groups['base']
+    assert 'browser' not in SETS
+    assert not any(p == 'bin/netsurf' or p.startswith('usr/share/netsurf') for p in base)
     assert 'usr/share/man/pkgfetch.1' in groups['manuals']
     assert 'usr/share/man/pkgverify.1' in groups['manuals']
     for name, data, message in (
-            ('bin/pkg_add', b'#!/bin/bash\n', 'not a Project9 shell script'),
-            ('bin/pkg_info', b'#!/bin/bash\n', 'not a Project9 shell script'),
+            ('bin/pkg_add', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
+            ('bin/pkg_delete', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
+            ('usr/libexec/pkg/pkg_add', b'#!/bin/bash\n', 'not a Project9 shell script'),
             ('usr/X11/bin/startx', b'#!/bin/bash\n', 'not a Project9 shell script'),
             ('bin/pkgplan', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
             ('bin/pkgverify', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
@@ -100,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     boot.write_bytes(data)
     output = work/'release'
     output.mkdir()
-    for retired in ('wmaker.tar.gz', 'fvwm.tar.gz'):
+    for retired in ('wmaker.tar.gz', 'fvwm.tar.gz', 'browser.tar.gz'):
         (output/retired).touch()
 
     # exercise real release packaging; the disk image backend is stubbed in this fixture test
@@ -119,12 +124,12 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
 
     with patch.object(release,'build_image',image), patch.object(release,'create',create):
         release.generate(output,stage,boot,None,None,None)
-    assert not (output/'wmaker.tar.gz').exists() and not (output/'fvwm.tar.gz').exists()
+    assert not any((output/name).exists() for name in ('wmaker.tar.gz', 'fvwm.tar.gz', 'browser.tar.gz'))
     for line in (output/'SHA256SUMS').read_text().splitlines():
         digest,name = line.split('  ')
         assert hashlib.sha256((output/name).read_bytes()).hexdigest() == digest
     info = (output/'sets.info').read_text().splitlines()
-    assert info[0]=='P9SETS2' and len(info)==len(SETS)+1
+    assert info[0]=='P9SETS3' and len(info)==len(SETS)+1
     for i,name in enumerate(SETS):
         assert info[i+1].split()[0]==name
         assert int(info[i+1].split()[2])==len(groups[name])
@@ -134,7 +139,10 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                 for command in ('pkg_add', 'pkg_info', 'pkg_check', 'pkg_delete'):
                     member = archive.getmember('./bin/'+command)
                     assert member.isfile() and member.mode == 0o755
-                    assert archive.extractfile(member).read() == Path('usr/pkg', command).read_bytes()
+                    assert archive.extractfile(member).read().startswith(b'\x7fELF')
+                    script = archive.getmember('./usr/libexec/pkg/'+command)
+                    assert script.isfile() and script.mode == 0o644
+                    assert archive.extractfile(script).read() == Path('usr/pkg', command).read_bytes()
                 assert archive.getmember('./etc/pkg/keys/current.pub').mode == 0o644
             if name == 'x11':
                 assert archive.getmember('./usr/X11/bin/startx').mode == 0o755
@@ -142,7 +150,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     selections = [('minimal',('base',)), ('desktop',SETS[:-1]), ('development',SETS),
                   ('server',('base','editors','network','utilities','manuals')),
                   ('custom',('base','x11','xterm','oksh')),
-                  ('browser',('base','network','browser'))]
+                  ('network',('base','network'))]
     for label,names in selections:
         target=work/label
         target.mkdir()

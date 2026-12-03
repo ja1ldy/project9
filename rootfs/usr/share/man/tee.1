@@ -6,7 +6,8 @@ SYNOPSIS
 
 DESCRIPTION
     Copy standard input to standard output and to each named file. Existing
-    files are truncated by default. Use -a to append to them.
+    files are truncated by default. Use -a to append to them. Any failed
+    input or output operation returns nonzero status.
 
 EXAMPLES
     ls -l | tee /tmp/listing

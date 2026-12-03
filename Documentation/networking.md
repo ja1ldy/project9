@@ -6,7 +6,8 @@
 The native stack supports one active Intel em0 or experimental Realtek re0
 Ethernet adapter at a time. Wireless networking and IPv6 are not provided
 by this stack. Local sockets work independently of the physical interface.
-Run these commands as root in a disposable guest:
+The `ifconfig`, `route` and `netstat` status views work for ordinary users.
+The other privileged diagnostics below should be run as root in a disposable guest:
 
 ```sh
 ifconfig -a
@@ -21,6 +22,19 @@ libctest netpledge
 `libctest` is present on the SDK test image. A passing network sandbox
 subtest prints `NETWORK PLEDGE TESTS PASSED`. A successful loopback check
 does not establish Ethernet link, DHCP, DNS or Internet connectivity.
+
+## Read-only interface status
+
+The existing `ip4config` syscall accepts `IP4_GET_EM` and `IP4_GET_RE` in
+addition to `IP4_GET` and `IP4_SET`. The new operations return a checked
+copy of the selected driver's existing `struct netinfo` (MAC address, link
+state and frame counters); an absent adapter returns `ENODEV`. The libc
+`p9_netinfo` wrapper accepts minor 0 (em0) or 1 (re0). No existing command
+number, record layout or raw device permissions change. `inet` pledge
+allows these read operations; `IP4_SET` and raw Ethernet remain restricted.
+The host syscall tests exercise unprivileged reads, absent devices, invalid
+buffers, pledge denial and root-only configuration. Rebuild the kernel and
+userland together; new status utilities require these operations.
 
 ## Configure the active interface
 

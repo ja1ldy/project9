@@ -140,7 +140,7 @@ pledgeallows(uint mask, int num, int arg)
   case SYS_getsockname: case SYS_getpeername: case SYS_getsockopt:
     return !!(mask & (PROM_INET | PROM_UNIX));
   case SYS_ip4config:
-    return arg == IP4_GET && !!(mask & PROM_INET);
+    return (arg == IP4_GET || arg == IP4_GET_EM || arg == IP4_GET_RE) && !!(mask & PROM_INET);
   case SYS_mmap:
     if(arg != MAP_PRIVATE && arg != (MAP_PRIVATE | MAP_ANONYMOUS))
       return 0;

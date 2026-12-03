@@ -2,12 +2,13 @@
 head - print the beginning of input
 
 SYNOPSIS
-    head [-count] [file ...]
+    head [-n count | -count] [file ...]
 
 DESCRIPTION
     Print the first count lines of each file or, with no file operands, of
-    standard input. The default count is 10. Supply count as a positive
-    decimal number preceded by a dash.
+    standard input. The default count is 10. Supply count as a nonnegative
+    decimal number; zero prints nothing. A file named - reads standard input.
+    Invalid arguments or failed reads and writes return nonzero status.
 
 EXAMPLES
     head -5 /README

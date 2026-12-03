@@ -16,7 +16,7 @@ int main(int argc,char **argv)
   if(argc==1 || (argc==2 && !strcmp(argv[1],"show"))){
     puts("Destination       Netmask          Gateway          Interface");
     puts("127.0.0.1         255.255.255.255  -                lo0");
-    if(c.address){const char *name=0;int fd=netif_open(0,&name,O_RDONLY);if(fd<0){perror("route: ethernet");return 1;}close(fd);char dst[16],mask[16],gw[16];ipstr(c.address&c.mask,dst);ipstr(c.mask,mask);printf("%-17s %-16s %-16s %s\n",dst,mask,"-",name);if(c.gateway){ipstr(c.gateway,gw);printf("%-17s %-16s %-16s %s\n","default","0.0.0.0",gw,name);}}
+    if(c.address){const char *name=0;struct netinfo n;if(netif_status(0,&name,&n)<0){perror("route: interface status");return 1;}char dst[16],mask[16],gw[16];ipstr(c.address&c.mask,dst);ipstr(c.mask,mask);printf("%-17s %-16s %-16s %s\n",dst,mask,"-",name);if(c.gateway){ipstr(c.gateway,gw);printf("%-17s %-16s %-16s %s\n","default","0.0.0.0",gw,name);}}
     return 0;
   }
   if(argc==4 && !strcmp(argv[1],"add") && !strcmp(argv[2],"default")){if(ip4parse(argv[3],&c.gateway)<0 || !c.gateway) return usage();}

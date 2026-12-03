@@ -76,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix='p9-publish-') as tmp:
     target.write_bytes(archive.read_bytes())
     if extra:
         bundles = {
+            'netsurf-3.11-i386.tar.gz': ('netsurf', '3.11', ('netsurf',)),
             'windowmaker-0.96.0-i386.tar.gz': ('windowmaker', '0.96.0', ('wmaker',)),
             'xapplications-1.0-i386.tar.gz': ('xapplications', '1.0', (
                 'xdpyinfo', 'xprop', 'xwininfo', 'xkill', 'xrandr', 'p9font',
@@ -98,6 +99,11 @@ with tempfile.TemporaryDirectory(prefix='p9-publish-') as tmp:
             assert {p.name for p in bindir.iterdir()} == set(programs)
             assert all((guest/'usr/local/share/doc/xapplications'/p).is_file()
                        for p in ('LICENSE', 'NOTICES', 'SOURCE'))
+        if name == 'netsurf':
+            resources = guest/'usr/local/share/netsurf'
+            assert b'file:///usr/local/share/netsurf/welcome.html' in (resources/'Choices').read_bytes()
+            assert all((resources/p).is_file() for p in ('Messages', 'welcome.html', 'default.css', 'COPYING'))
+            assert all((guest/'usr/local/share/doc/netsurf'/p).is_file() for p in ('COPYING', 'SOURCE', 'OpenSSL-LICENSE.txt', 'libcurl-COPYING'))
         subprocess.run([str(planner), '-c', name], cwd=guest, check=True)
         subprocess.run([str(planner), '-d', name], cwd=guest, check=True)
         assert not any((bindir/program).exists() for program in programs)

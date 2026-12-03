@@ -6,6 +6,7 @@
 #include "stat.h"
 #include "fs.h"
 #include "doas_command.h"
+#include "p9abi.h"
 
 static int
 trustedcandidate(const char *path)
@@ -43,7 +44,12 @@ main(int argc, char **argv)
   }
   result = doas(path, command, password);
   scrub(password, sizeof(password));
-  if(result < 0) printf(2, "doas: authorization or execution failed\n");
+  if(result == -P9_EACCES)
+    printf(2, "doas: access denied (check password, policy and command permissions)\n");
+  else if(result == -P9_ENOTTY)
+    printf(2, "doas: use the foreground console\n");
+  else if(result < 0)
+    printf(2, "doas: trusted executable could not be started (%d)\n", -result);
   return result < 0 ? 1 : 0;
 usage:
   printf(2, "usage: doas [-u root] [--] command [argument ...]\n       doas [-u root] -s\n");
