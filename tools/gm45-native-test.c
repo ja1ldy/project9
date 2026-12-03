@@ -1,6 +1,5 @@
 /* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
 
-#define P9_GM45_HOST_TEST
 #include "../drivers/graphics/intel/gm45.c"
 extern int puts(const char *);
 extern void abort(void) __attribute__((noreturn));
@@ -131,7 +130,8 @@ reset(void)
   memset(sprites, 0, sizeof(sprites));
   memset(gtt, 0, sizeof(gtt));
   memset(bsdregs, 0, sizeof(bsdregs));
-  memset(native_pages, 0, sizeof(native_pages));
+  memset(&native_ggtt, 0, sizeof(native_ggtt));
+  native_scanout = 0;
   memset(&panel_edid, 0, sizeof(panel_edid));
   memset(pages, 0xa5, sizeof(pages));
   allocated = allocations = frees = mapfail = mapcalls = failflip = delays = 0;
@@ -207,7 +207,9 @@ linearoriginal(void)
   CHECK(R(PANEL_CONTROL) == 1 && R(PANEL_STATUS) == 0xc0000000U);
   CHECK(C(PLL_A+4) == 0x98000000U);
   CHECK(R(PWM_CONTROL2) == 0xe0000000U && R(PWM_CONTROL) == (7813U << 16 | 7813U));
-  CHECK(!allocated && allocations == frees && !logcalls);
+  CHECK(!allocated && allocations == frees && !logcalls && !native_scanout);
+  for(uint i = 0; i < GM45_GGTT_OBJECTS; i++)
+    CHECK(native_ggtt.objects[i].state == GGTT_FREE && !native_ggtt.objects[i].id);
   for(uint i = 0; i < NELEM(gtt); i++)
     CHECK(gtt[i] == ((bsm+i*4096U) | 1U));
 }
@@ -222,7 +224,9 @@ original(void)
   CHECK(R(PANEL_CONTROL) == 1 && R(PANEL_STATUS) == 0xc0000000U);
   CHECK(C(PLL_A+4) == 0x98000000U);
   CHECK(R(PWM_CONTROL2) == 0xe0000000U && R(PWM_CONTROL) == (7813U << 16 | 7813U));
-  CHECK(!allocated && allocations == frees && !logcalls);
+  CHECK(!allocated && allocations == frees && !logcalls && !native_scanout);
+  for(uint i = 0; i < GM45_GGTT_OBJECTS; i++)
+    CHECK(native_ggtt.objects[i].state == GGTT_FREE && !native_ggtt.objects[i].id);
   for(uint i = 256; i < 1024; i++)
     CHECK(gtt[i] == ((0x31000000U + (i-256)*4096U) | 1));
 }
@@ -231,15 +235,6 @@ int
 main(void)
 {
   uint pa = 0, index;
-  uint small[96] = {0};
-  CHECK(gm45gttspace(small, 96, 0, 32) == 64);
-  small[80] = 1;
-  CHECK(gm45gttspace(small, 96, 0, 32) == 32);
-  CHECK(gm45gttspace(small, 96, 33, 32) == -1);
-  CHECK(gm45gttspace(small, 96, 96, 1) == -1);
-  CHECK(gm45gttspace(small, 96, 0, 0) == -1);
-  CHECK(gm45gttspace(small, 96, 0, 97) == -1);
-  CHECK(gm45gttspace(small, 131073, 0, 1) == -1);
   reset(); edid_valid = 0;
   CHECK(gm45native(original_fb, &pa) && !pa && !allocations); original();
   reset(); R(0x70008) = PORT_ON;
@@ -372,7 +367,7 @@ main(void)
       expected = V2P(pages[i-index]) | 1U;
     CHECK(gtt[i] == expected);
   }
-  CHECK(!logcalls); gm45nativeinfo(); CHECK(logcalls == 6);
+  CHECK(!logcalls); gm45nativeinfo(); CHECK(logcalls == 7);
   pa = 0;
   reset();
   for(uint i = 1024; i < NELEM(gtt); i++) gtt[i] = 0x31fff001U;
@@ -400,7 +395,7 @@ main(void)
   CHECK(core[(GTT_CONTROL-0x2000)/4] == 0 && !logcalls);
   CHECK(native_diag.registers && native_diag.reservation);
   gm45nativeinfo();
-  CHECK(logcalls == 2);
+  CHECK(logcalls == 3);
   reset(); ggc = mirror = 0x350;
   core[(GTT_CONTROL-0x2000)/4] = 0x30e00008U;
   CHECK(!gm45native(original_fb, &pa) && pa && allocated == GM45_NATIVE_PAGES && !frees);
@@ -418,6 +413,9 @@ main(void)
     CHECK(gtt[index+i] == (V2P(pages[i]) | 1U));
     for(uint j = 0; j < sizeof(pages[i]); j++) CHECK(!pages[i][j]);
   }
+  CHECK(native_scanout && gm45ggttget(&native_ggtt, native_scanout)->state == GGTT_PINNED);
+  CHECK(gm45ggttget(&native_ggtt, native_scanout)->start == index);
+  CHECK(gm45ggttrelease(&native_ggtt, native_scanout) < 0);
   CHECK(gm45native(original_fb, &pa) && allocated == GM45_NATIVE_PAGES);
   puts("gm45 native stolen GTT reservation allocation rejection rollback and fixed panel transition tests passed");
   return 0;

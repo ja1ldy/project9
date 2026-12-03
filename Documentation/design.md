@@ -24,7 +24,9 @@ sealed; process directories copy only its supervisor PDE references.
 User page tables remain private. Kernel stack aliases retain their existing
 guard pages and shared lifetime. New kernel MMIO ranges cannot be mapped
 after sealing. Device drivers that need late mappings must first implement
-a synchronized mapping and TLB invalidation design.
+a synchronized mapping and TLB invalidation design. The GM45 boot-only
+[GGTT manager](graphics-memory.md) reserves and binds scanout pages before
+sealing; pinned objects cannot be reclaimed during the running system.
 
 ## Storage and installation
 

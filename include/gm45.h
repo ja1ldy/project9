@@ -33,7 +33,6 @@ struct gm45mode {
 };
 int gm45modeapply(const struct gm45io *, const struct gm45mode *, unsigned int);
 int gm45modecheck(const struct gm45io *, const struct gm45mode *);
-int gm45gttspace(const volatile unsigned int *, unsigned int, unsigned int, unsigned int);
 const char *gm45native(unsigned int, unsigned int *);
 void gm45nativeinfo(void);
 const char *fb_native(void);

@@ -125,3 +125,12 @@ including an unseeded RAM rescue guest. Record `randomseed`, `ifconfig -a`,
 `dmesg` and the first failing subtest if any. See [graphics](graphics.md)
 and [networking](networking.md). The host suite cannot establish actual
 GPU transition timing or external Ethernet connectivity.
+
+## GM45 graphics memory
+
+Run `make check-gm45` for both the isolated GGTT ownership harness and
+the existing native modesetting and brightness tests. Then qualify all
+three automatic boot modes, `fb=vesa` recovery, non-GM45 fallback and
+X11. A pinned scanout diagnostic alone is not sufficient: check the
+actual framebuffer geometry, console, brightness and guest security
+tests. See [graphics memory](graphics-memory.md).

@@ -49,13 +49,14 @@ remain read-only. See [hardware](hardware.md) for supported devices.
 
 `drivers/graphics/intel/gm45.c` checks PCI identity and resources, live
 plane and pipe, LVDS timing, EDID, PWM, GTT reservations and scanout
-ownership. `gm45-mode.c` implements the bounded display transaction and
-verification. `drivers/graphics/framebuffer/fb.c` publishes the runtime
+ownership. `gm45-ggtt.c` owns boot-time graphics allocations and
+`gm45-mode.c` implements the bounded display transaction and verification. `drivers/graphics/framebuffer/fb.c` publishes the runtime
 geometry to the console and framebuffer ABI. TinyX uses CPU rendering.
 The driver retains the existing clocks, panel timings and original
 firmware surface; native pages remain pinned until reboot. Native switching
-is limited to verified single-pipe LVDS configurations. No general GTT
-allocator, runtime modesetting, hardware cursor or GPU acceleration exists.
+is limited to verified single-pipe LVDS configurations. The [GGTT memory manager](graphics-memory.md) supports bounded boot-time
+reservations, backing allocation and rollback. No runtime allocation,
+runtime modesetting, hardware cursor or GPU acceleration exists.
 
 Firmware-populated GTT ranges are handled by the previous range patch;
 unknown mappings, active rings, overlapping fences and unsupported states

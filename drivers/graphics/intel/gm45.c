@@ -4,6 +4,7 @@
 #include "defs.h"
 #include "pci.h"
 #include "gm45.h"
+#include "gm45-ggtt.h"
 #include "memlayout.h"
 #include "boothw.h"
 #include "devices.h"
@@ -63,7 +64,8 @@ static struct spinlock panel_lock;
 static struct fbedid panel_edid;
 static int edid_valid;
 static uint active_plane, active_pipe, active_mmio, active_aperture, active_size;
-static char *native_pages[GM45_NATIVE_PAGES];
+static struct gm45ggtt native_ggtt;
+static uint native_scanout;
 
 static uint
 regread(const volatile uint *regs, uint offset)
@@ -477,6 +479,11 @@ gm45nativeinfo(void)
   if(native_diag.takeover)
     cprintf("gm45: verified linear stolen range; remap attempt %d PTEs at %d\n",
             GM45_NATIVE_PAGES, native_diag.takeover_start);
+  if(native_scanout){
+    const struct gm45ggttobject *o = gm45ggttget(&native_ggtt, native_scanout);
+    cprintf("gm45: GGTT pinned scanout %d pages at %d (including guard)\n",
+            o->count, o->start);
+  }
 }
 
 /* classify mappings without claiming or modifying firmware entries */
@@ -623,23 +630,6 @@ nativesnapshot(struct gm45mode *m, const struct gm45io *io, uint oldfb,
   return 0;
 }
 
-static void
-nativefree(uint count)
-{
-  while(count){
-    count--;
-    kfree(native_pages[count]);
-    native_pages[count] = 0;
-  }
-}
-
-/* a verified linear aperture has reconstructible original ptes */
-static uint
-nativepte(uint backing, uint index)
-{
-  return backing ? (backing+index*PGSIZE) | 1U : 0;
-}
-
 /* gen4 fences affect cpu aperture accesses even for a linear plane */
 static int
 nativeunfenced(const volatile uint *core, uint start, uint count)
@@ -656,42 +646,12 @@ nativeunfenced(const volatile uint *core, uint start, uint count)
   return 1;
 }
 
-/* reserve the firmware surface and final page and verify only a candidate range */
-static int
-nativelinear(const volatile uint *gtt, uint entries, uint first,
-             uint stolen, uint top, const volatile uint *core)
-{
-  uint run = 0;
-
-  if(first || entries != (128U << 20)/PGSIZE ||
-     top-stolen != entries*PGSIZE)
-    return -1;
-  for(uint i = entries-1; i > first+769U; ){
-    i--;
-    run = gtt[i] == nativepte(stolen, i) ? run+1 : 0;
-    if(run >= GM45_NATIVE_PAGES && !(i & 31U) &&
-       nativeunfenced(core, i, GM45_NATIVE_PAGES))
-      return i;
-  }
-  return -1;
-}
-
 static int
 nativeringempty(const volatile uint *ring)
 {
   return !(ring[(RING_CONTROL-0x2000)/4] & 1U) &&
     (ring[(RING_HEAD-0x2000)/4] & 0x001ffffcU) ==
     (ring[(RING_TAIL-0x2000)/4] & 0x001ffff8U);
-}
-
-static void
-nativerestore(volatile uint *gtt, uint start, uint count, uint backing)
-{
-  for(uint i = 0; i < count; i++)
-    gtt[start+i] = nativepte(backing, start+i);
-  for(uint i = 0; i < count; i++)
-    if(gtt[start+i] != nativepte(backing, start+i))
-      panic("gm45: GTT rollback failed; reboot without fb=gm45");
 }
 
 /* called once during boot with the console locked and before user mappings */
@@ -702,14 +662,14 @@ gm45native(uint oldfb, uint *newfb)
   struct gm45io io = {&mapping, moderead, modewrite, lapicdelay};
   struct gm45mode saved, native;
   volatile uint *core, *sprites, *gtt, *bsd = 0;
-  uint stolen, top, first, entries, pa, count = 0, backing = 0;
-  int start;
+  uint stolen, top, first, entries, pa, start, id, backing = 0;
+  const struct gm45ggttobject *object;
   const char *reason;
   extern pde_t *kpgdir;
 
   memset(&native_diag, 0, sizeof(native_diag));
   if(!active_regs || active_gpu.id != GM45_ID || !edid_valid ||
-     oldfb < active_aperture || native_pages[0])
+     oldfb < active_aperture || native_ggtt.pte)
     return "no verified firmware scanout or EDID";
   if(freemem() < (int)(GM45_NATIVE_PAGES*PGSIZE + 8U*1024*1024))
     return "insufficient free memory";
@@ -741,64 +701,59 @@ gm45native(uint oldfb, uint *newfb)
       return "firmware surface is not reserved graphics memory";
     }
   }
-  start = gm45gttspace(gtt, entries, first+769U, GM45_NATIVE_PAGES);
-  if(start < 0){
+  if(gm45ggttinit(&native_ggtt, gtt, entries) < 0)
+    return "cannot initialize GGTT manager";
+  id = gm45ggttreserve(&native_ggtt, first+769U, entries,
+                       GM45_NATIVE_PAGES, 32, 0, 0, 0);
+  if(!id){
     nativegttlayout(gtt, entries, first, stolen, top);
-    /* the opt in boot path may take over a verified linear range */
-    start = nativelinear(gtt, entries, first, stolen, top, core);
-    if(start < 0)
+    /* retain the narrow firmware takeover policy of the qualified boot path */
+    if(!first && entries == (128U << 20)/PGSIZE && top-stolen == entries*PGSIZE)
+      id = gm45ggttreserve(&native_ggtt, first+769U, entries-1,
+                           GM45_NATIVE_PAGES, 32, stolen, nativeunfenced, core);
+    if(!id)
       return "no unused aligned GTT range or verified unfenced linear range";
-    if(!nativeringempty(core))
-      return "firmware render ring not empty";
+    if(!nativeringempty(core)){
+      reason = "firmware render ring not empty";
+      goto release;
+    }
     bsd = iomap(active_mmio+BSD_RING_BASE, 0x1000);
-    if(!bsd || !nativeringempty(bsd))
-      return "firmware video ring unavailable or not empty";
+    if(!bsd || !nativeringempty(bsd)){
+      reason = "firmware video ring unavailable or not empty";
+      goto release;
+    }
     /* gm45 uses sprites and has no legacy overlay support in i915 */
     backing = stolen;
   }
-  if(!nativeunfenced(core, start, GM45_NATIVE_PAGES))
-    return "native GTT range overlaps firmware fence";
-  pa = active_aperture + (uint)start*PGSIZE;
-  for(; count < GM45_NATIVE_PAGES; count++){
-    native_pages[count] = kalloc();
-    if(!native_pages[count]){
-      nativefree(count);
-      return "scanout allocation failed";
-    }
-    memset(native_pages[count], 0, PGSIZE);
+  object = gm45ggttget(&native_ggtt, id);
+  start = object->start;
+  if(!nativeunfenced(core, start, GM45_NATIVE_PAGES)){
+    reason = "native GTT range overlaps firmware fence";
+    goto release;
+  }
+  pa = active_aperture + start*PGSIZE;
+  if(gm45ggttalloc(&native_ggtt, id) < 0){
+    reason = "scanout allocation failed";
+    goto release;
   }
   if(mappages(kpgdir, (void*)FB_NATIVE_VIRT, GM45_NATIVE_BYTES, pa,
               PTE_W | PTE_PCD | PTE_PWT) < 0){
-    nativefree(count);
-    return "cannot map native framebuffer";
+    reason = "cannot map native framebuffer";
+    goto release;
   }
   if(!nativeunfenced(core, start, GM45_NATIVE_PAGES) ||
      (backing && (!nativeringempty(core) || !nativeringempty(bsd) ||
                   gm45modecheck(&io, &saved) < 0))){
-    nativefree(count);
-    return "firmware engine, fence or mode changed before installation";
+    reason = "firmware engine, fence or mode changed before installation";
+    goto release;
   }
-  for(uint i = 0; i < count; i++)
-    if(gtt[start+i] != nativepte(backing, (uint)start+i)){
-      nativefree(count);
-      return "GTT range changed before installation";
-    }
+  if(gm45ggttbind(&native_ggtt, id) < 0){
+    reason = "GTT range changed or GTT write failed";
+    goto release;
+  }
   if(backing){
     native_diag.takeover = 1;
     native_diag.takeover_start = start;
-  }
-  /* no direct map access to these pages after the uncached aperture is published */
-#ifndef P9_GM45_HOST_TEST
-  asm volatile("wbinvd" ::: "memory");
-#endif
-  for(uint i = 0; i < count; i++){
-    uint entry = V2P(native_pages[i]) | 1U;
-    gtt[start+i] = entry;
-    if(gtt[start+i] != entry){
-      nativerestore(gtt, start, i+1, backing);
-      nativefree(count);
-      return "GTT write failed";
-    }
   }
   native = saved;
   native.source = 1365U << 16 | 767U;
@@ -807,11 +762,18 @@ gm45native(uint oldfb, uint *newfb)
   native.fitter &= ~PORT_ON;
   if(gm45modeapply(&io, &native, saved.surface) < 0){
     if(gm45modecheck(&io, &saved) < 0 && gm45modeapply(&io, &saved, native.surface) < 0)
-      panic("gm45: mode rollback failed; reboot without fb=gm45");
-    nativerestore(gtt, start, count, backing);
-    nativefree(count);
-    return "mode switch rejected; firmware scanout restored";
+      panic("gm45: mode rollback failed; reboot with fb=vesa");
+    reason = "mode switch rejected; firmware scanout restored";
+    goto release;
   }
+  if(gm45ggttpin(&native_ggtt, id) < 0)
+    panic("gm45: cannot pin live scanout");
+  native_scanout = id;
   *newfb = pa;
   return 0;
+
+release:
+  if(gm45ggttrelease(&native_ggtt, id) < 0)
+    panic("gm45: cannot release unused scanout");
+  return reason;
 }

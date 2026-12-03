@@ -32,7 +32,8 @@ to accomplish; the historical update notes are not the current user guide.
 ## Developer reference
 
 - [Design and constraints](design.md), [source and filesystem layout](layout.md),
-  [driver source map](../drivers/README.md), [host tools](../tools/README.md),
+  [driver source map](../drivers/README.md), [graphics memory](graphics-memory.md),
+  [host tools](../tools/README.md),
   [development workflow and subsystem map](development.md).
 - [Testing](testing.md), [build warnings](build-warnings.md),
   [benchmarks](benchmarks.md), [AI review](ai-review.md),
@@ -50,7 +51,7 @@ They may contain commands or limitations superseded by current guides.
 
 | Series | Records |
 | --- | --- |
-| Graphics and integration | [22a](stability-update-22a.md), [22b](stability-update-22b.md), [22c firmware](stability-update-22c.md), [22c native](stability-update-22c-native.md), [22c integration](stability-update-22c-integration.md) |
+| Graphics and integration | [22a](stability-update-22a.md), [22b](stability-update-22b.md), [22c firmware](stability-update-22c.md), [22c native](stability-update-22c-native.md), [22c integration](stability-update-22c-integration.md), [22d](stability-update-22d.md) |
 | Kernel, shell and network | [21](stability-update-21.md), [20](stability-update-20.md), [19](stability-update-19.md), [18](stability-update-18.md) |
 | Installer and filesystems | [17](stability-update-17.md), [16](stability-update-16.md), [15](stability-update-15.md), [14](stability-update-14.md), [13](stability-update-13.md) |
 | Earlier stability | [12](stability-update-12.md), [11](stability-update-11.md), [10](stability-update-10.md), [9](stability-update-9.md), [8](stability-update-8.md), [7](stability-update-7.md), [6](stability-update-6.md), [5](stability-update-5.md), [4](stability-update-4.md), [3](stability-update-3.md), [2](stability-update-2.md), [1](stability-update-1.md) |

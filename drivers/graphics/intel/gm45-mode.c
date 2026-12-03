@@ -23,22 +23,6 @@
 #define PLL_A 0x6014U
 #define POWER_ON 1U
 
-/* leave a guard page and never replace a firmware gtt entry */
-int
-gm45gttspace(const volatile uint *gtt, uint entries, uint first, uint count)
-{
-  if(!count || entries > 131072U || first > entries || count > entries-first)
-    return -1;
-  uint run = 0;
-  for(uint i = entries; i > first; ){
-    i--;
-    run = gtt[i] == 0 ? run + 1 : 0;
-    if(run >= count && !(i & 31U))
-      return i;
-  }
-  return -1;
-}
-
 static uint
 rd(const struct gm45io *io, uint reg)
 {

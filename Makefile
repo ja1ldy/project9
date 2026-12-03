@@ -792,10 +792,12 @@ check-xcalc:
 .PHONY: check-gm45
 check-gm45:
 	$(Q)mkdir -p $(BUILD)
-	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -DP9_GM45_HOST_TEST -ffunction-sections -fdata-sections -Iinclude tools/gm45-test.c drivers/graphics/intel/gm45.c drivers/graphics/intel/gm45-mode.c -Wl,--gc-sections -o $(BUILD)/gm45-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -DP9_GM45_HOST_TEST -ffunction-sections -fdata-sections -Iinclude tools/gm45-test.c drivers/graphics/intel/gm45.c drivers/graphics/intel/gm45-mode.c drivers/graphics/intel/gm45-ggtt.c -Wl,--gc-sections -o $(BUILD)/gm45-test
 	$(Q)$(BUILD)/gm45-test
-	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -fno-pie -no-pie -ffunction-sections -fdata-sections -Iinclude tools/gm45-native-test.c drivers/graphics/intel/gm45-mode.c -Wl,--gc-sections -o $(BUILD)/gm45-native-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -DP9_GM45_HOST_TEST -fno-pie -no-pie -ffunction-sections -fdata-sections -Iinclude tools/gm45-native-test.c drivers/graphics/intel/gm45-mode.c drivers/graphics/intel/gm45-ggtt.c -Wl,--gc-sections -o $(BUILD)/gm45-native-test
 	$(Q)$(BUILD)/gm45-native-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -DP9_GM45_HOST_TEST -fno-pie -no-pie -Iinclude tools/gm45-ggtt-test.c drivers/graphics/intel/gm45-ggtt.c -o $(BUILD)/gm45-ggtt-test
+	$(Q)$(BUILD)/gm45-ggtt-test
 
 .PHONY: check-boot-video
 check-boot-video:

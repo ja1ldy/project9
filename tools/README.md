@@ -96,3 +96,7 @@ and a host-linked curses demo. Other independent tests remain, including
 Makefile entry does not make a regression test obsolete. Imported Python
 sources, maintenance generators and component-specific scripts retain their
 upstream provenance and are not removed by this cleanup.
+
+`make check-gm45` includes `gm45-ggtt-test.c` for reservation ownership,
+alignment, backing allocation, stale handles, pinning and rollback. See
+[graphics memory](../Documentation/graphics-memory.md) for its limits.

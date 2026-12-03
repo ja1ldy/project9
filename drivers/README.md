@@ -7,7 +7,7 @@ PCI enumeration should dispatch to drivers, not contain their implementation.
 | Directory | Responsibility | Main regression entry |
 | --- | --- | --- |
 | `pci/` | PCI discovery, configuration serialization and dispatch | `make check-gm45 check-random` |
-| `graphics/intel/` | GM45 attachment, LVDS/EDID, brightness, GTT and display transaction | `make check-gm45` |
+| `graphics/intel/` | GM45 attachment, LVDS/EDID, brightness, boot-time GGTT ownership and display transaction | `make check-gm45` |
 | `graphics/framebuffer/` | Bochs/VBE and software framebuffer console | `make check-fb-render check-boot-video` |
 | `tty/` | Console, keyboard, serial UART, terminal state and device interfaces | `make check-console-escape` |
 | `input/` | PS/2 input events | Guest `libctest input` |
@@ -27,3 +27,6 @@ ownership and failure cleanup. Do not reorganize imported upstream sources.
 See [hardware](../Documentation/hardware.md), [graphics](../Documentation/graphics.md),
 [networking](../Documentation/networking.md), [design](../Documentation/design.md),
 [layout](../Documentation/layout.md) and [STYLE.md](../STYLE.md).
+
+See [graphics memory management](../Documentation/graphics-memory.md) for
+the private GM45 allocation lifecycle and boot-time constraints.
