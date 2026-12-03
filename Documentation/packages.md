@@ -4,10 +4,11 @@
 Project9's third-party packages are separate from the installer sets described
 in [release.md](release.md). This increment supplies two native commands,
 `pkgfetch` and `pkgverify`, and specifies a binary repository and archive format.
-It does not implement `pkg install`, an index parser, dependency resolution,
-archive validation or extraction, a package database, or a published repository.
-The future package manager will be written in POSIX sh and will delegate
-security-sensitive parsing, signature verification and extraction to native tools.
+Update 23b adds `pkg_add -n` for verification without installation, backed by
+the native `pkgplan` index and archive validator. The package manager uses
+POSIX sh for orchestration and native tools for security-sensitive parsing.
+Installation, removal, upgrades, persistent rollback state and the installed
+package database are not implemented.
 
 ## Repository layout
 
@@ -25,7 +26,8 @@ stable/i386/PACKAGES.sig
 stable/i386/packages/hello-1.0-i386.tar.gz
 ```
 
-This is a proposed layout, not a live URL. Serve archives as binary files
+The current repository is hosted at
+`https://ja1ldy.github.io/project9-packages/`. Serve archives as binary files
 without HTTP content encoding. Serve direct HTTPS paths with exact lengths or plain HTTP/1.1 chunked
 framing; redirects are not supported. A gzip
 archive is the body of the response, not an HTTP gzip content encoding.
@@ -189,9 +191,10 @@ no externally supplied URLs or arbitrary filenames in the index. The
 repository identity is the configured HTTPS base, channel and pinned key.
 Each repository/channel should have a separate signing key.
 
-The future client must validate the complete schema, dependency graph,
-archive length and SHA-256 after verifying the index signature. Until that
-parser exists, use these primitives only for testing, not automated installs.
+The `pkgplan` client validates the complete schema, dependency graph,
+archive length and SHA-256 after verifying the index signature. It rejects
+requests for packages with dependencies until dependency installation is
+implemented. Use these primitives only for testing, not automated installs.
 The existing `sha256` command prints archive digests and `sha256 -C checklist
 file` verifies a digest from a local checklist. Generate the checklist from
 validated signed metadata, not from an unsigned file offered by the server.
@@ -247,20 +250,21 @@ lowercase SHA-256 digest of the uncompressed file. The manifest is itself
 covered by the archive digest in the signed index; it is not installed as a
 payload file. The archive must contain `usr/local` and all parents under it.
 A directory may be shared between packages; a regular file may have only one
-owner in the installed database. Conflict handling, transactional installation,
-rollback, upgrades, removal, decompression and exact archive/manifest matching
-are future work. Never pass a downloaded archive directly to root `pax` or
+owner in the installed database. Streaming decompression and exact archive/manifest matching are implemented
+in `pkgplan`. Conflict handling, transactional installation, rollback,
+upgrades and removal remain future work. Never pass a downloaded archive directly to root `pax` or
 `tar` as a substitute for the forthcoming validator.
 
 ## Planned guest layout
 
-* `/usr/sbin/pkg` or another base-system command location: POSIX sh frontend.
+* `/bin/pkg_add`: POSIX sh verification frontend.
 * `/etc/pkg/keys/`: independently provisioned repository keys.
 * `/var/db/pkg/`: root-only installed database and rollback state.
 * `/var/cache/pkg/`: root-only downloads and temporary transactions.
 * `/usr/local/`: third-party payload only; no changes to the kernel or libc.
 
-These paths are planned, not created automatically by this increment. The
+The key directory and persistent database are not created automatically by
+this increment. The
 shell search path is unchanged. The eventual installer must use the native
 archive verifier before staging, must not follow symlinks in target parents,
 and must prevent collisions with base files or other packages. RAM rescue
@@ -294,3 +298,63 @@ archive parser test. `check-netclient`, `check-random` and
 client compiled and linked for i386 in both filesystem profiles. Full
 installation images, release archives, guest execution, live repository
 hosting and physical hardware were not tested for this increment.
+
+
+## update 23b: repository verification
+
+The public frontend is `pkg_add`, not a monolithic `pkg` command. The first
+increment deliberately accepts only `pkg_add -n name`. It fetches the signed
+current/i386 index, authenticates it with `/etc/pkg/keys/current.pub`, checks
+all records and dependency edges, checks expiry against the system clock,
+and derives a package filename. It downloads the archive and authenticates
+its length and digest before bounded gzip and USTAR parsing. The parser checks
+all payload names, parent directories, modes, sizes and file digests against
+the embedded manifest. It does not extract files or execute package contents.
+The complete gzip stream must be consumed, including its CRC and length.
+
+The frontend requires root and creates `/root/.pkg-check` exclusively, with
+mode 0700. An existing work directory is a failure, not an invitation to
+reuse untrusted files. The legacy shell has no trap builtin; interrupted
+runs may leave the directory behind. Inspect and remove its files only after
+confirming that no package operation is running. Do not use an untrusted key,
+index or archive in a directory writable by other users. The verifier trusts
+the clock provided by the kernel; its lower-bound check is not a trusted time
+source. Expiry alone does not prevent replay of a still-valid older signed
+index. Persistent generation tracking and installation are intentionally
+blocked until the transaction and rollback design is implemented.
+
+### publish a test package
+
+On the development host, create an encrypted RSA-3072 key with exponent 65537
+using the offline procedure above. The host-only `tools/mkhello-package.sh`
+creates a new output directory containing a signed current/i386 index, a raw
+384-byte public modulus and a small `hello` package containing a POSIX sh
+script (not a host ELF binary). It requires the host GNU tar, gzip, sha256sum,
+OpenSSL and standard shell utilities. It takes a private key path, a positive
+repository generation and a previously nonexistent output directory:
+
+```sh
+sh tools/mkhello-package.sh /path/to/repo-private.pem 1 /path/to/new-output
+```
+
+The index expires seven days after generation. Use a strictly increasing
+generation for each publication. Publish `PACKAGES`, `PACKAGES.sig`,
+`current.pub` and `packages/hello-1.0-i386.tar.gz` together under `current/i386/`.
+Keep the private key out of all source trees and hosting services. Do not
+publish a test key as a production trust anchor. Provision the public modulus
+independently or compare its full SHA-256 fingerprint on the guest with the
+fingerprint recorded on the trusted host before installing it at
+`/etc/pkg/keys/current.pub`. The public key from the repository must not be
+trusted merely because the download succeeded. No key is embedded in this
+patch.
+
+On Project9 with a correct clock, trusted entropy, networking and a provisioned
+key, run `pkg_add -n hello`. Expect the verified archive name followed by
+`pkg_add: package verified only; no files installed`. Wrong keys, changed
+metadata, expired indexes and malformed archives must fail. A plain
+`pkg_add hello` must fail because installation is not yet implemented.
+
+Run `make check-pkg-plan check-pksh-interpreter check-pkg` on the host. The
+new validator tests use independently signed positive and negative fixtures;
+the shell test exercises the real frontend with isolated mock commands. They
+are not a substitute for native guest qualification.

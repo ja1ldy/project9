@@ -1,0 +1,50 @@
+#!/bin/sh
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+PATH=/bin:/usr/bin
+export PATH
+umask 077 || exit 1
+if [ "$#" -ne 2 ] || [ "$1" != -n ]; then
+    echo 'usage: pkg_add -n name (verify only)' >&2
+    exit 2
+fi
+name=$2
+if [ "$(whoami)" != root ]; then
+    echo 'pkg_add: root required for the private work directory' >&2
+    exit 1
+fi
+base=https://ja1ldy.github.io/project9-packages/current/i386
+key=/etc/pkg/keys/current.pub
+work=/root/.pkg-check
+if [ ! -r "$key" ]; then
+    echo 'pkg_add: provision the trusted repository key first' >&2
+    exit 1
+fi
+if ! mkdir "$work"; then
+    echo 'pkg_add: work directory exists or cannot be created' >&2
+    exit 1
+fi
+if ! chmod 700 "$work" || ! cd "$work"; then
+    rmdir "$work"
+    exit 1
+fi
+archive=
+status=1
+if pkgfetch -o PACKAGES "$base/PACKAGES" &&
+   pkgfetch -o PACKAGES.sig "$base/PACKAGES.sig"; then
+    if archive=$(pkgplan current "$key" PACKAGES.sig PACKAGES "$name") &&
+       [ -n "$archive" ] && pkgfetch -o "$archive" "$base/packages/$archive" &&
+       pkgplan current "$key" PACKAGES.sig PACKAGES "$name" "$archive"; then
+        status=0
+    fi
+fi
+# the legacy shell has no trap builtin so interruptions leave the lock intact
+for file in PACKAGES PACKAGES.part PACKAGES.sig PACKAGES.sig.part "$archive" "$archive.part"; do
+    if [ -n "$file" ] && [ -f "$file" ]; then
+        rm "$file" || status=1
+    fi
+done
+cd /root && rmdir "$work" || status=1
+if [ "$status" -eq 0 ]; then
+    echo 'pkg_add: package verified only; no files installed'
+fi
+exit "$status"

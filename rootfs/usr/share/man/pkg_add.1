@@ -1,0 +1,34 @@
+.Dd December 3, 2026
+.Dt PKG_ADD 1
+.Os Project9
+.Sh NAME
+.Nm pkg_add
+.Nd fetch and verify a package without installing it
+.Sh SYNOPSIS
+.Nm
+.Fl n
+.Ar name
+.Sh DESCRIPTION
+.Nm
+requires root and a trusted public key at
+.Pa /etc/pkg/keys/current.pub .
+It fetches and verifies the current repository index and archive using
+.Xr pkgfetch 1
+and
+.Xr pkgplan 1 .
+The
+.Fl n
+option is mandatory in this version.
+No files are installed.
+Packages with dependencies are rejected.
+An interrupted run may leave the private directory
+.Pa /root/.pkg-check .
+Inspect it and remove it only when no package operation is running.
+The system clock must be correct.
+Expiry is checked but persistent rollback protection is not implemented.
+.Sh EXIT STATUS
+Zero on successful verification, one on failure, two on invalid arguments.
+.Sh SEE ALSO
+.Xr pkgfetch 1 ,
+.Xr pkgverify 1 ,
+.Xr pkgplan 1

@@ -59,7 +59,7 @@ USER_PROGRAMS := $(basename $(notdir $(USRC)))
 ifeq ($(FILESYSTEM),xv6-fs)
 USER_PROGRAMS := $(filter-out nsfbtest,$(USER_PROGRAMS))
 endif
-UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[
+UPROGS := $(addprefix $(BUILD)/bin/,$(USER_PROGRAMS)) $(BUILD)/bin/[ $(BUILD)/bin/pkgplan $(BUILD)/bin/pkg_add
 ROOTFS := $(BUILD)/rootfs
 ifeq ($(FILESYSTEM),ext2)
 UPROGS += $(BUILD)/bin/install $(BUILD)/bin/netsurf
@@ -528,6 +528,7 @@ include usr/crypto/jitterentropy/build.mk
 include usr/duktape/build.mk
 include usr/netsurf/build.mk
 include usr/netsurf/deps/build.mk
+include usr/pkg/build.mk
 include usr/netsurf/core/build.mk
 include usr/netsurf/deps/openssl.mk
 include usr/netsurf/deps/curl.mk

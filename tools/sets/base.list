@@ -608,3 +608,8 @@ f usr/share/man/wmaker.inst.1
 f usr/share/man/wmsetbg.1
 f usr/share/man/wxcopy.1
 f usr/share/man/wxpaste.1
+
+f bin/pkgplan
+f bin/pkg_add
+f usr/share/man/pkg_add.1
+f usr/share/man/pkgplan.1

@@ -105,3 +105,7 @@ alignment, backing allocation, stale handles, pinning and rollback. See
 HTTPS package downloads and RSA-3072 signatures generated independently by
 OpenSSL. It builds the same BearSSL sources for the host. No new Python
 scripts or guest runtime dependencies are needed.
+
+`make check-pkg-plan` tests authenticated package metadata and archive
+validation. `mkhello-package.sh` is a host-only publisher for the initial
+signed shell-script fixture; see [packages](../Documentation/packages.md).

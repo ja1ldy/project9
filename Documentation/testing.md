@@ -143,3 +143,7 @@ OpenSSL signatures and certificates. They exercise raw HTTPS compatibility,
 strict response framing, exclusive publication and signature rejection.
 See [package infrastructure](packages.md) for native qualification and
 format limits.
+
+Run `make check-pkg-plan check-pksh-interpreter` for signed index grammar,
+expiry, dependency graph, gzip/USTAR validation and verification-only shell
+frontend fixtures. No packages are installed by these tests.

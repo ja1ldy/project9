@@ -42,6 +42,35 @@ with tempfile.TemporaryDirectory(prefix='p9-pksh-') as tmp:
         count += 1
         return result
 
+    # exercise the real package frontend with isolated transport fixtures
+    commands = work / 'pkg-bin'
+    commands.mkdir()
+    private = work / 'pkg-root'
+    private.mkdir()
+    (private / 'current.pub').touch()
+    for name, body in {
+        'whoami': 'echo root',
+        'pkgfetch': 'test "$1" = -o || exit 1; printf "data" > "$2"',
+        'pkgplan': 'test "$5" = hello || exit 1; echo hello-1.0-i386.tar.gz',
+    }.items():
+        command = commands / name
+        command.write_text('#!/bin/sh\n' + body + '\n')
+        command.chmod(0o755)
+    frontend = (root / 'usr/pkg/pkg_add').read_text().replace(
+        'PATH=/bin:/usr/bin', f'PATH={commands}:/bin:/usr/bin').replace(
+        '/etc/pkg/keys/current.pub', str(private / 'current.pub')).replace(
+        '/root', str(private))
+    run(frontend, 'hello-1.0-i386.tar.gz\npkg_add: package verified only; no files installed\n',
+        extra=('-n', 'hello'))
+    assert not (private / '.pkg-check').exists()
+    run(frontend, code=1, extra=('-n', 'missing'))
+    assert not (private / '.pkg-check').exists()
+    (private / '.pkg-check').mkdir()
+    run(frontend, code=1, extra=('-n', 'hello'))
+    assert (private / '.pkg-check').is_dir()
+    (private / '.pkg-check').rmdir()
+    run(frontend, code=2, extra=('hello',))
+
     run('echo "$(printf \'one\\n\\n\')"', 'one\n')
     run('echo "$(echo "$(echo inner)")"', 'inner\n')
     run('echo "$(echo \'a)b\'; echo c)"', 'a)b\nc\n')

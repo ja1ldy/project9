@@ -1,0 +1,27 @@
+.Dd December 3, 2026
+.Dt PKGPLAN 1
+.Os Project9
+.Sh NAME
+.Nm pkgplan
+.Nd validate a signed package index and optional archive
+.Sh SYNOPSIS
+.Nm
+.Ar channel key signature index name
+.Op Ar archive
+.Sh DESCRIPTION
+.Nm
+authenticates the exact index bytes, validates its schema, expiry and
+complete dependency graph, and selects a dependency-free package.
+If an archive is supplied, it verifies the compressed length and digest,
+then validates the bounded gzip and USTAR stream against its manifest.
+On success it prints the canonical archive filename.
+It never extracts or installs files.
+Inputs must be protected from concurrent replacement and the supplied key
+must be independently trusted.
+The system clock must be correct.
+Persistent rollback protection is not implemented.
+.Sh EXIT STATUS
+Zero on success, one on verification failure, two on invalid arguments.
+.Sh SEE ALSO
+.Xr pkg_add 1 ,
+.Xr pkgverify 1
