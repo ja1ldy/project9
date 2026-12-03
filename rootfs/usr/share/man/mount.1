@@ -1,0 +1,16 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+mount - list filesystems or mount an installation partition
+
+SYNOPSIS
+    mount
+    mount partition /mnt
+
+DESCRIPTION
+    Without arguments, list the root, secondary and installation volumes
+    that provide filesystem statistics, including filesystem type and
+    read-only or read-write status.
+    With a partition and /mnt, request an authorized installation mount
+    in the live session. Existing disk protection and mount checks apply.
+
+EXIT STATUS
+    0 on success, 1 on filesystem or mount failure, 2 for invalid arguments.

@@ -1,0 +1,9 @@
+homepage_url:file:///usr/local/share/netsurf/welcome.html
+enable_javascript:0
+ca_bundle:/etc/ssl/cert.pem
+window_width:800
+window_height:600
+max_fetchers:8
+max_fetchers_per_host:3
+max_cached_fetch_handles:2
+curl_fetch_timeout:30
