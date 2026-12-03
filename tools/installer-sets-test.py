@@ -31,7 +31,9 @@ def fixture(stage, manifest, base):
         elif kind == 'l':
             path.symlink_to(release.LINKS[name])
         elif base and root_executable(name):
-            if name == 'usr/X11/bin/startx':
+            if name == 'bin/pkg_add':
+                path.write_bytes(Path('usr/pkg/pkg_add').read_bytes())
+            elif name == 'usr/X11/bin/startx':
                 path.write_bytes(b'#!/bin/sh\n')
             else:
                 data = bytearray(52)
@@ -56,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                      'usr/share/doc/pksh/smoke.sh',
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
                      'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9',
-                     'bin/pkgverify'):
+                     'bin/pkgverify','bin/pkg_add','bin/pkgplan'):
         assert required in groups['base'], required
     for optional in ('bin/netsurf','bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',
@@ -65,6 +67,23 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
     assert 'bin/pkgfetch' in groups['network']
     assert 'usr/share/man/pkgfetch.1' in groups['manuals']
     assert 'usr/share/man/pkgverify.1' in groups['manuals']
+    for name, data, message in (
+            ('bin/pkg_add', b'#!/bin/bash\n', 'not a Project9 shell script'),
+            ('usr/X11/bin/startx', b'#!/bin/bash\n', 'not a Project9 shell script'),
+            ('bin/pkgplan', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
+            ('bin/pkgverify', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable'),
+            ('bin/pkgfetch', b'#!/bin/sh\n', 'must contain a valid i386 ELF32 executable')):
+        path = stage/'rootfs'/name
+        original = path.read_bytes()
+        path.write_bytes(data)
+        try:
+            release.package(stage/'rootfs', {name: 'f'}, work/'invalid.tar.gz', True, 0)
+        except ValueError as error:
+            assert message in str(error), error
+        else:
+            raise AssertionError(f'invalid executable accepted: {name}')
+        finally:
+            path.write_bytes(original)
     boot = work/'boot.img'
     data = bytearray(129*512)
     struct.pack_into('<II', data,127*512,0x4B395050,52)
@@ -99,6 +118,12 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
         assert int(info[i+1].split()[2])==len(groups[name])
         with tarfile.open(output/f'{name}.tar.gz') as archive:
             assert {m.name.removeprefix('./').rstrip('/') for m in archive} == set(groups[name])
+            if name == 'base':
+                member = archive.getmember('./bin/pkg_add')
+                assert member.isfile() and member.mode == 0o755
+                assert archive.extractfile(member).read() == Path('usr/pkg/pkg_add').read_bytes()
+            if name == 'x11':
+                assert archive.getmember('./usr/X11/bin/startx').mode == 0o755
 
     selections = [('minimal',('base',)), ('desktop',SETS[:-1]), ('development',SETS),
                   ('server',('base','editors','network','utilities','manuals')),

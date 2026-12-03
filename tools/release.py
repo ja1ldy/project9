@@ -66,11 +66,9 @@ def package(stage, listing, output, base, epoch):
         with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
             for name, kind in sorted(listing.items()):
                 file = stage / name
-                if base and kind == "f" and name.startswith(("bin/", "usr/bin/")):
-                    verify_elf(file, file.read_bytes())
-                elif base and kind == "f" and root_executable(name):
+                if base and kind == "f" and root_executable(name):
                     data = file.read_bytes()
-                    if name == "usr/X11/bin/startx":
+                    if name in ("bin/pkg_add", "usr/X11/bin/startx"):
                         if not data.startswith(b"#!/bin/sh\n"):
                             raise ValueError(f"{file} is not a Project9 shell script")
                     else:

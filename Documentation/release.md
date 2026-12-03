@@ -20,8 +20,11 @@ Older architecture-specific output directories can be moved out of
 
 The lists in `tools/sets/` specify each path and whether it is a
 directory, file, or approved symbolic link. Missing and unexpected paths fail the build.
-Each regular `/bin` or `/usr/bin` executable must be a stripped ELF32 executable
-no larger than 64 MiB. The `x11` set includes the TinyX ELF32 server under `/usr/X11/bin`.
+Regular executables in `/bin`, `/usr/bin`, and `/usr/X11/bin` must be
+stripped i386 ELF32 executables no larger than 64 MiB, except for the
+explicit shell frontends `/bin/pkg_add` and `/usr/X11/bin/startx`, which
+must begin with `#!/bin/sh` followed by a newline. Both scripts are
+packaged with mode `0755`. The `x11` set includes the TinyX ELF32 server.
 `tools/installer_sets.py` partitions the complete root manifest into disjoint
 sets and validates parent-directory dependencies. Update the manifest and
 classification after adding files. All sets and `sets.info` are copied into
