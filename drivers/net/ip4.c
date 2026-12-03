@@ -79,12 +79,29 @@ int ip4rawsend(const char *buf,int n) {
   int r=net.cfg.flags&IP4_ACTIVE?-P9_EBUSY:emsend(buf,n);
   release(&net.lock);return r;
 }
+/* loopback datagrams do not depend on the ethernet lease */
+static void flushnetqueues(void) {
+  for(int i=0;i<NSOCK;i++){
+    struct udp *s=&net.sockets[i];
+    int keep=0;
+    for(int j=0;j<s->count;j++){
+      struct datagram *d=&s->q[(s->head+j)%NQUEUE];
+      if(d->address==LOOP){
+        struct datagram *dst=&s->q[(s->head+keep)%NQUEUE];
+        if(dst!=d)*dst=*d;
+        keep++;
+      }
+    }
+    s->count=keep;
+    if(!keep)s->head=0;
+  }
+}
 static void expire(void) {
   if(net.cfg.lease && expired(ticks,net.deadline)){
     net.cfg.address=net.cfg.mask=net.cfg.gateway=net.cfg.dns=net.cfg.lease=0;
     memset(net.arp,0,sizeof net.arp);
     pfclearudp();
-    for(int i=0;i<NSOCK;i++) net.sockets[i].head=net.sockets[i].count=0;
+    flushnetqueues();
   }
 }
 int ip4configure(int cmd,struct ip4config *cfg) {
@@ -108,7 +125,7 @@ int ip4configure(int cmd,struct ip4config *cfg) {
     memmove(net.mac,ni.mac,6);
     memset(net.arp,0,sizeof net.arp);
     pfclearudp();
-    for(int i=0;i<NSOCK;i++) net.sockets[i].head=net.sockets[i].count=0;
+    flushnetqueues();
   } else { release(&net.lock); return -P9_EINVAL; }
   release(&net.lock);
   return 0;

@@ -24,6 +24,7 @@
 #include "screen.h"
 #include "klog.h"
 #include "bootopts.h"
+#include "gm45.h"
 
 static void consputc(int);
 
@@ -875,6 +876,28 @@ consoleinit(void)
   devsw[CONSOLE].ready = consoleready;
   cons.locking = 1;
   ioapicenable(IRQ_KBD, 0);
+}
+
+/* boot-only geometry change before any process or framebuffer user exists */
+void
+consolefbnative(void)
+{
+  const char *reason;
+  int cols, rows;
+
+  acquire(&cons.lock);
+  reason = fb_native();
+  if(!reason){
+    fbtextsize(&cols, &rows);
+    viewport.ws_col = cols;
+    viewport.ws_row = rows;
+  }
+  release(&cons.lock);
+  gm45nativeinfo();
+  if(reason)
+    cprintf("gm45: native mode unavailable: %s\n", reason);
+  else
+    cprintf("gm45: native scanout 1366x768 stride %d (kernel-owned GTT)\n", GM45_NATIVE_STRIDE);
 }
 
 int

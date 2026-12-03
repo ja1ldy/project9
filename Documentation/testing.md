@@ -111,3 +111,17 @@ The hardening suite now deliberately reads a supervisor address in a child
 and expects SIGSEGV. Repeat on SL510, including USB hotplug from RAM rescue,
 networking, framebuffer and X11. Requalify disposable EXT2 and RockFS target
 installs and check them offline; do not test on the internal disk.
+
+## Automatic graphics and rescue networking (22c integration)
+
+Run `make check-boot-video check-boot-logging check-gm45 check-fb-render
+check-ipv4 check-random check-sandbox check-kernel-hardening` and build with
+`SDK_TEST=1`. Boot each numbered menu choice on a disposable SL510 USB;
+expect a switch to 1366x768 only when the existing hardware checks pass.
+Use `boot fb=vesa` and `ram fb=vesa` to test recovery. Test QEMU and a
+non-GM45 machine separately; expect their original framebuffer geometry.
+Run `libctest netpledge` before the full `libctest` in each root mode,
+including an unseeded RAM rescue guest. Record `randomseed`, `ifconfig -a`,
+`dmesg` and the first failing subtest if any. See [graphics](graphics.md)
+and [networking](networking.md). The host suite cannot establish actual
+GPU transition timing or external Ethernet connectivity.

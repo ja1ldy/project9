@@ -71,13 +71,79 @@ dword(const uchar *p)
   return word(p) | (word(p+2) << 16);
 }
 
+struct video_choice {
+  uint mode, width, height, stride, fbaddr;
+};
+
+static int
+modeinfo(uint mode, uint version, uint limit, int native, struct video_choice *v)
+{
+  uchar *info = physical(BIOS_BUFFER + 512);
+  uint format;
+
+  if(!mode || mode >= 0x4000)
+    return 0;
+  clear_bytes(info, 256);
+  bios(0x10, 0x4f01, 0, 0);
+  __v86.ecx = mode;
+  __v86.edi = BIOS_BUFFER + 512;
+  __v86int();
+  if((__v86.eax & 0xffff) != 0x004f || (word(info) & 0x91) != 0x91 ||
+     info[25] != 32 || info[27] != 6)
+    return 0;
+  v->mode = mode;
+  v->width = word(info+18);
+  v->height = word(info+20);
+  v->fbaddr = dword(info+40);
+  v->stride = version >= 0x0300 ? word(info+50) : 0;
+  format = v->stride ? 54 : 31;
+  if(!v->stride)
+    v->stride = word(info+16);
+  if(!bootfbsizevalid(v->width, v->height, v->stride, native) ||
+     v->fbaddr < MMIO_MIN(limit) || (v->fbaddr & 4095) ||
+     v->stride * v->height > ~0U - v->fbaddr)
+    return 0;
+  return info[format] == 8 && info[format+1] == 16 &&
+         info[format+2] == 8 && info[format+3] == 8 &&
+         info[format+4] == 8 && info[format+5] == 0;
+}
+
+static int
+setmode(struct boothw *hw, const struct video_choice *v, uint limit, int native)
+{
+  struct video_choice current = *v;
+
+  if(!v->mode)
+    return 0;
+  bios(0x10, 0x4f02, v->mode | 0x4000, 0);
+  __v86int();
+  if((__v86.eax & 0xffff) != 0x004f)
+    return 0;
+  if(native){
+    bios(0x10, 0x4f03, 0, 0);
+    __v86int();
+    if((__v86.eax & 0xffff) != 0x004f || (__v86.ebx & 0x3fff) != v->mode ||
+       !(__v86.ebx & 0x4000) ||
+       !modeinfo(v->mode, hw->vbe_version, limit, 1, &current) ||
+       current.width != v->width || current.height != v->height)
+      return 0;
+  }
+  hw->fbaddr = current.fbaddr;
+  hw->width = current.width;
+  hw->height = current.height;
+  hw->stride = current.stride;
+  hw->vbe_mode = current.mode;
+  return 1;
+}
+
 static void
 video_mode(struct boothw *hw)
 {
   uchar *info = physical(BIOS_BUFFER);
-  uint modes, mode, best = 0, best_area = 0, i;
-  uint width, height, stride, fbaddr, format, version;
+  struct video_choice best = {0}, wide = {0}, candidate;
+  uint modes, mode, i, version;
   uint limit = hw->memend < PHYSTOP ? hw->memend : PHYSTOP;
+  int native = bootoptsvalid(&hw->options) && (hw->options.flags & BOOT_FB_NATIVE);
 
   clear_bytes(info, 512);
   info[0] = 'V'; info[1] = 'B'; info[2] = 'E'; info[3] = '2';
@@ -98,51 +164,29 @@ video_mode(struct boothw *hw)
     if(c < 32 || c > 126) break;
     hw->vbe_oem[i] = c;
   }
-  // keep the controller block intact in case the mode list lives inside it
-  info = physical(BIOS_BUFFER + 512);
+  /* keep the controller block intact in case the mode list lives inside it */
   for(i = 0; i < 256 && modes < 0xfffff; i++, modes += 2){
     mode = word(physical(modes));
     if(mode == 0xffff)
       break;
-    bios(0x10, 0x4f01, 0, 0);
-    __v86.ecx = mode;
-    __v86.edi = BIOS_BUFFER + 512;
-    __v86int();
-    if((__v86.eax & 0xffff) != 0x004f || (word(info) & 0x91) != 0x91 ||
-       info[25] != 32 || info[27] != 6)
+    if(!modeinfo(mode, version, limit, native, &candidate))
       continue;
-    width = word(info+18);
-    height = word(info+20);
-    fbaddr = dword(info+40);
-    stride = version >= 0x0300 ? word(info+50) : 0;
-    format = stride ? 54 : 31;
-    if(!stride)
-      stride = word(info+16);
-    if(width < 640 || height < 480 || width > BOOT_FB_MAX_WIDTH ||
-       height > BOOT_FB_MAX_HEIGHT || stride < width * 4 || (stride & 3) ||
-       stride > BOOT_FB_MAX_STRIDE || fbaddr < MMIO_MIN(limit) || (fbaddr & 4095) ||
-       stride * height > ~0U - fbaddr || width * height <= best_area)
-      continue;
-    if(info[format] != 8 || info[format+1] != 16 ||
-       info[format+2] != 8 || info[format+3] != 8 ||
-       info[format+4] != 8 || info[format+5] != 0)
-      continue;
-    best = mode;
-    best_area = width * height;
-    hw->fbaddr = fbaddr;
-    hw->width = width;
-    hw->height = height;
-    hw->stride = stride;
+    if(candidate.width == BOOT_FB_NATIVE_WIDTH){
+      if(!wide.mode || candidate.stride < wide.stride)
+        wide = candidate;
+    } else if(candidate.width * candidate.height > best.width * best.height)
+      best = candidate;
   }
-  if(!best)
-    return;
-  bios(0x10, 0x4f02, best | 0x4000, 0);
-  __v86int();
-  if((__v86.eax & 0xffff) != 0x004f){
-    hw->fbaddr = 0;
+  if(native){
+    if(setmode(hw, &wide, limit, 1)){
+      puts_serial("video: firmware 1366x768 mode selected\n");
+      return;
+    }
+    puts_serial(wide.mode ? "video: firmware 1366x768 rejected; using legacy mode\n" :
+                "video: no supported firmware 1366x768 mode; using legacy mode\n");
+  }
+  if(!setmode(hw, &best, limit, 0))
     text_mode();
-  } else
-    hw->vbe_mode = best;
 }
 
 int

@@ -2,7 +2,7 @@
 
 #include "loader.h"
 #include "x86.h"
-#include "../../drivers/tty/spleen.h"
+#include "../../drivers/graphics/framebuffer/spleen.h"
 
 #define WIDTH 640
 #define HEIGHT 480

@@ -5,8 +5,16 @@ extern void abort(void) __attribute__((noreturn));
 #define CHECK(x) do { if(!(x)){puts("clock test failed at " #x);abort();} } while(0)
 uint ticks, monotonic_seconds, monotonic_ticks;
 struct spinlock tickslock;
-static int clockid, invalidptr, rtcfail;
+static int clockid, invalidptr, rtcfail, copyfail;
 static struct timespec result;
+static struct proc proc;
+struct proc *myproc(void){return &proc;}
+int copyout(pde_t *pgdir,uint addr,void *src,uint len){
+  CHECK(pgdir==proc.pgdir && addr==(uint)(uptr)&result && len==sizeof result);
+  if(copyfail)return -1;
+  result=*(struct timespec*)src;
+  return 0;
+}
 int argint(int n,int *value){CHECK(n==0);*value=clockid;return 0;}
 int argptrwrite(int n,char **p,int size){CHECK(n==1 && size==sizeof result);if(invalidptr)return -1;*p=(char*)&result;return 0;}
 void acquire(struct spinlock *l){CHECK(!l->locked);l->locked=1;}
@@ -22,5 +30,6 @@ int main(void)
   rtcfail=1;CHECK(sys_clock_gettime()==-P9_EIO);
   clockid=-1;CHECK(sys_clock_gettime()==-P9_EINVAL);
   clockid=P9_CLOCK_MONOTONIC;invalidptr=1;CHECK(sys_clock_gettime()==-P9_EFAULT);
+  invalidptr=0;monotonic_seconds=1;copyfail=1;CHECK(sys_clock_gettime()==-P9_EFAULT);
   puts("clock syscall monotonic wrap realtime error and pointer tests passed");return 0;
 }

@@ -46,7 +46,7 @@ ifneq ($(shell $(CC) -dumpspecs 2>/dev/null | grep -e '[^f]nopie'),)
 CFLAGS += -fno-pie -nopie
 endif
 
-KSRCS := $(wildcard arch/x86/kernel/*.c arch/x86/kernel/*.S drivers/tty/*.c drivers/input/*.c drivers/block/*.c drivers/pci/*.c drivers/net/*.c drivers/usb/*.c fs/*.c fs/ext2/*.c kernel/*.c mm/*.c)
+KSRCS := $(wildcard arch/x86/kernel/*.c arch/x86/kernel/*.S drivers/tty/*.c drivers/graphics/framebuffer/*.c drivers/graphics/intel/*.c drivers/entropy/*.c drivers/rtc/*.c drivers/input/*.c drivers/block/*.c drivers/pci/*.c drivers/net/*.c drivers/usb/*.c fs/*.c fs/ext2/*.c kernel/*.c mm/*.c)
 ifeq ($(FILESYSTEM),xv6-fs)
 CFLAGS += -DP9_LEGACY_ROOT
 KSRCS := $(filter-out fs/fs.c fs/operations.c,$(KSRCS)) $(wildcard fs/legacy/*.c)
@@ -788,6 +788,20 @@ check-xcalc:
 	$(Q)mkdir -p $(BUILD)
 	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror tools/xcalc-test.c -o $(BUILD)/xcalc-test
 	$(Q)$(BUILD)/xcalc-test
+
+.PHONY: check-gm45
+check-gm45:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -DP9_GM45_HOST_TEST -ffunction-sections -fdata-sections -Iinclude tools/gm45-test.c drivers/graphics/intel/gm45.c drivers/graphics/intel/gm45-mode.c -Wl,--gc-sections -o $(BUILD)/gm45-test
+	$(Q)$(BUILD)/gm45-test
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -fno-pie -no-pie -ffunction-sections -fdata-sections -Iinclude tools/gm45-native-test.c drivers/graphics/intel/gm45-mode.c -Wl,--gc-sections -o $(BUILD)/gm45-native-test
+	$(Q)$(BUILD)/gm45-native-test
+
+.PHONY: check-boot-video
+check-boot-video:
+	$(Q)mkdir -p $(BUILD)
+	$(Q)$(HOSTCC) -O2 -Wall -Wextra -Werror -fno-builtin -ffunction-sections -fdata-sections -Iinclude -Iboot/pc tools/boot-video-test.c boot/pc/hardware.c -Wl,--gc-sections -o $(BUILD)/boot-video-test
+	$(Q)$(BUILD)/boot-video-test
 
 .PHONY: check-fb-render
 check-fb-render:

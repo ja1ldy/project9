@@ -26,8 +26,26 @@ DESCRIPTION
 
     FBIOGETINFO returns width, height, byte stride and depth. Reading
     fb0 follows the file offset and ends after the last scanline.
-    FBIOGETINFO reports width, height, byte stride and bits per
-    pixel. A process can use mmap(2) to share the pixel buffer.
+    Eligible GM45 hardware attempts native 1366x768 automatically;
+    other hardware retains firmware or Bochs scanout. boot fb=native
+    requests a firmware-provided wide mode; boot fb=vesa skips the
+    independent GM45 switch. boot fb=gm45 remains supported. Use the returned byte
+    stride, including padding, to compute the mapping length.
+    A process can use mmap(2) to share the pixel buffer. FBIOGETMODE
+    identifies Bochs, VBE or verified GM45 scanout.
+    FBIOGETSCANOUT returns the GM45 plane, pipe and hardware frame
+    counter as struct fbscanout; other backends return ENOTTY.
+    FBIOGETPANEL (0x6610) returns struct fbpanel, including active LVDS
+    timing, cached EDID preferred timing and PWM duty/period.
+    FBIOGETEDID (0x6611) returns a validated 128-byte struct fbedid
+    when available. FBIOSETBRIGHTNESS (0x6612) takes a pointer to an
+    unsigned integer from 20 to 100 and requires effective root, a
+    readable and writable fb0 descriptor, no pledge or unveil policy,
+    and a supported powered panel. Full-duty active-high combination
+    PWM uses the legacy brightness byte; other combination modes are
+    read-only. FB_PANEL_LBPC indicates a valid legacy value in bits
+    15:8 of the fbpanel flags word.
+    These requests do not expose raw registers or change display modes.
 
     KBDIOGETMODE returns KBD_MODE_SET1 for the keyboard record
     stream. Open input devices with O_NONBLOCK to get EAGAIN

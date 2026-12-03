@@ -50,6 +50,14 @@ bootparse(const char *line, struct bootopts *out, int *text)
       o.flags |= BOOT_DATA_NOEXEC;
       continue;
     }
+    if(token(start, n, "fb=native") || token(start, n, "fb=gm45") ||
+       token(start, n, "fb=vesa")){
+      if(txt || (o.flags & BOOT_FB_MASK)) return -1;
+      if(token(start, n, "fb=gm45")) o.flags |= BOOT_FB_GM45;
+      else if(token(start, n, "fb=native")) o.flags |= BOOT_FB_NATIVE;
+      else o.flags |= BOOT_FB_VESA;
+      continue;
+    }
     if(seenlevel++) return -1;
     if(token(start, n, "quiet")) o.loglevel = 4;
     else if(token(start, n, "verbose")) o.loglevel = 7;

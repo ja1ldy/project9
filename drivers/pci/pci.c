@@ -3,27 +3,58 @@
 #include "types.h"
 #include "defs.h"
 #include "pci.h"
+#include "gm45.h"
 #include "netdev.h"
 #include "usbhost.h"
 #include "x86.h"
+#include "spinlock.h"
 
 #define ADDRESS 0xcf8
 #define DATA 0xcfc
 
 static int emulator_vga;
+static struct spinlock config_lock;
 
 uint
 pciread(const struct pci_device *d, uint reg)
 {
+  uint value;
+
+  acquire(&config_lock);
   outl(ADDRESS, d->address | (reg & 0xfc));
-  return inl(DATA);
+  value = inl(DATA);
+  release(&config_lock);
+  return value;
 }
 
 void
 pci_write16(const struct pci_device *d, uint reg, ushort value)
 {
+  acquire(&config_lock);
   outl(ADDRESS, d->address | (reg & 0xfc));
   outw(DATA + (reg & 2), value);
+  release(&config_lock);
+}
+
+/* keep the address and byte access serialized across processors */
+int
+pci_update8(const struct pci_device *d, uint reg, uchar old, uchar value)
+{
+  int result = -1;
+
+  acquire(&config_lock);
+  outl(ADDRESS, d->address);
+  if(inl(DATA) != d->id)
+    goto out;
+  outl(ADDRESS, d->address | (reg & 0xfc));
+  if(inb(DATA + (reg & 3)) != old)
+    goto out;
+  outb(DATA + (reg & 3), value);
+  if(inb(DATA + (reg & 3)) == value)
+    result = 0;
+out:
+  release(&config_lock);
+  return result;
 }
 
 void
@@ -38,6 +69,7 @@ pciinit(void)
   struct pci_device d;
   uint bus, slot, fn, functions;
 
+  initlock(&config_lock, "pci config");
   for(bus = 0; bus < 256; bus++)
     for(slot = 0; slot < 32; slot++){
       functions = 1;
@@ -51,6 +83,8 @@ pciinit(void)
         d.class = pciread(&d, 8) >> 8;
         cprintf("pci: %x:%x.%x vendor 0x%x product 0x%x class 0x%x\n",
                 bus, slot, fn, d.id & 0xffff, d.id >> 16, d.class);
+        if(d.id == 0x2a428086)
+          fb_gm45(&d);
         if(d.id == 0x10051af4)
           vrngfound(&d);
         if(d.id == 0x11111234)

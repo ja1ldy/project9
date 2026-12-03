@@ -10,6 +10,7 @@ struct pci_device {
 void pciinit(void);
 void vrngfound(const struct pci_device *);
 unsigned int pciread(const struct pci_device *, unsigned int);
+int pci_update8(const struct pci_device *, unsigned int, unsigned char, unsigned char);
 void pci_write16(const struct pci_device *, unsigned int, unsigned short);
 void uhcifound(const struct pci_device *);
 void pci_enable(const struct pci_device *, unsigned short);

@@ -41,6 +41,9 @@ qemu-system-i386 -m 512 -smp 2 -display sdl -serial mon:stdio -netdev user,id=ne
 
 The BIOS menu offers disk, live disk and RAM rescue boots. RAM rescue copies
 the 128 MiB live root into memory. Use disk boot for larger installed roots.
+All three choices automatically try native modesetting on eligible GM45
+hardware; other GPUs retain framebuffer fallback. At the loader prompt,
+`boot fb=vesa` or `ram fb=vesa` skips the kernel mode switch.
 Set a root password on first boot, log in, and run `startx` for Window Maker.
 FVWM is also available via `startx --fvwm`. The default hostname is `my.domain`;
 root's default shell prompt is `my#`. Use `man pksh`, `man install`, and
@@ -71,6 +74,12 @@ Use matched archives and installation media from the same release.
 ## Current system
 
 - i386 SMP kernel, PS/2 input, framebuffer console and ACPI shutdown.
+- Experimental Intel GM45 firmware scanout validation, frame counter, LVDS
+  panel/EDID diagnostics and bounded PWM brightness adjustment; VBE fallback
+  and software rendering. See [GM45 panel support](Documentation/stability-update-22b.md).
+  Eligible hardware automatically attempts the experimental
+  [1366x768 GM45 fixed-panel switch](Documentation/graphics.md);
+  the `fb=native` firmware-mode override and `fb=vesa` recovery remain available.
 - Ext2 root with a private undo journal, ATA/AHCI and selected USB storage.
 - Experimental RockFS v1/v2 root images, v2 metadata and full-sector checksums, journal-integrated directory, indirect block and file-data integrity, redundant primary header, native formatting and checking, reference-backed copy-only recovery and read-only rescue.
 - IPv4 networking, DHCP, DNS, TLS clients and a NetSurf browser. The experimental [IPv4 flow filter](Documentation/firewall.md) blocks unsolicited new inbound flows by default.
@@ -125,6 +134,11 @@ Run `make check-performance check-kernel-hardening check-sandbox` and
 See [testing](Documentation/testing.md) for additional regressions.
 
 ## Documentation
+
+Start with the [documentation index](Documentation/README.md), including
+[quick start](Documentation/quick-start.md), [networking](Documentation/networking.md),
+[graphics](Documentation/graphics.md), [troubleshooting](Documentation/troubleshooting.md),
+and the [development guide](Documentation/development.md).
 
 | Topic | Reference |
 | --- | --- |

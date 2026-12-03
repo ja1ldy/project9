@@ -46,12 +46,42 @@ struct input_event {
 
 #define FBIOGETINFO 0x6601
 #define FBIOGETMODE 0x6602
+#define FBIOGETSCANOUT 0x6603
+#define FBIOGETPANEL 0x6610
+#define FBIOGETEDID 0x6611
+#define FBIOSETBRIGHTNESS 0x6612
+#define FB_PANEL_LVDS 1U
+#define FB_PANEL_ON 2U
+#define FB_PANEL_EDID 4U
+#define FB_PANEL_PWM 8U
+#define FB_PANEL_COMBINATION 16U
+#define FB_PANEL_ACTIVE_LOW 32U
+#define FB_PANEL_LBPC 64U
+#define FB_PANEL_LBPC_SHIFT 8U
+#define FB_PANEL_LBPC_MASK (255U << FB_PANEL_LBPC_SHIFT)
+#define FB_BRIGHTNESS_MIN 20U
+#define FB_EDID_SIZE 128
 #define FB_MODE_BOCHS 1
 #define FB_MODE_VBE 2
+#define FB_MODE_GM45 3
 
 struct fbmode {
   unsigned int backend, version, mode;
   char oem[80];
+};
+
+struct fbscanout {
+  unsigned int plane, pipe, frame;
+};
+
+struct fbpanel {
+  unsigned int flags, width, height;
+  unsigned int preferred_width, preferred_height;
+  unsigned int duty, period;
+};
+
+struct fbedid {
+  unsigned char bytes[FB_EDID_SIZE];
 };
 
 struct fbinfo {

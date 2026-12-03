@@ -18,6 +18,7 @@
 #include "fcntl.h"
 #include "tty.h"
 #include "devices.h"
+#include "gm45.h"
 #include "disk.h"
 #include "ioctl.h"
 #include "netdev.h"
@@ -183,6 +184,51 @@ sys_ioctl(void)
       return -1;
     *(int*)data = KBD_MODE_SET1;
     return 0;
+  }
+  if(request == FBIOGETSCANOUT){
+    struct fbscanout info;
+    if(f->type != FD_INODE || !f->readable)
+      return -P9_ENOTTY;
+    if(argptrwrite(2, &data, sizeof(info)) < 0)
+      return -P9_EFAULT;
+    ilock(f->ip);
+    framebuffer = f->ip->type == T_DEV && f->ip->major == DEV_FB && f->ip->minor == 0;
+    iunlock(f->ip);
+    if(!framebuffer || gm45getscanout(&info) < 0)
+      return -P9_ENOTTY;
+    return copyout(myproc()->pgdir, (uint)(uptr)data, &info, sizeof(info)) < 0 ? -P9_EFAULT : 0;
+  }
+  if(request == FBIOGETPANEL || request == FBIOGETEDID || request == FBIOSETBRIGHTNESS){
+    struct proc *p = myproc();
+    union {
+      struct fbpanel panel;
+      struct fbedid edid;
+      uint percent;
+    } info;
+    int rc;
+
+    if(f->type != FD_INODE || !f->readable)
+      return -P9_ENOTTY;
+    ilock(f->ip);
+    framebuffer = f->ip->type == T_DEV && f->ip->major == DEV_FB && f->ip->minor == 0;
+    iunlock(f->ip);
+    if(!framebuffer)
+      return -P9_ENOTTY;
+    if(request == FBIOSETBRIGHTNESS){
+      if(p->uid || p->pledged || p->unveiled || !f->writable)
+        return -P9_EACCES;
+      if(argptr(2, &data, sizeof(info.percent)) < 0 ||
+         copyin(p->pgdir, &info.percent, (uint)(uptr)data, sizeof(info.percent)) < 0)
+        return -P9_EFAULT;
+      return gm45brightness(info.percent);
+    }
+    size = request == FBIOGETPANEL ? sizeof(info.panel) : sizeof(info.edid);
+    if(argptrwrite(2, &data, size) < 0)
+      return -P9_EFAULT;
+    rc = request == FBIOGETPANEL ? gm45getpanel(&info.panel) : gm45getedid(&info.edid);
+    if(rc < 0)
+      return rc;
+    return copyout(p->pgdir, (uint)(uptr)data, &info, size) < 0 ? -P9_EFAULT : 0;
   }
   if(request == FBIOGETINFO || request == FBIOGETMODE){
     if(f->type != FD_INODE || !f->readable ||

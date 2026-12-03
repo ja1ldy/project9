@@ -17,7 +17,7 @@ Startup consumes and synchronizes the old seed before enabling output,
 then saves a replacement. A crash during rotation may require reseeding.
 Do not distribute or clone seed files or resume snapshots with seeded state.
 With a trusted legacy PCI virtio RNG device attached, the kernel obtains
-a fresh seed from the host at each disk or live disk boot.
+a fresh seed from the host at each disk, live disk or RAM rescue boot.
 A missing or failed device does not establish entropy readiness.
 On a physical CPU with a timestamp counter, startup may collect entropy
 with the upstream Jitterentropy library if no persistent seed is usable.
@@ -25,5 +25,6 @@ The library must pass startup and collection health tests. If it fails,
 manual trusted seed entry remains necessary. Virtual machines advertising
 a hypervisor bit are excluded from automatic software seeding.
 Other environmental timing samples are mixed but do not establish initial entropy readiness.
-The generator refuses output until seeded. The RAM rescue root cannot
-establish trusted entropy in this revision.
+The generator refuses output until seeded. RAM rescue rejects userspace
+seed injection, including copied seed files, but can accept a fresh trusted
+virtio RNG seed. Local sockets with explicit UDP ports do not require entropy.

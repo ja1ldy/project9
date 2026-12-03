@@ -48,15 +48,36 @@ retains the RAM rescue root and reduces kernel console diagnostics.
 | `smp=off` | Do not start secondary CPUs; retain normal interrupt routing |
 | `ro` | Clean ext2/RockFS read-only root, without journal replay or automatic services |
 | `data=noexec` | Deny direct pathname execution from the secondary data volume |
+| `fb=native` | Request an exact firmware-provided 1366x768 XRGB8888 mode; otherwise use the legacy mode |
+| `fb=gm45` | Explicitly request the default GM45 fixed-panel native scanout attempt |
+| `fb=vesa` | Keep firmware/Bochs scanout; skip independent GM45 modesetting |
 | `quiet` | Console severity threshold 4 (warning) |
 | `verbose` | Console threshold 7, including debug-level messages |
 | `debug` | Threshold 7 plus CPUID signature and feature words when available |
 | `loglevel=0` through `loglevel=7` | Set the console severity threshold |
 
 The default threshold is 6. Only one verbosity option may be specified;
-repeated `smp=off`, `ro` or `data=noexec`, unknown options and overlong prompt lines are rejected
+repeated `smp=off`, `ro`, `data=noexec` or framebuffer options (including conflicts between them), unknown options and overlong prompt lines are rejected
 without booting. Numeric menu choices keep defaults. Options are not
 persistent. `smp=off` is a diagnostic option, not a security mitigation.
+`boot fb=native` and `ram fb=native` enable the experimental wide
+framebuffer path; the option is rejected with `text` or `textram`.
+The BIOS must advertise and successfully set the exact mode. The
+kernel validates the resulting GM45 scanout where available; Bochs
+continues to use 1024x768. Use `boot fb=vesa` to recover from a
+wide-mode firmware problem. See [Update 22c](stability-update-22c.md).
+All three menu choices (including autoboot) and the plain `boot`, `live`
+and `ram` commands now attempt native GM45 modesetting automatically on
+eligible hardware. `fb=gm45` remains a compatible explicit request. The
+loader starts legacy VBE; the kernel switches after PCI detection and
+scanout validation. Other GPUs retain VBE, Bochs or VGA text fallback.
+If the driver refuses a transition, it retains firmware scanout; if
+rollback cannot be verified it halts rather than reuse live GPU pages.
+For recovery press Escape and use `boot fb=vesa`, `live fb=vesa`, or
+`ram fb=vesa`. These retain framebuffer output and skip the independent
+mode switch; verified GM45 firmware attachment and brightness may still
+be available. `text` and `textram` skip graphical initialization entirely.
+See [graphics](graphics.md) for prerequisites, diagnostics and recovery.
 Read-only root requires an initialized clean image and an existing console
 node and account; see [RockFS](rockfs.md) for limitations and recovery.
 Older, unclassified kernel messages are logged at level 6, including some

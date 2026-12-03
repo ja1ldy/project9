@@ -16,6 +16,10 @@ The console uses a compatible VBE linear framebuffer selected by
 firmware, the accelerated Bochs framebuffer, or VGA text mode. The
 framebuffer interface reports the active geometry. The boot loader
 looks for an 8-bit-per-channel XRGB mode within the console's bounds.
+The initial firmware mode normally has a 1024x768 limit. The explicit `fb=native` loader option
+allows a validated firmware-provided 1366x768 mode with a 64-byte-aligned
+stride. It does not assume an unsupported BIOS mode or change GPU
+page-table entries.
 
 ## Devices
 
@@ -118,6 +122,30 @@ controllers in QEMU with disposable read-only test disks, including
 detachment and reattachment. The prebuilt release image is sufficient.
 
 ## Framebuffer console
+
+The experimental GM45 firmware-scanout backend targets the primary
+8086:2a42 controller on the ThinkPad SL510. It validates existing display
+registers without changing timings or graphics memory mappings. Unsupported
+states retain VBE. Run `sysctl hw.display` to identify the backend and read
+the native frame counter when attached. See
+[Update 22a](stability-update-22a.md) for scope and qualification.
+On an active LVDS output, `sysctl hw.panel` reports the current panel timing
+and EDID status. `sysctl hw.edid` prints the validated base block when
+available. `sysctl hw.brightness` reports PWM duty; root may use
+`sysctl hw.brightness=75` for direct PWM on a powered, stable panel.
+Full-duty active-high combination PWM can be adjusted using the legacy
+PCI brightness byte; other combination modes remain read-only. See
+[Update 22b](stability-update-22b.md) for restrictions and testing.
+For the SL510's reported 1366x768 LVDS panel, `boot fb=native` requests
+that framebuffer geometry from firmware. GM45 compares the source,
+stride and surface to the boot handoff and logs when its geometry also
+matches the live panel timing and EDID preferred size. See
+[Update 22c](stability-update-22c.md). Eligible GM45 systems now automatically attempt the experimental kernel-owned
+GTT scanout and fixed-panel switch without a wide VBE mode. The maintainer
+reported physical 1366x768 success on the SL510 in Disk and RAM rescue
+with the preceding explicit-request driver. The new automatic default and
+other configurations remain to be qualified. Use `fb=vesa` to skip the
+switch. See [graphics](graphics.md) and [native modesetting](stability-update-22c-native.md).
 
 Without hardware scrolling, the console keeps characters and colors
 in RAM. It renders changed viewports from those cells after scrolling.

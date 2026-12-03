@@ -249,7 +249,7 @@ loader_prompt(void)
           "textram  Start RAM rescue with VGA diagnostics\n"
           "menu     Return to the menu\n"
           "reboot   Restart the machine\n"
-          "Boot options: smp=off ro data=noexec quiet verbose debug loglevel=0..7\n");
+          "Boot options: smp=off ro data=noexec fb=native fb=gm45 fb=vesa quiet verbose debug loglevel=0..7\n");
     else if(len)
       say("Unknown command\n");
   }

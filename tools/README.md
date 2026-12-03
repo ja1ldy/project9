@@ -16,7 +16,7 @@ recover Project9. They are not installed as guest commands.
   not reconstruct missing data. Keep the original image and backups.
 - `fetch-browser-deps.sh`, `gen-netsurf-bindings.sh`: maintenance of
   imported browser sources and generated bindings.
-- `*-test.c`, `*-test.py`, test support headers and `cursestest-host.py`:
+- `*-test.c`, `*-test.py` and test support headers:
   regression tests. Most are invoked by `make check-*`; individual targets
   and their prerequisites are defined in the Makefile or component build rules.
 
@@ -66,3 +66,33 @@ sector ordering, kernel memory comparison and existing cache/stack tests.
 The comparison test builds the portable kernel `memcmp` implementation
 without the x86 assembly in the remaining kernel string routines.
 Run `stability perf` on native systems for timing and footprint measurements.
+
+`make check-gm45` verifies GM45 scanout, PCI range checks, plane and pipe
+matching, fallback, frame counter, panel timing, bounded DDC ownership and
+read transactions, EDID validation and PWM bounds with synthetic registers.
+Physical hardware qualification is separate.
+`make check-boot-video` exercises the real loader selection code against
+a mock BIOS, including exact 1366x768 mode selection, readback, missing
+or malformed modes and fallback. `make check-fb-render` also checks
+113-column rendering, scrolling and framebuffer mapping bounds.
+
+## Python inventory and cleanup
+
+Python is a host dependency, not a guest runtime dependency. Image tools
+must not be replaced with unguarded shell writes. The build and release
+modules (`osimage.py`, `legacyimage.py`, `installimage.py`, `p9journal.py`,
+`release.py`, `installer_sets.py`, `setup_accounts.py`) implement distinct
+image, journal, metadata and account operations. `ossetup.py`/`osmenu.py`
+provide setup; `qemu-safe.py` manages verified emulator image publication;
+`install-target.py` creates an exclusive disposable target; `rockfs.py` and
+`rfsmeta.py` provide offline storage diagnostics and recovery.
+
+The standalone `cursestest-host.py` duplicated the stronger terminal replay
+harness. Its title, color, movement and terminal restoration checks are
+retained in `console-curses-test.py`; run that with the host console simulator
+and a host-linked curses demo. Other independent tests remain, including
+`httpsget-test.py` (local TLS fixtures), `netsurf-core-test.py` (browser core),
+`qemu-safe-test.py` (image publication policy) and storage tests. Lack of a
+Makefile entry does not make a regression test obsolete. Imported Python
+sources, maintenance generators and component-specific scripts retain their
+upstream provenance and are not removed by this cleanup.

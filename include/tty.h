@@ -21,7 +21,7 @@
 // the default viewport fits the serial terminal and vga text console
 #define TTY_COLS 80
 #define TTY_ROWS 24
-#define TTY_MAX_COLS 85
+#define TTY_MAX_COLS 113
 #define TTY_MAX_ROWS 32
 
 #define TTY_DEFAULTS { \

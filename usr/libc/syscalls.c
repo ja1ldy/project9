@@ -303,7 +303,9 @@ ioctl(int fd, unsigned long request, ...)
 
   switch(request){
   case TIOCSCTTY: return p9_result(raw_ioctl(fd, request, NULL), ENOTTY);
-  case KBDIOGETMODE: case FBIOGETINFO: case TIOCGETA: case TIOCSETA:
+  case KBDIOGETMODE: case FBIOGETINFO: case FBIOGETMODE: case FBIOGETSCANOUT:
+  case FBIOGETPANEL: case FBIOGETEDID: case FBIOSETBRIGHTNESS:
+  case TIOCGETA: case TIOCSETA:
   case TIOCSETAW: case TIOCSETAF: case TIOCGWINSZ: case TIOCSWINSZ: case TIOCGPTY:
   case TIOCGPGRP: case TIOCSPGRP: case FIONREAD: case NETIOINFO:
     va_start(ap, request);

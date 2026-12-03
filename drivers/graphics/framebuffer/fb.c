@@ -7,12 +7,13 @@
 #ifndef P9_FB_HOST_TEST
 #include "x86.h"
 #endif
-#include "screen.h"
+#include "../../tty/screen.h"
 #include "tty.h"
 #include "devices.h"
 #include "boothw.h"
+#include "gm45.h"
 
-#define BOCHS_WIDTH BOOT_FB_MAX_WIDTH
+#define BOCHS_WIDTH BOOT_FB_LEGACY_WIDTH
 #define BOCHS_HEIGHT BOOT_FB_MAX_HEIGHT
 #define FB_BPP 32
 #define CELL_W 12
@@ -26,6 +27,14 @@
 _Static_assert(BOOT_FB_MAX_WIDTH / CELL_W <= TTY_MAX_COLS &&
                BOOT_FB_MAX_HEIGHT / CELL_H <= TTY_MAX_ROWS,
                "terminal size exceeds pager limits");
+_Static_assert(BOOT_FB_MAX_STRIDE * BOOT_FB_MAX_HEIGHT <= KERNBASE - FB_USER,
+               "framebuffer exceeds user mapping window");
+_Static_assert(BOOT_FB_MAX_STRIDE * BOOT_FB_MAX_HEIGHT <= DEVSPACE - FB_VIRT &&
+               BOCHS_WIDTH * BOCHS_HEIGHT * 8U <= DEVSPACE - FB_VIRT,
+               "framebuffer exceeds kernel mapping window");
+_Static_assert(GM45_NATIVE_BYTES <= DEVSPACE - FB_NATIVE_VIRT &&
+               BOOT_FB_MAX_STRIDE * BOOT_FB_MAX_HEIGHT <= FB_NATIVE_VIRT - FB_VIRT,
+               "native framebuffer overlaps another mapping");
 
 static int width, height, pitch;
 
@@ -33,6 +42,7 @@ static uint fb_phys = 0;
 static uint *fb_mem = (uint*)FB_VIRT;
 static int fb_ready = 0;
 static int fb_backend;
+static int native_requested;
 static int mirror;
 static int initialized;
 static int graphics;
@@ -140,18 +150,33 @@ fbinit(void)
     fb_ready = 1;
     return;
   }
-  if(hw->magic != BOOTHW_MAGIC || hw->width < 640 || hw->height < 480 ||
-     hw->width > BOOT_FB_MAX_WIDTH || hw->height > BOOT_FB_MAX_HEIGHT ||
-     hw->stride < hw->width * 4 || hw->stride > BOOT_FB_MAX_STRIDE ||
-     (hw->stride & 3) || hw->fbaddr < MMIO_MIN(physlimit) || (hw->fbaddr & (PGSIZE-1)) ||
+  if(hw->magic != BOOTHW_MAGIC ||
+     !bootfbsizevalid(hw->width, hw->height, hw->stride,
+                      bootoptsvalid(&hw->options) && (hw->options.flags & BOOT_FB_NATIVE)) ||
+     hw->fbaddr < MMIO_MIN(physlimit) || (hw->fbaddr & (PGSIZE-1)) ||
      hw->stride * hw->height > ~0U - hw->fbaddr)
     return;
   fb_backend = FB_MODE_VBE;
+  native_requested = bootgm45requested(&hw->options);
   fb_phys = hw->fbaddr;
   width = hw->width;
   height = hw->height;
   pitch = hw->stride / sizeof(uint);
   fb_ready = 1;
+}
+
+void
+fb_gm45(const struct pci_device *d)
+{
+  if(fb_backend != FB_MODE_VBE || !fb_ready)
+    return;
+  if(gm45scanout(d, fb_phys, width, height, pitch * sizeof(uint))){
+    fb_backend = FB_MODE_GM45;
+    if(native_requested && width == BOOT_FB_LEGACY_WIDTH && height == BOOT_FB_MAX_HEIGHT &&
+       pitch == BOOT_FB_LEGACY_WIDTH && !mirror && !graphics)
+      consolefbnative();
+  } else
+    cprintf("gm45: retaining VBE framebuffer\n");
 }
 
 void
@@ -324,6 +349,31 @@ clear(void)
   }
   repaint = 0;
   top = cur_col = cur_row = wrap_pending = 0;
+}
+
+/* the console holds its lock and no framebuffer file has been opened */
+const char *
+fb_native(void)
+{
+  uint pa;
+  const char *reason;
+
+  if(!native_requested || fb_backend != FB_MODE_GM45 || !fb_ready ||
+     width != 1024 || height != 768 || pitch != 1024 || mirror || graphics)
+    return "framebuffer not eligible";
+  native_requested = 0;
+  reason = gm45native(fb_phys, &pa);
+  if(reason)
+    return reason;
+  fb_phys = pa;
+  fb_mem = (uint*)FB_NATIVE_VIRT;
+  width = BOOT_FB_NATIVE_WIDTH;
+  height = BOOT_FB_MAX_HEIGHT;
+  pitch = GM45_NATIVE_STRIDE / sizeof(uint);
+  clear();
+  cursor_drawn = saved_col = saved_row = 0;
+  initialized = 1;
+  return 0;
 }
 
 static void
@@ -550,7 +600,8 @@ fbgetmode(struct fbmode *mode)
   if(!fb_ready) return -1;
   memset(mode, 0, sizeof(*mode));
   mode->backend = fb_backend;
-  if(fb_backend == FB_MODE_VBE && hw->magic == BOOTHW_MAGIC){
+  if((fb_backend == FB_MODE_VBE || fb_backend == FB_MODE_GM45) && fb_mem == (uint*)FB_VIRT &&
+     hw->magic == BOOTHW_MAGIC){
     mode->version = hw->vbe_version;
     mode->mode = hw->vbe_mode;
     memmove(mode->oem, hw->vbe_oem, sizeof(mode->oem)-1);

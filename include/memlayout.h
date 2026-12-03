@@ -26,4 +26,5 @@
 #define P2V_WO(x) ((x) + KERNVIRT)    // same as p2v but without casts
 #define FB_VIRT MMIOVIRT(0xFD000000U)
 
+#define FB_NATIVE_VIRT (FB_VIRT + 0x800000U)
 #define FB_USER 0x7f000000

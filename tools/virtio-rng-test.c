@@ -6,7 +6,7 @@ static void outb(ushort, uchar);
 static void outw(ushort, ushort);
 static void outl(ushort, uint);
 #define P9_VRNG_TEST
-#include "../drivers/pci/virtio_rng.c"
+#include "../drivers/entropy/virtio_rng.c"
 extern int puts(const char *);
 extern void abort(void) __attribute__((noreturn));
 #define CHECK(x) do { if(!(x)){ puts("virtio rng test failed " #x); abort(); } } while(0)

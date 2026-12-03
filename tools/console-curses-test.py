@@ -21,6 +21,8 @@ for rows, cols in ((24,80),(32,85)):
         assert screen[y*cols+x:y*cols+x+1]==b'@', (x,y,screen.find(b'@'), bytes(output))
     try:
         check(1,5)
+        assert b'OpenBSD curses: ncurses 6.4' in output, bytes(output)
+        assert b'\x1b[44m' in output, bytes(output)
         for key,x,y in [(b'\x1b[C',2,5),(b'\x1b[B',2,6),(b'\x1b[D',1,6),(b'\x1b[A',1,5)]:
             os.write(master,key);check(x,y)
         os.write(master,b'q');collect();assert child.wait(timeout=3)==0

@@ -31,6 +31,12 @@ new configuration from old `no-asm` objects. Certificate and hostname verificati
 trusted entropy requirements and TLS protocol configuration are unchanged.
 The existing cURL multi-handle already shares connection and TLS session caches.
 
+Local UDP with explicit source and destination ports and local stream
+sockets work without initial entropy. The `libctest netpledge` fixture
+uses explicit loopback ports so it exercises pledge even in unseeded RAM
+rescue. Random UDP autobind, external TCP and TLS still require trusted
+entropy. See [networking](networking.md) for diagnosis.
+
 ## Validation
 
 On the host, run `make check-random` and `make check-jitterentropy`.

@@ -616,6 +616,11 @@ static void
 graphics(void)
 {
   struct fbinfo info;
+  struct fbmode video;
+  struct fbscanout scanout;
+  struct fbpanel panel;
+  struct fbedid edid;
+  unsigned percent = 0;
   struct input_event event;
   int mode, status, pid, fd, kbd;
   size_t size;
@@ -627,10 +632,66 @@ graphics(void)
   while(read(kbd, &event, sizeof(event)) > 0)
     check(event.type == INPUT_KEY, "keyboard record");
   check(errno == EAGAIN, "nonblocking keyboard");
+  check(ioctl(kbd, FBIOGETSCANOUT, &scanout) < 0 && errno == ENOTTY,
+        "scanout requires framebuffer descriptor");
+  check(ioctl(kbd, FBIOGETPANEL, &panel) < 0 && errno == ENOTTY, "panel device boundary");
+  check(ioctl(kbd, FBIOGETEDID, &edid) < 0 && errno == ENOTTY, "edid device boundary");
+  check(ioctl(kbd, FBIOSETBRIGHTNESS, &percent) < 0 && errno == ENOTTY, "brightness device boundary");
   close(kbd);
   fd = open("/dev/fb0", O_RDWR);
   check(fd >= 0 && ioctl(fd, FBIOGETINFO, &info) == 0 && info.bits_per_pixel == 32 &&
         info.width && info.height && info.stride >= info.width*4, "framebuffer geometry");
+  check(ioctl(fd, FBIOGETMODE, &video) == 0, "framebuffer backend");
+  check(ioctl(fd, FBIOGETSCANOUT, (void*)0x80000000U) < 0 && errno == EFAULT,
+        "scanout pointer boundary");
+  if(video.backend == FB_MODE_GM45)
+    check(ioctl(fd, FBIOGETSCANOUT, &scanout) == 0 && scanout.plane < 2 && scanout.pipe < 2,
+          "gm45 scanout");
+  else
+    check(ioctl(fd, FBIOGETSCANOUT, &scanout) < 0 && errno == ENOTTY, "non-gm45 scanout rejection");
+  check(ioctl(fd, FBIOGETPANEL, (void*)0x80000000U) < 0 && errno == EFAULT,
+        "panel pointer boundary");
+  check(ioctl(fd, FBIOGETEDID, (void*)0x80000000U) < 0 && errno == EFAULT,
+        "edid pointer boundary");
+  if(geteuid() == 0){
+    check(ioctl(fd, FBIOSETBRIGHTNESS, (void*)0x80000000U) < 0 && errno == EFAULT,
+          "brightness pointer boundary");
+    check(ioctl(fd, FBIOSETBRIGHTNESS, &percent) < 0 && errno == EINVAL,
+          "brightness zero rejection");
+    int ro = open("/dev/fb0", O_RDONLY);
+    check(ro >= 0 && ioctl(ro, FBIOSETBRIGHTNESS, &percent) < 0 && errno == EACCES && close(ro) == 0,
+          "brightness requires writable framebuffer");
+    for(int policy = 0; policy < 3; policy++){
+      pid = fork();
+      check(pid >= 0, "fork brightness policy");
+      if(!pid){
+        if(policy == 0)
+          check(setresuid(62000, 62000, 62000) == 0, "drop brightness privilege");
+        else if(policy == 1)
+          check(pledge("stdio", NULL) == 0, "pledge brightness policy");
+        else
+          check(unveil(NULL, NULL) == 0, "unveil brightness policy");
+        check(ioctl(fd, FBIOSETBRIGHTNESS, &percent) < 0 && errno == EACCES,
+              "inherited framebuffer brightness denied");
+        _exit(0);
+      }
+      check(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && !WEXITSTATUS(status),
+            "brightness policy child");
+    }
+  }
+  if(video.backend == FB_MODE_GM45){
+    check(ioctl(fd, FBIOGETPANEL, &panel) == 0, "gm45 panel query");
+    if(panel.flags & FB_PANEL_EDID){
+      unsigned sum = 0;
+      check(ioctl(fd, FBIOGETEDID, &edid) == 0, "gm45 edid query");
+      for(unsigned i = 0; i < FB_EDID_SIZE; i++)
+        sum += edid.bytes[i];
+      check(!(sum & 255), "edid checksum");
+    }
+  } else {
+    check(ioctl(fd, FBIOGETPANEL, &panel) < 0 && errno == ENOTTY, "non-gm45 panel rejection");
+    check(ioctl(fd, FBIOGETEDID, &edid) < 0 && errno == ENOTTY, "non-gm45 edid rejection");
+  }
   size = info.stride * info.height;
   check(mmap(NULL, size+1, PROT_READ, MAP_SHARED, fd, 0) == MAP_FAILED && errno == EINVAL,
         "framebuffer size boundary");
@@ -936,8 +997,12 @@ network_sandbox(void)
     check(p9_ip4config(IP4_SET, &cfg) == -1 && errno == EACCES, "inet cannot configure network");
     int udp = socket(AF_INET, SOCK_DGRAM, 0);
     check(udp >= 0 && bind(udp, (struct sockaddr*)&in, sizeof(in)) == 0, "inet UDP loopback bind");
-    check(sendto(d, "d", 1, 0, (struct sockaddr*)&in, sizeof(in)) == 1 &&
-          recvfrom(udp, &byte, 1, MSG_DONTWAIT, NULL, NULL) == 1 && byte == 'd', "inet UDP transfer");
+    struct sockaddr_in source = in;
+    /* local tests must work before trusted entropy is available */
+    source.sin_port = htons(49194);
+    check(bind(d, (struct sockaddr*)&source, sizeof(source)) == 0, "inet UDP source bind");
+    check(sendto(d, "d", 1, 0, (struct sockaddr*)&in, sizeof(in)) == 1, "inet UDP send");
+    check(recvfrom(udp, &byte, 1, MSG_DONTWAIT, NULL, NULL) == 1 && byte == 'd', "inet UDP receive");
     check(close(udp) == 0, "close UDP receiver");
     server = socket(AF_INET, SOCK_STREAM, 0);
     client = socket(AF_INET, SOCK_STREAM, 0);
@@ -952,7 +1017,11 @@ network_sandbox(void)
     check(pledge("stdio inet", NULL) == -1 && errno == EPERM, "cannot regain inet");
     _exit(0);
   }
-  check(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status), "inet pledge child");
+  check(waitpid(child, &status, 0) == child, "wait for inet pledge child");
+  if(!WIFEXITED(status) || WEXITSTATUS(status)){
+    fprintf(stderr, "libctest: inet pledge child failed (status 0x%x)\n", status);
+    exit(1);
+  }
   child = fork();
   check(child >= 0, "fork Unix pathname pledge test");
   if(!child){

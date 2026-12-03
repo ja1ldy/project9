@@ -539,7 +539,9 @@ main(int argc, char **argv)
       goto cleanup;
     }
     if(ioctl(fb, FBIOGETMODE, &video) == 0){
-      if(video.backend == FB_MODE_VBE){
+      if(video.backend == FB_MODE_VBE || video.backend == FB_MODE_GM45){
+        if(video.backend == FB_MODE_GM45)
+          fputs("Using Intel GM45 verified firmware scanout (software rendering)\n", stderr);
         fprintf(stderr, "VESA BIOS Extensions (VBE) version %u.%u\n", video.version >> 8, video.version & 255);
         if(video.oem[0]) fprintf(stderr, "VBE OEM string: %s\n", video.oem);
         fprintf(stderr, "Using BIOS video mode 0x%x\n", video.mode);

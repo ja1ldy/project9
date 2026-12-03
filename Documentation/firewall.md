@@ -62,8 +62,9 @@ start services. Use a console when testing restrictive rules.
   Explicit inbound rules allow otherwise unsolicited datagrams. Broadcast
   sends do not establish generic reply state.
 - UDP state is cleared on policy replacement, socket reconnect or close,
-  IPv4 reconfiguration and lease expiry. Already queued datagrams are not
-  revoked by a policy change. A DHCP socket bound to privileged port 68
+  IPv4 reconfiguration and lease expiry. Reconfiguration or lease expiry
+  drops non-loopback queued datagrams while retaining loopback datagrams.
+  Already queued datagrams are not revoked by a policy change. A DHCP socket bound to privileged port 68
   can send to port 67 regardless of policy, and can accept replies from
   port 67 during the 30-second window following a successful send.
   The DHCP protocol itself must validate the transaction ID and fields.

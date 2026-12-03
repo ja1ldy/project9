@@ -9,9 +9,16 @@ Linux kernel source tree where they suit this small xv6 system.
 | --- | --- |
 | `boot/pc/` | BIOS boot sector, FreeBSD BTX runtime, Project9 loader client and artwork |
 | `arch/x86/kernel/` | x86 entry, traps, interrupt controllers, SMP and kernel linker script |
-| `drivers/tty/` | Keyboard, UART, console input, VGA framebuffer and Spleen bitmap |
-| `drivers/input/` | PS/2 input events and the CMOS clock |
-| `drivers/block/` | Polled ATA block I/O |
+| `drivers/tty/` | Keyboard, UART, console input, VGA text and terminal escape handling |
+| `drivers/graphics/framebuffer/` | Firmware/Bochs framebuffer, software console rendering and Spleen bitmap |
+| `drivers/graphics/intel/` | GM45 PCI attachment, EDID, PWM, GTT and native display transaction |
+| `drivers/pci/` | PCI enumeration and configuration access |
+| `drivers/entropy/` | Trusted legacy PCI virtio RNG |
+| `drivers/rtc/` | CMOS real-time clock |
+| `drivers/input/` | PS/2 keyboard and pointer input |
+| `drivers/usb/` | UHCI, OHCI, EHCI controllers and USB storage |
+| `drivers/net/` | Ethernet interfaces, IPv4, UDP, TCP and flow filtering |
+| `drivers/block/` | ATA, AHCI and block storage routing |
 | `fs/` | Ext2, inode cache, pipes, file syscalls and executable loading |
 | `kernel/` | Process groups, scheduling, signals, account services and syscall dispatch |
 | `mm/` | Physical allocation, page tables and user memory |
@@ -21,6 +28,8 @@ Linux kernel source tree where they suit this small xv6 system.
 | `tools/` | Host setup wizard, image builder and offline converter, interrupt-vector generation and host tests |
 | `rootfs/` | Guest directory template and static files |
 | `Documentation/` | Host documentation, license texts and historical notes |
+
+See the [driver map](../drivers/README.md) for responsibilities and host tests.
 
 ## From source to guest disk
 

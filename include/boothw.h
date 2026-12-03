@@ -10,9 +10,22 @@
 
 #ifndef __ASSEMBLER__
 #include "bootopts.h"
-#define BOOT_FB_MAX_WIDTH 1024
+#define BOOT_FB_LEGACY_WIDTH 1024
+#define BOOT_FB_NATIVE_WIDTH 1366
+#define BOOT_FB_MAX_WIDTH BOOT_FB_NATIVE_WIDTH
 #define BOOT_FB_MAX_HEIGHT 768
 #define BOOT_FB_MAX_STRIDE 8192
+
+static inline int
+bootfbsizevalid(unsigned int width, unsigned int height, unsigned int stride, int native)
+{
+  if(width < 640 || height < 480 || height > BOOT_FB_MAX_HEIGHT ||
+     width > BOOT_FB_MAX_WIDTH || stride < width * 4 ||
+     stride > BOOT_FB_MAX_STRIDE || (stride & 3))
+    return 0;
+  return width <= BOOT_FB_LEGACY_WIDTH ||
+         (native && width == BOOT_FB_NATIVE_WIDTH && height == BOOT_FB_MAX_HEIGHT && !(stride & 63));
+}
 
 struct boothw {
   unsigned int magic, memend;

@@ -66,6 +66,11 @@ embedded font data. The combined Tiny-X executable is GPL-3.0-only.
 The native server reports its version, framebuffer backend, active geometry,
 BIOS VBE version and selected mode when available, and input device paths.
 The server uses the existing framebuffer rather than changing VESA modes.
+On a verified GM45 firmware scanout it reports the Intel backend; rendering
+remains software-based. An accepted 1366x768 firmware or automatic GM45
+kernel mode is carried through the existing framebuffer ABI; the server
+uses the returned dimensions and byte stride, not a fixed pixel width.
+No runtime RandR mode switching is introduced.
 To retain the diagnostic stream, use `startx 2> /root/tinyx.log` when root
 (or use a writable path in your own home directory).
 

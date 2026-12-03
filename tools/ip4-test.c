@@ -79,6 +79,26 @@ int main(void){
   CHECK(ip4ping(&early)==-P9_EAGAIN && !net.ping.busy);
   CHECK(!udpbind(fresh.udp,0,68,1));
   udpclose(fresh.udp);
+  /* explicit loopback ports work without entropy or an interface lease */
+  struct file localtx={0},localrx={0};
+  CHECK(!udpalloc(&localtx) && !udpalloc(&localrx));
+  CHECK(!udpbind(localtx.udp,LOOP,49194,0) && !udpbind(localrx.udp,0,49193,0));
+  CHECK(udpsend(localtx.udp,"d",1,LOOP,49193,1,0)==1);
+  CHECK(udpsend(localtx.udp,"d",1,remote,53,1,0)==-P9_EADDRNOTAVAIL);
+  char localbyte;uint localaddr,localport;
+  CHECK(!ip4configure(IP4_SET,&c));
+  CHECK(udprecv(localrx.udp,&localbyte,1,&localaddr,&localport,1)==1 &&
+        localbyte=='d' && localaddr==LOOP && localport==49194);
+  /* a wrapped mixed queue drops stale non-loopback traffic only */
+  CHECK(deliver(addr,addr,49195,49193,(const uchar*)"x",1,0));
+  CHECK(udpsend(localtx.udp,"e",1,LOOP,49193,1,0)==1);
+  c.lease=1;CHECK(!ip4configure(IP4_SET,&c));
+  ticks+=P9_HZ;ip4tick();
+  CHECK(udprecv(localrx.udp,&localbyte,1,0,0,1)==1 && localbyte=='e');
+  CHECK(!net.cfg.address && !net.cfg.lease);
+  CHECK(udprecv(localrx.udp,&localbyte,1,0,0,1)==-P9_EAGAIN);
+  c.lease=0;CHECK(!ip4configure(IP4_SET,&c));
+  udpclose(localtx.udp);udpclose(localrx.udp);
   seeded=1;
   CHECK(!udpalloc(&fresh));
   uint startport=49152+(randomword&16383);
