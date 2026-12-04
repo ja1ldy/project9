@@ -59,6 +59,17 @@ with tempfile.TemporaryDirectory(prefix='p9-publish-') as tmp:
     assert rows[2] == original.decode().splitlines()[2] and rows[3].startswith('pkg\tsecond\t1.0\t')
     assert (new / 'packages/hello-1.0-i386.tar.gz').read_bytes() == (old / 'packages/hello-1.0-i386.tar.gz').read_bytes()
     assert (new / 'packages' / archive.name).read_bytes() == archive.read_bytes()
+    third = work / 'third-1.0-i386.tar.gz'
+    payload.rename(payload.with_name('third'))
+    subprocess.run([sys.executable, str(root/'tools/mkpkg.py'), str(stage), 'third', '1.0', str(third)], check=True)
+    batch = work / 'batch'
+    additions = ['--add', 'second', '1.0', str(archive), '--add', 'third', '1.0', str(third)]
+    publish(old, batch, additions)
+    batch_rows = (batch/'PACKAGES').read_text().splitlines()
+    assert batch_rows[1].split('\t')[4] == '2' and len(batch_rows) == 5
+    assert batch_rows[3].startswith('pkg\tsecond\t') and batch_rows[4].startswith('pkg\tthird\t')
+    publish(old, work/'batch-duplicate', additions + additions[:4], False)
+    assert not (work/'batch-duplicate').exists()
     publish(new, work/'duplicate', ['--add', 'second', '1.0', str(archive)], False)
     assert not (work/'duplicate').exists()
     renew = work / 'renew'
@@ -83,6 +94,7 @@ with tempfile.TemporaryDirectory(prefix='p9-publish-') as tmp:
                 'xsetroot', 'xset', 'xmodmap', 'xhost', 'xrdb', 'xeyes', 'xclock',
                 'xlogo', 'xmessage', 'xev', 'xcalc', 'xmem', 'xterm')),
         }
+        bundles['xapplications-1.1-i386.tar.gz'] = ('xapplications', '1.1', bundles['xapplications-1.0-i386.tar.gz'][2])
         name, version, programs = bundles[extra.name]
         snapshot = work / 'bundle'
         publish(new, snapshot, ['--add', name, version, str(extra)])

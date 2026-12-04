@@ -27,7 +27,7 @@ def component(path):
     if path == 'etc/fvwmrc':
         return 'x11'
     if (any(under(path, p) for p in ('usr/X11', 'etc/X11', 'etc/fonts',
-                                    'usr/share/fonts', 'tmp/.X11-unix'))
+                                    'usr/share/fonts'))
             or path == 'root/.xinitrc'):
         return 'x11'
     if path == 'usr/bin/top' or path in ('bin/' + n for n in (

@@ -4,7 +4,7 @@
  * the native Project9 termios interface and command parser.
  * kill to end of line and yank follow the x_kill and x_yank bindings in oksh 7.9.
  * word motion follows x_bword and x_fword from the same source.
- * transpose and previous history word adapt x_transpose and x_prev_histword
+ * abort, transpose and previous history word adapt x_abort, x_transpose and x_prev_histword
  * from oksh 7.9 emacs.c (Ron Natalie, Doug Kingston, Doug Gwyn, Lou Salkind,
  * Eric Gisin and Marco Peereboom; see usr/oksh/vendor/oksh-7.9/LEGAL).
  */
@@ -193,6 +193,11 @@ pksh_readline(char *s, int cap, int more)
     }
     if(c == CTRL('D') && !len && !overflow)
       break;
+    if(c == CTRL('G')){
+      s[0] = 0;
+      sh_interrupted = 1;
+      break;
+    }
     switch(c){
     case CTRL('A'): pos = 0; break;
     case CTRL('E'): pos = len; break;

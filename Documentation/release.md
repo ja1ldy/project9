@@ -25,7 +25,7 @@ stripped i386 ELF32 executables no larger than 64 MiB, except for the
 session frontend `/usr/X11/bin/startx`, which must begin with `#!/bin/sh`
 followed by a newline and is packaged with mode `0755`. The four package
 commands are static ELF launchers; their fixed internal scripts under
-`/usr/libexec/pkg` must have the same shell header and are mode `0644`. The `x11` set includes the TinyX ELF32 server and mandatory FVWM.
+`/usr/libexec/pkg` must have the same shell header and are mode `0644`. The `x11` set includes the TinyX ELF32 server, FVWM, session tools and standalone X clients; `xterm` remains a separate dependent set. Repository package archives are built separately and are not embedded in the image.
 The installer metadata is now `P9SETS3`; older set lists are rejected.
 The release removes the retired Window Maker, separate FVWM and browser archives. NetSurf is an optional signed package. SDK dependency sidecars (`.d`) are host build products, not release inputs.
 `tools/installer_sets.py` partitions the complete root manifest into disjoint

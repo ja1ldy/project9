@@ -66,6 +66,32 @@ watermarks are still unqualified. Failed verification rolls back or halts
 if safe restoration cannot be verified. A failed switch is not a reason
 to disable other safety checks.
 
+## Acceleration development gates
+
+Keep the existing CPU framebuffer path as the default until the following
+steps have hardware qualification on the SL510. Do not expose arbitrary GPU
+registers or commands through the framebuffer descriptor.
+
+1. Introduce runtime GGTT ownership, locking and DMA visibility rules without
+   changing the live scanout or firmware reservations. Verify bounds,
+   failed allocation, stale handles and unbind after consumer shutdown.
+2. Add a bounded cursor object and verified cursor register transaction.
+   Preserve the software cursor for unsupported modes and on errors; test
+   clipping, movement, console restoration and session exit on real hardware.
+3. Add kernel-owned blit submission for bounded rectangle fills and copies.
+   Validate dimensions, pitch, overlap, address arithmetic and object lifetime.
+   Use a finite completion deadline, verified reset or safe disable, and CPU
+   fallback. Do not let X clients submit raw command buffers.
+4. Integrate the verified operations into TinyX and measure damage updates,
+   window dragging and text scrolling against the CPU path.
+5. Treat 3D as a separate driver project: command validation, GPU address
+   isolation, synchronization, reset recovery and a compatible rendering
+   userspace implementation must precede exposing any general command ABI.
+
+These are requirements, not implemented features. A successful host register
+mock does not establish hardware correctness or isolation. QEMU Bochs tests
+cannot validate GM45 DMA or engine behavior.
+
 ## Recovery and reports
 
 If a blank screen persists, reboot, press Escape and use `boot fb=vesa`

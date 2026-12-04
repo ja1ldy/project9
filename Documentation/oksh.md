@@ -51,3 +51,12 @@ history after logging out and back in, both editors, `startx` and an xterm,
 `doas id`, a reboot and a clean shutdown. Do not replace a valuable installed
 system before this qualification. The full upstream reference and notices
 are installed under `/usr/share/doc/oksh`.
+
+## legacy editor compatibility
+
+The legacy editor additionally adopts oksh 7.9 emacs mode's Ctrl-G abort
+binding. It discards the current line and any pending continuation, restores
+the terminal, returns status 130 to the interactive loop and does not write
+the discarded text to history. It does not change the shell parser or the
+default interpreter. Host editor tests cover cancellation and the following
+successful line; native console and PTY verification remain required.

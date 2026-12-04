@@ -25,8 +25,14 @@ clear_x11_socket(void)
   if(readlink("/tmp", target, sizeof target) >= 0 ||
      readlink(dir, target, sizeof target) >= 0 ||
      statx("/tmp", &parent) < 0 || parent.st.type != T_DIR || parent.uid ||
-     (parent.mode & 07777) != 01777 ||
-     statx(dir, &info) < 0 || info.st.type != T_DIR || info.uid ||
+     (parent.mode & 07777) != 01777)
+    return;
+  if(statx(dir, &info) < 0){
+    if(mkdir(dir) < 0 || statx(dir, &info) < 0)
+      return;
+  }
+  if(readlink(dir, target, sizeof target) >= 0 ||
+     info.st.type != T_DIR || info.uid ||
      ((info.mode & 07777) != 0755 && (info.mode & 07777) != 01777))
     return;
   if((info.mode & 07777) == 0755 && chmod(dir, 01777) < 0){

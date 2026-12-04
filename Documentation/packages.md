@@ -577,7 +577,7 @@ existing repository's `current/i386` directory, the encrypted signing key
 (outside git), and a new output directory. Pass `--trusted-key` pointing to
 the bundled public key, `--verifier build/i386/pkgverify-host` and
 `--planner build/i386/pkgplan-host`. `--add name version archive` adds a new
-package without replacing existing records; omit it to renew the index.
+package without replacing existing records; repeat `--add` to publish multiple new names in one generation, or omit it to renew the index.
 The tool verifies the previous signature even when the index has expired,
 checks all referenced archives, advances the generation by one, signs the
 new index, and validates every archive using the native host validator.
@@ -587,6 +587,7 @@ Do not run multiple publishers against the same generation concurrently.
 
 `python3 tools/pkg-publish-test.py build/i386/pkgverify-host build/i386/pkgplan-host`
 exercises deterministic packaging, invalid paths, signed addition, renewal,
-wrong signing keys and archive tampering. An optional third argument is a
-Window Maker archive built from the port; it is installed, checked and
-removed in a disposable host filesystem.
+wrong signing keys, atomic batches and archive tampering. An optional third argument is a
+supported real desktop archive; it is installed, checked and removed in a
+disposable host filesystem. The separate [desktop package guide](desktop.md)
+describes the manual dependency order.

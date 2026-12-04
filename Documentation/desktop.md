@@ -48,9 +48,10 @@ and `tinyx --check`.
 | `xkill` | Close a client by window ID |
 | `xrandr` | Query RandR mode information |
 
-The default image includes Tiny-X, FVWM, xinit, startx, xsetroot and xterm.
-The other standalone X clients in the table are available through the
-`xapplications` package. NetSurf and Window Maker are optional packages; the editors remain a separate release set.
+The installation image includes Tiny-X, FVWM, xinit, startx, xterm and the
+standalone X clients. The x11 and xterm sets install these on a desktop or
+development profile. Minimal and server profiles remain console-only.
+NetSurf and Window Maker are optional packages; the editors remain a separate release set.
 The compact display utilities use Project9's protocol client code.
 FVWM, xterm and the imported X.Org clients use X.Org Xlib. The desktop programs are static ELF32
 executables for the i386 kernel.
@@ -60,28 +61,79 @@ and `cat /etc/motd | less` page inside the graphical terminal. Press
 `q` to quit the pager. `sleep 30` waits in seconds. Use `sleep -t 30`
 for the old tick-based behavior.
 
-## Optional X client collection
+## Repository desktop packages
 
-`make ARCH=i386 PKSH=legacy xapplications-package` builds the version 1.0
-bundle of standalone X clients from the existing ext2 desktop build. The
-package contains `xdpyinfo`, `xprop`, `xwininfo`, `xkill`, `xrandr`, `p9font`,
-`xsetroot`, `xset`, `xmodmap`, `xhost`, `xrdb`, `xeyes`, `xclock`, `xlogo`,
-`xmessage`, `xev`, `xcalc`, `xmem` and `xterm`. Its binaries live in
-`/usr/local/bin`, with license notices and source revision information in
-`/usr/local/share/doc/xapplications`.
+The desktop package targets use the same static i386 builds as the release,
+except for a separate xinit compiled with `/usr/local` paths. No package
+writes into `/etc`, `/usr/X11` or `/tmp`. The four archives have disjoint
+regular file ownership and may share directories. Install them in this order
+from an authenticated current repository after publication:
 
-The package does not replace base files. The default image retains xsetroot
-for FVWM startup and xterm for the desktop terminal; the other 17 clients
-are supplied by the package. The console-only minimal profile contains no X11.
-It requires the installed X11 environment (including its fonts and locale
-resources); the package manager does not yet express release-set dependencies.
-Tiny-X, FVWM, xinit, startx, NetSurf and Window Maker are not part of the
-bundle. On existing desktop installations `/usr/X11/bin` precedes
-`/usr/local/bin` in PATH, so use `/usr/local/bin/xcalc` (or another explicit
-package path) to test the packaged executable. Removing the package leaves
-base X11 programs available. Older Window Maker packages with hardcoded
-`/usr/X11/bin/xcalc` and `xmem` menu entries need updated menu paths; run
-`/usr/local/bin/xcalc` and `/usr/local/bin/xmem` directly in the meantime.
+```sh
+doas pkg_add tinyx
+doas pkg_add xbase
+doas pkg_add fvwm
+doas pkg_add xapplications
+startx
+```
+
+| Package | Contents under `/usr/local` |
+| --- | --- |
+| `tinyx` 1.0 | `bin/tinyx` |
+| `xbase` 1.0 | `bin/xinit`, `bin/startx`, `share/X11/xinit`, C locale and DejaVu Sans Mono |
+| `fvwm` 1.0 | `bin/fvwm`, `share/fvwm/fvwmrc` |
+| `xapplications` | `xterm`, `xsetroot` and the 17 other standalone X clients |
+
+Dependencies are manual until the package manager implements dependency
+installation. The `xapplications` 1.0 archive already published remains usable;
+its p9font needs an explicit font path on a minimal install:
+
+```sh
+p9font /usr/local/share/fonts/truetype/DejaVuSansMono.ttf
+```
+
+The new build target produces xapplications 1.1, which recognizes the local
+font automatically. Do not replace a signed 1.0 archive or republish the same
+package name until version transitions are supported. Both font locations are
+fixed; Xlib also checks the fixed local locale directory without enabling
+user-supplied locale search paths. Window Maker and NetSurf remain separate
+ports and need independent qualification on a package-only desktop.
+
+The base installation now includes `/tmp/.X11-unix` even without X11.
+Updated init creates it when absent, verifies root ownership and the sticky
+mode, and does not follow symlinks or repair an untrusted directory. On an
+older minimal install with no socket directory, use the physical root console
+before logging in as an ordinary user. Check that `/tmp` is root-owned with
+mode 1777 and that the path does not already exist, then create it:
+
+```sh
+mkdir /tmp/.X11-unix
+chmod 1777 /tmp/.X11-unix
+```
+
+If the path already exists, do not remove it or chmod it blindly. Inspect its
+type and ownership. The server itself refuses an unsafe directory.
+
+The packaged startx and xinit select `/usr/local/share/X11/xinit/xinitrc`
+and `xserverrc`; the default client script runs local FVWM with its packaged
+configuration. User startup files still take precedence. On a base desktop,
+`/usr/X11/bin` comes first in the normal PATH; use `/usr/local/bin/startx`
+explicitly to exercise the packaged session. Do not run two servers on :0.
+
+Build after committing all source files:
+
+```sh
+make ARCH=i386 PKSH=legacy desktop-packages
+make check-desktop-packages check-xsession check-x11-cleanup
+make check-desktop-archives
+```
+
+The archives appear in `build/i386/packages`. Each contains original notices
+and a source revision record. The host tests check deterministic archives,
+regular-file ownership, invalid executable rejection and session script
+argument preservation. The archive test signs the four actual builds with a disposable key, installs
+all of them together, checks their files and removes them in a host sandbox.
+These tests do not establish native GUI compatibility.
 
 ## Kernel interfaces
 
@@ -124,7 +176,7 @@ Plain `startx` runs `$HOME/.xinitrc` when present. The release includes
 Copy the system script to `~/.xinitrc` to customize the session. You can
 also point `XINITRC` to a different script. Keep the session's main
 program in the foreground, for example `exec fvwm -f /etc/fvwmrc`.
-The default script executes FVWM. Every X11 installation includes it.
+The default script executes FVWM. Every base X11 installation includes it. The package-only session requires the fvwm package.
 A missing executable is an installation error, not a reason to substitute another session.
 
 The optional `$HOME/.xserverrc` or `XSERVERRC` selects the server script.
@@ -245,7 +297,11 @@ The Project9 logo and X resource overrides for the Xenodm port are in
 login widget and retain the original XPM. They are source assets only,
 not a built or installed display manager. The release continues to boot
 to console login; the X server authorization and secure authenticated
-session handoff must be implemented and verified before enabling XDM.
+session handoff must be implemented and verified before enabling XDM. A future xdm belongs in xbase, with an
+optional explicitly enabled login service. Require a trusted-entropy
+per-session cookie, verified credential drop and display/input ownership
+handoff, bounded authentication retries and complete cleanup after logout.
+Do not start a root greeter using the current single-user server.
 
 
 The SDK includes the supplied OpenBSD ncurses 6.4 source as the narrow

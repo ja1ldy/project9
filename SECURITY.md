@@ -67,3 +67,12 @@ packet access remain restricted; the existing inet pledge gate applies.
 Orderly package cancellation cleans up staging before publication and defers
 interrupts during publication. Forced termination, storage errors and power
 loss remain outside that cleanup guarantee.
+
+The package-only desktop uses the existing single local session model and
+root-owned sticky X11 socket directory. Init creates the directory when
+absent and rejects symlinks, foreign ownership and unexpected modes before
+changing permissions or removing stale sockets. Desktop packages do not
+install privileged programs, login services or package hooks. An X display
+manager must not run until authenticated display handoff, X11 authorization
+and session teardown are implemented and tested. No raw GPU submission or
+unprivileged MMIO access is added.

@@ -9,6 +9,7 @@
 #include "xclient.h"
 
 #define FONT "/usr/share/fonts/truetype/DejaVuSansMono.ttf"
+#define LOCAL_FONT "/usr/local/share/fonts/truetype/DejaVuSansMono.ttf"
 enum { Width = 400, Height = 104 };
 static const uint32_t bg = 0x151b22, fg = 0xe4f4ff;
 
@@ -125,7 +126,8 @@ main(int argc, char **argv)
     fputs("usage: p9font [--check] [font.ttf]\n", stderr);
     return 2;
   }
-  const char *file = argc > index ? argv[index] : FONT;
+  const char *file = argc > index ? argv[index] :
+    (access(FONT, R_OK) == 0 ? FONT : LOCAL_FONT);
   FT_Library lib = NULL;
   FT_Face face = NULL;
   uint32_t *pixels = malloc(Width * Height * sizeof(*pixels));

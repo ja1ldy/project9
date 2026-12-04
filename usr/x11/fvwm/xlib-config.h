@@ -13,7 +13,7 @@
 #define XKEYSYMDB "/usr/X11/share/XKeysymDB"
 #define X11_LIBDIR "/usr/X11/lib"
 #define X11_DATADIR "/usr/X11/share"
-#define XLOCALEDATADIR "/usr/X11/share/locale"
+#define XLOCALEDATADIR "/usr/X11/share/locale:/usr/local/share/X11/locale"
 #define XLOCALEDIR XLOCALEDATADIR
 #define XLOCALELIBDIR X11_LIBDIR
 #include <stddef.h>

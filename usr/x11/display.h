@@ -6,7 +6,6 @@
 
 #define X11_DIR "/tmp/.X11-unix"
 #define X11_PATH X11_DIR "/X0"
-#define X11_BIN "/usr/X11/bin/"
 
 // this port exposes display zero on a local unix socket
 static inline struct sockaddr_un

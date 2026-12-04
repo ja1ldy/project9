@@ -1,0 +1,3 @@
+#!/bin/sh
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+exec /usr/local/bin/fvwm -f /usr/local/share/fvwm/fvwmrc

@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
                      'bin/halt','bin/netstart','bin/dhclient','bin/randomseed','etc/rc',
                      'etc/net.conf','bin/pfctl','etc/pf.conf','etc/doas.conf','usr/share/terminfo/p/project9',
                      'bin/pfetch','bin/ifconfig','bin/route','bin/ping','bin/host',
-                     'bin/pkgverify','bin/pkgfetch','bin/pkg_add','bin/pkgplan','bin/pkg_info','bin/pkg_check','bin/pkg_delete','etc/pkg/keys/current.pub'):
+                     'tmp/.X11-unix','bin/pkgverify','bin/pkgfetch','bin/pkg_add','bin/pkgplan','bin/pkg_info','bin/pkg_check','bin/pkg_delete','etc/pkg/keys/current.pub'):
         assert required in groups['base'], required
     for optional in ('bin/oksh','usr/bin/nvi','usr/X11/bin/tinyx',
                      'usr/X11/bin/wmaker','usr/X11/bin/fvwm','usr/X11/bin/xterm',
@@ -68,7 +68,10 @@ with tempfile.TemporaryDirectory(prefix='p9-sets-') as temporary:
         assert optional not in groups['base'], optional
     assert 'usr/X11/bin/fvwm' in groups['x11'] and 'etc/fvwmrc' in groups['x11']
     assert {path for path in groups['x11'] if path.startswith('usr/X11/bin/')} == {
-        'usr/X11/bin/' + name for name in ('tinyx', 'fvwm', 'startx', 'xinit', 'xsetroot')}
+        'usr/X11/bin/' + name for name in ('tinyx', 'fvwm', 'startx', 'xinit', 'xsetroot', 'xset', 'xmodmap',
+                                     'xhost', 'xrdb', 'xeyes', 'xclock', 'xlogo', 'xmessage',
+                                     'xev', 'xcalc', 'xmem', 'xdpyinfo', 'xprop', 'xwininfo',
+                                     'xkill', 'xrandr', 'p9font')}
     assert 'usr/X11/bin/xterm' in groups['xterm']
     assert not any(path.startswith('usr/X11/') for path in groups['base'])
     assert not any('WindowMaker' in path or '/wmaker' in path or '/WPrefs' in path for path in base)

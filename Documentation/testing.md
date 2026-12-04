@@ -179,3 +179,17 @@ an applicable doas rule cannot run these privileged commands. Check that
 unprivileged `login` returns an error without prompting and that exiting the
 session returns to the original login prompt. Repeat on ext2 and RockFS.
 Compare installer page redraws on the framebuffer console and serial terminal.
+
+## package-only desktop qualification
+
+Build a fresh release and a signed test repository. Install the minimal
+profile on disposable ext2 and RockFS targets, verify the sticky socket
+directory, log in as an ordinary local administrator and install the four
+packages in the documented order. Run startx, xterm, xsetroot, xclock and
+p9font. Exit the session, log out and back in, then reboot and repeat. Check
+pkg_info and pkg_check after the reboot. Remove the packages in reverse
+order and confirm console login and base programs remain functional.
+Repeat the existing desktop-profile test and verify the local package paths
+separately on a system with both sets. Exercise a missing dependency and an
+unsafe socket directory on disposable storage. See [desktop](desktop.md).
+Do not count host archive tests or QEMU Bochs tests as GM45 qualification.

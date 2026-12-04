@@ -1,0 +1,8 @@
+#!/bin/sh
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+if [ "$1" = "--help" ]; then
+    echo 'usage: startx [client [args]] [-- [server] [:display] [args]]'
+    echo 'edit ~/.xinitrc to choose the desktop session'
+    exit 0
+fi
+exec /usr/local/bin/xinit "$@"

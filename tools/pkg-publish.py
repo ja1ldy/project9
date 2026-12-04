@@ -67,8 +67,7 @@ def prepare(args):
             raise ValueError('existing archive differs from signed record: ' + filename)
         records[name] = line
         archives[name] = path
-    if args.add:
-        name, version, filename = args.add
+    for name, version, filename in args.add or ():
         filename = Path(filename)
         if name in records or filename.name != identity(name, version):
             raise ValueError('only new names may be added; upgrades are not implemented')
@@ -115,7 +114,7 @@ def main():
     parser.add_argument('--trusted-key', type=Path, required=True)
     parser.add_argument('--verifier', type=Path, required=True)
     parser.add_argument('--planner', type=Path, required=True)
-    parser.add_argument('--add', nargs=3, metavar=('NAME', 'VERSION', 'ARCHIVE'))
+    parser.add_argument('--add', action='append', nargs=3, metavar=('NAME', 'VERSION', 'ARCHIVE'))
     args = parser.parse_args()
     try:
         prepare(args)

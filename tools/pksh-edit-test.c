@@ -117,6 +117,8 @@ int main(void)
     if(!pksh_history_add(entry)) return 28;
   }
   if(!check("\033[A\n", "h79\n", SH_INPUT, 4)) return 29;
+  if(!check("discard\007", "", SH_INPUT, -1) || !sh_interrupted) return 34;
+  if(!check("ok\n", "ok\n", SH_INPUT, 3)) return 35;
   inject_interrupt = 1;
   if(!check("partial", "", SH_INPUT, -1)) return 12;
   return 0;

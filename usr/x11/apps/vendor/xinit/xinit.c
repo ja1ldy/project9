@@ -171,8 +171,15 @@ char xserverrcbuf[256];
 #define	ERR_EXIT	1
 
 #ifdef PROJECT9
+#ifndef SYSTEM_XINITRC
 #define SYSTEM_XINITRC "/etc/X11/xinit/xinitrc"
+#endif
+#ifndef SYSTEM_XSERVERRC
 #define SYSTEM_XSERVERRC "/etc/X11/xinit/xserverrc"
+#endif
+#ifndef SYSTEM_FVWMRC
+#define SYSTEM_FVWMRC "/etc/fvwmrc"
+#endif
 char *default_server = BINDIR "/tinyx";
 static char *fvwm_clientargv[100];
 static char **fvwm_client = fvwm_clientargv + 2;
@@ -310,7 +317,7 @@ main(int argc, char *argv[], char *envp[])
         if (argc && !strcmp(argv[0], "--fvwm")) {
             *cptr++ = BINDIR "/fvwm";
             *cptr++ = "-f";
-            *cptr++ = "/etc/fvwmrc";
+            *cptr++ = SYSTEM_FVWMRC;
             ++argv;
             --argc;
             for (ptr = fvwm_client; argc && strcmp(*argv, "--"); --argc)
