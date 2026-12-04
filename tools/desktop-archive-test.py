@@ -1,10 +1,12 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+import os
 import subprocess
 import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
+os.umask(0o022)
 root = Path(__file__).resolve().parent.parent
 stage = Path(sys.argv[1]).resolve()
 verifier = (stage / 'pkgverify-host').resolve(strict=True)

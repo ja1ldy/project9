@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import time
 
+os.umask(0o022)
 plan = pathlib.Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp)
@@ -194,6 +195,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check('install rejects signed invalid payload', fourth, invalid, state=True, install=True)
     assert not prefix.exists() and not transaction.exists()
     fifth = index(good, generation='5')
+    (root / 'usr').chmod(0o775)
+    check('install rejects group-writable usr', fifth, good, state=True, install=True)
+    assert not prefix.exists() and not transaction.exists()
+    (root / 'usr').chmod(0o755)
     outside = root / 'outside'
     outside.mkdir()
     prefix.symlink_to(outside, target_is_directory=True)
@@ -206,6 +211,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check('install rejects existing file', fifth, good, state=True, install=True)
     assert target.read_bytes() == b'local file' and not transaction.exists()
     target.unlink()
+    prefix.chmod(0o775)
+    check('install rejects group-writable prefix', fifth, good, state=True, install=True)
+    assert not target.exists() and not transaction.exists()
+    prefix.chmod(0o755)
     (prefix / 'bin').chmod(0o777)
     check('install rejects writable directory', fifth, good, state=True, install=True)
     (prefix / 'bin').chmod(0o755)

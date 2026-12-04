@@ -1,9 +1,11 @@
 # Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
 
+os.umask(0o022)
 root = Path(__file__).resolve().parent.parent
 verifier, planner = (Path(p).resolve(strict=True) for p in sys.argv[1:3])
 extra = Path(sys.argv[3]).resolve(strict=True) if len(sys.argv) == 4 else None

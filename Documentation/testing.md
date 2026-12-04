@@ -159,6 +159,9 @@ crash behavior must be qualified on disposable persistent storage.
 
 For staged package installation, run `make check-pkg-plan` for the signed
 installation, ownership, duplicate, conflict and stale-lock host fixtures.
+Package installation and publication fixtures use a fixed host umask so
+secure directory modes do not depend on the developer account. The planner
+fixtures explicitly reject group-writable installation parents.
 Run `make check-pksh-interpreter check-installer-sets` for both frontends and
 base-set packaging. Native installation, persistence and interrupted
 publication require disposable guest tests; see [packages](packages.md).
