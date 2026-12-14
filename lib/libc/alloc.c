@@ -8,14 +8,18 @@
 struct big {struct big *next;size_t len,requested,pad;};
 static struct big *large;
 static void *big_alloc(size_t n){
-    if(n>2u*1024u*1024u){errno=ENOMEM;return 0;}
+    if(n>4u*1024u*1024u){errno=ENOMEM;return 0;}
     size_t len=(n+sizeof(struct big)+4095)&~(size_t)4095;
     struct big *b=mmap(0,len,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);if(b==MAP_FAILED)return 0;
     b->next=large;b->len=len;b->requested=n;large=b;return b+1;
 }
 static struct big **big_find(void *p){struct big **b=&large;while(*b && (void *)(*b+1)!=p)b=&(*b)->next;return b;}
 #endif
+#if __STDC_HOSTED__
 #define ARENA_SIZE (32u*1024u)
+#else
+#define ARENA_SIZE (256u*1024u)
+#endif
 #define ALIGN 16u
 struct chunk {size_t size,used;};
 _Static_assert(sizeof(struct chunk)==ALIGN,"heap header");

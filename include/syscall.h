@@ -77,6 +77,7 @@
 #define P9_SYS_FLOCK 72
 #define P9_SYS_UMASK 73
 #define P9_SYS_TTYNAME 74
+#define P9_SYS_FIONREAD 75
 #define P9_F_DUPFD 0
 #define P9_F_GETFD 1
 #define P9_F_SETFD 2

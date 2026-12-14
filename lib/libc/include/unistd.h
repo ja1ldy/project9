@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef P9_UNISTD_H
 #define P9_UNISTD_H
+int usleep(unsigned);int execvp(const char *,char *const []);int execl(const char *,const char *,...);int getdtablesize(void);
 #include <p9libc.h>
 extern char **environ;
 uid_t getuid(void);uid_t geteuid(void);gid_t getgid(void);gid_t getegid(void);

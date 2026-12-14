@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: ISC
+DeskTopSize 1x1
+WindowFont fixed
+IconFont fixed
+AddToFunc "InitFunction" "I" Exec exec /bin/ksh /etc/X11/xinit/fvwm-exec-test.ksh

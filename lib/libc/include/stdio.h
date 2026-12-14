@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef P9_STDIO_H
 #define P9_STDIO_H
+#define BUFSIZ 512
+int sscanf(const char *,const char *,...);
+void perror(const char *);
 #include <stddef.h>
 #include <stdarg.h>
 #define EOF (-1)

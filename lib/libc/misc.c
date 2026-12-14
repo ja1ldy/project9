@@ -10,3 +10,14 @@ void qsort(void *base,size_t n,size_t z,int (*cmp)(const void *,const void *)){i
 static uint32_t random_state=1;
 void srand(unsigned n){random_state=n;}
 int rand(void){random_state=random_state*UINT32_C(1664525)+UINT32_C(1013904223);return (int)(random_state>>1);}
+#include <stdio.h>
+#include <signal.h>
+void perror(const char *s){int e=errno;if(s&&*s)fprintf(stderr,"%s: ",s);fprintf(stderr,"%s\n",strerror(e));errno=e;}
+void abort(void){signal(SIGABRT,SIG_DFL);raise(SIGABRT);_exit(134);}
+/* C locale byte conversion. */
+int mbtowc(wchar_t *wc,const char *s,size_t n){if(!s)return 0;if(!n||(unsigned char)*s>127){errno=EILSEQ;return -1;}if(wc)*wc=(unsigned char)*s;return *s?1:0;}
+int wctomb(char *s,wchar_t c){if(!s)return 0;if((unsigned)c>127){errno=EILSEQ;return -1;}*s=(char)c;return 1;}
+void *bsearch(const void *key,const void *base,size_t n,size_t z,int (*cmp)(const void *,const void *)){if(!z||n>SIZE_MAX/z)return 0;const char *p=base;while(n){size_t m=n/2;const char *q=p+m*z;int r=cmp(key,q);if(!r)return (void *)q;if(r<0)n=m;else {p=q+z;n-=m+1;}}return 0;}
+#include <locale.h>
+char *setlocale(int cat,const char *name){static char c[]="C";if(cat<LC_CTYPE||cat>LC_ALL)return 0;return !name||!*name||!strcmp(name,"C")||!strcmp(name,"POSIX")?c:0;}
+_Noreturn void __assert_fail(const char *expr,const char *file,unsigned line,const char *func){fprintf(stderr,"%s:%u: %s: assertion %s failed\n",file,line,func,expr);abort();}

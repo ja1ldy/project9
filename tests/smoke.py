@@ -35,7 +35,7 @@ def send(line):
     return start
 try:
     await_marker(b'# ')
-    assert b'Project9/amd64 0.11d.1\r\n# ' in output
+    assert b'Project9/amd64 0.12a.1\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
@@ -70,6 +70,14 @@ try:
             await_marker(b'# ',output.index(b'\np9-edit-ok\r',start))
             start=send(b'exit\r');await_marker(b'# ',start)
             print('pksh: terminal bell, history and backspace PASS')
+        if os.environ.get("P9_XBASE_TEST")=="1":
+            start=send(b'/usr/X11/bin/xbase --check\r');await_marker(b'xbase: X11 setup PASS',start,timeout=180);await_marker(b'# ',start)
+            start=send(b'/usr/X11/bin/xinit /usr/X11/bin/xbase-client --check -- /usr/X11/bin/xbase :0 --headless\r');await_marker(b'xbase-client: Xlib window rendering and pixel readback PASS',start,timeout=180);await_marker(b'# ',start,timeout=180)
+        if os.environ.get("P9_FVWM_TEST")=="1":
+            start=send(b'/usr/X11/bin/xinit /usr/X11/bin/fvwm -f /etc/X11/xinit/fvwm-exec-test.rc -- /usr/X11/bin/xbase :0 --headless\r')
+            await_marker(b'fvwm: native shell command PASS',start,timeout=180)
+            await_marker(b'fvwm: startup complete',start,timeout=180)
+            await_marker(b'# ',start,timeout=180)
         if os.environ.get("P9_DISPLAY_TEST")=="1":
             start=send(b'stat /hello\r');await_marker(b'/hello: size 6 inode ',start);await_marker(b'# ',start)
             start=send(b'ls -l /hello\r');await_marker(b' 6 /hello\r\n',start);await_marker(b'# ',start)
@@ -88,8 +96,8 @@ try:
                 for line,marker in ((b'/usr/libexec/p9-fsalloctest\r',b'fsallocguest: create truncate mkdir unlink rmdir and open flags PASS'),(b'mkdir /tmp/demo\r',b'\r\n# '),(b'echo project9 > /tmp/demo/hello.txt\r',b'\r\n# '),(b'cat /tmp/demo/hello.txt\r',b'\r\nproject9\r\n'),(b'cp /tmp/demo/hello.txt /tmp/demo/copy.txt\r',b'\r\n# '),(b'cat /tmp/demo/copy.txt\r',b'\r\nproject9\r\n'),(b'rm /tmp/demo/copy.txt\r',b'\r\n# '),(b'touch /tmp/demo/empty\r',b'\r\n# '),(b'sync\r',b'\r\n# ')):
                     start=send(line);await_marker(marker,start,timeout=120);await_marker(b'# ',start)
         else: assert b'read-only)' in output
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.11d.1\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.11d.1\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.12a.1\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.12a.1\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

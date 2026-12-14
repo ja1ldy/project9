@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef P9_LIBC_H
 #define P9_LIBC_H
+#define EILSEQ 84
+#define E2BIG 7
 #include <stddef.h>
 #include <stdint.h>
 typedef int pid_t;

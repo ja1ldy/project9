@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef P9_TIME_H
 #define P9_TIME_H
+char *ctime(const long *);
 #include <p9libc.h>
 typedef long time_t;
 typedef int clockid_t;

@@ -27,7 +27,7 @@ int shell_main(int argc,char **argv,char **envp) {
     if(equal9(cmd,"ls")) {int e=0,list=1,i=1;while(i<argc && argv[i][0]=='-' && argv[i][1]){if(equal9(argv[i],"--")){++i;break;}for(const char *p=argv[i]+1;*p;++p){if(*p=='a')list|=2;else if(*p=='l')list|=4;else return 1;}++i;}if(i==argc)return filecmd(".",list);for(;i<argc;++i)e|=filecmd(argv[i],list);return e;}
     if(equal9(cmd,"cat")) {int e=0;for(int i=argc==1?0:1;i<argc;++i) {if(i && !equal9(argv[i],"-"))e|=filecmd(argv[i],0);else {char b[512];long n;int tty=p9_call(P9_SYS_ISATTY,0,0,0)==1;while((n=p9_read(b,sizeof(b)))>0) {if(tty && b[0]==4)break;if(p9_write(b,n)!=n)return 1;}if(n<0)e=1;}}return e;}
     if(equal9(cmd,"pwd")) {char b[256];if(p9_call(P9_SYS_GETCWD,(long)(uintptr_t)b,sizeof(b),0)<0)return 1;puts9(b);puts9("\n");return 0;}
-    if(equal9(cmd,"uname")) {puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":argc>1 && equal9(argv[1],"-r")?"0.11d.1\n":argc>1 && equal9(argv[1],"-a")?"Project9 0.11d.1 amd64\n":"Project9\n");return 0;}
+    if(equal9(cmd,"uname")) {puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":argc>1 && equal9(argv[1],"-r")?"0.12a.1\n":argc>1 && equal9(argv[1],"-a")?"Project9 0.12a.1 amd64\n":"Project9\n");return 0;}
     if(equal9(cmd,"echo")) {for(int i=1;i<argc;++i) {if(i>1 && p9_write(" ",1)!=1)return 1;size_t n=strlen9(argv[i]);if(p9_write(argv[i],n)!=(long)n)return 1;}return p9_write("\n",1)!=1;}
     if(equal9(cmd,"env")) {for(;*envp;++envp) {puts9(*envp);puts9("\n");}return 0;}
     if(equal9(cmd,"uptime")) {number9((uint64_t)p9_call(P9_SYS_UPTIME,0,0,0)/1000000000);puts9(" seconds\n");return 0;}

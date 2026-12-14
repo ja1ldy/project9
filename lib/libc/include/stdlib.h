@@ -1,6 +1,13 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef P9_STDLIB_H
 #define P9_STDLIB_H
+int putenv(char *);
+#include <stddef.h>
+int mbtowc(wchar_t *,const char *,size_t);
+int wctomb(char *,wchar_t);
+void *bsearch(const void *,const void *,size_t,size_t,int (*)(const void *,const void *));
+void abort(void) __attribute__((noreturn));
+static inline int abs(int x){return x<0?-x:x;}
 #include <stddef.h>
 void *malloc(size_t);
 void free(void *);

@@ -24,3 +24,5 @@ int unsetenv(const char *name){if(!valid(name)){errno=EINVAL;return -1;}if(!take
     for(size_t i=0;environ[i];++i)if(match(environ[i],name,n))free(environ[i]);else environ[j++]=environ[i];
     environ[j]=0;return 0;}
 _Noreturn void exit(int status){_exit(status);}
+/* Copy the value into the owned environment, like setenv. */
+int putenv(char *s){if(!s){errno=EINVAL;return -1;}char *eq=strchr(s,'=');if(!eq)return unsetenv(s);char *name=strndup(s,(size_t)(eq-s));if(!name)return -1;int r=setenv(name,eq+1,1);free(name);return r;}

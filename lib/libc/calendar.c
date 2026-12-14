@@ -16,3 +16,4 @@ size_t strftime(char *p,size_t n,const char *fmt,const struct tm *t){static cons
         case 'F':snprintf(b,sizeof(b),"%04d-%02d-%02d",t->tm_year+1900,t->tm_mon+1,t->tm_mday);break;case 'Z':s="UTC";break;case 'z':s="+0000";break;default:return 0;}}
         size_t k=strlen(s);if(k>=n-used)return 0;memcpy(p+used,s,k);used+=k;}p[used]=0;return used;}
 unsigned sleep(unsigned n){struct timespec t={n,0},r={0,0};if(!nanosleep(&t,&r))return 0;return r.tv_sec+(r.tv_nsec!=0);}
+char *ctime(const time_t *p){static char buf[32];struct tm *t=localtime(p);if(!t||!strftime(buf,sizeof buf,"%a %b %d %H:%M:%S %Y\n",t))return 0;return buf;}

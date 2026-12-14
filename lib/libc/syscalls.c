@@ -117,7 +117,7 @@ speed_t cfgetispeed(const struct termios *a){return a->c_ispeed;}
 speed_t cfgetospeed(const struct termios *a){return a->c_ospeed;}
 int cfsetispeed(struct termios *a,speed_t s){a->c_ispeed=s;return 0;}
 int cfsetospeed(struct termios *a,speed_t s){a->c_ospeed=s;return 0;}
-int ioctl(int fd,unsigned long op,...){if(op==TIOCSCTTY)return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_CTTY,0);if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
+int ioctl(int fd,unsigned long op,...){if(op==FIONREAD){va_list ap;va_start(ap,op);int *p=va_arg(ap,int *);va_end(ap);return (int)call(P9_SYS_FIONREAD,fd,PTR(p),0);}if(op==TIOCSCTTY)return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_CTTY,0);if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
     va_list ap;va_start(ap,op);struct winsize *p=va_arg(ap,struct winsize *);va_end(ap);return (int)call(P9_SYS_TTYCTL,fd,op==TIOCGWINSZ?P9_TTY_GETWIN:P9_TTY_SETWIN,PTR(p));}
 int openpty(int *master,int *slave,char *name,const struct termios *a,const struct winsize *w){
     if(!master||!slave||name){errno=EINVAL;return -1;}int f[2];if(call(P9_SYS_OPENPTY,PTR(f),0,0)<0)return -1;

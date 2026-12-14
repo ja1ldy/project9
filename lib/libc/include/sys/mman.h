@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #ifndef P9_MMAN_H
 #define P9_MMAN_H
+#define MAP_SHARED 1
 #include <p9libc.h>
 #define PROT_READ 1
 #define PROT_WRITE 2

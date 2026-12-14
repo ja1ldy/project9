@@ -149,7 +149,7 @@ $(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/incl
 $(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h lib/libc/include/sys/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $@
-$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o ctype.o convert.o env.o dirent.o getopt.o setjmp.o format.o misc.o path.o accounts.o resource.o streams.o vector.o calendar.o)
+$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o ctype.o convert.o env.o dirent.o getopt.o setjmp.o format.o misc.o path.o accounts.o resource.o streams.o vector.o calendar.o scan.o exec.o)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $^
 $(BUILD)/root/usr/libexec/p9-proctest: tests/procguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
@@ -401,3 +401,5 @@ $(BUILD)/calendar-test: tests/calendar.c lib/libc/calendar.c
 check-calendar: $(BUILD)/calendar-test
 	$(BUILD)/calendar-test
 check: check-calendar
+
+include usr/x11/build.mk

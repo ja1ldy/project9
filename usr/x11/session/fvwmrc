@@ -1,0 +1,21 @@
+# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
+
+ExecUseSHELL /bin/ksh
+DeskTopSize 1x1
+WindowFont fixed
+IconFont fixed
+Style "*" ClickToFocus, BorderWidth 4, HandleWidth 5
+
+AddToFunc "InitFunction" "I" Exec exec /usr/X11/bin/xbase-client
+
+AddToMenu "Project9" "Project9" Title
++ "&X11 test window" Exec exec /usr/X11/bin/xbase-client
++ "" Nop
++ "&End X session" Quit
+
+Mouse 1 R A Menu Project9
+Mouse 1 T A Move
+Mouse 1 S A Resize
+Mouse 1 1 A Close
+Mouse 3 T A Iconify
+Key F12 A C Menu Project9

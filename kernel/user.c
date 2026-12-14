@@ -365,6 +365,12 @@ int user_syscall(struct syscall_frame *f) {
     case P9_SYS_UMASK:
         if(!scheduling){f->rax=(uint64_t)-22;break;}
         {unsigned old=procs[current_slot].umask;procs[current_slot].umask=(unsigned)f->rdi&0777;f->rax=old;}break;
+    case P9_SYS_FIONREAD: {
+        unsigned id=descriptor(f->rdi);if(!id){f->rax=(uint64_t)-9;break;}
+        if(!is_socket(id)||sockets[id-SOCK_BASE].state!=SOCK_CONNECTED||sockets[id-SOCK_BASE].tty_role){f->rax=(uint64_t)-25;break;}
+        if(!user_access(f->rsi,sizeof(int),PTE_W)){f->rax=(uint64_t)-14;break;}
+        *(int *)(uintptr_t)f->rsi=(int)sockets[id-SOCK_BASE].count;f->rax=0;break;
+    }
     case P9_SYS_TTYNAME: {
         unsigned id=descriptor(f->rdi);if(!id){f->rax=(uint64_t)-9;break;}
         if(id>=4&&dev_kind(id)!=DEV_TTY){f->rax=(uint64_t)-25;break;}
@@ -838,6 +844,7 @@ int user_syscall(struct syscall_frame *f) {
 }
 int user_fault(const uint64_t *f) {
     if(!active || (f[3]&3)!=3 || f[0]==2 || f[0]==8 || f[0]==18) return 0;
+    if(scheduling) klog("user: pid %u exception %u at %p",current_pid,(unsigned)f[0],(uint64_t)f[2]);
     fault_vector=(unsigned)f[0];exited=0;return 1;
 }
 int user_test(struct pmm *p,uint32_t flags) {
@@ -872,7 +879,7 @@ int user_test(struct pmm *p,uint32_t flags) {
 
 /* bounded staging mapping, never executable or visible to ring 3 */
 #define IMAGE_VA (VM_BASE+0x2000000)
-#define IMAGE_PAGES 256u
+#define IMAGE_PAGES 512u
 static int disk_prepare(struct pmm *p,const char *path,struct user_image *im) {
     struct fsnode n;if(!fs_resolve(&rootfs,path,&n,1) || (n.mode&FS_TYPE)!=FS_REG || !(n.mode&0111) || !n.size || n.size>IMAGE_PAGES*PAGE_SIZE) return 0;
     uint64_t pages[IMAGE_PAGES];unsigned count=0;int ok=0;
