@@ -10,7 +10,12 @@ static unsigned calls;
 static int read_sector(void *arg,uint64_t lba,uint8_t *out) {
     (void)arg;assert(lba<SECTORS);++calls;memcpy(out,disk+lba*512,512);return 1;
 }
-static struct blockdev dev={SECTORS,read_sector,0};
+static unsigned writes,flushes,fail_write;
+static int write_sector(void *arg,uint64_t lba,const uint8_t *in) {
+    (void)arg;assert(lba<SECTORS);++writes;if(fail_write)return 0;memcpy(disk+lba*512,in,512);return 1;
+}
+static int flush_sector(void *arg){(void)arg;++flushes;return 1;}
+static struct blockdev dev={SECTORS,read_sector,0,write_sector,flush_sector};
 static void w16(uint8_t *p,unsigned n) {p[0]=n;p[1]=n>>8;}
 static void w32(uint8_t *p,uint32_t n) {w16(p,n);w16(p+2,n>>16);}
 static void w64(uint8_t *p,uint64_t n) {w32(p,n);w32(p+4,n>>32);}
@@ -59,15 +64,32 @@ static void common(unsigned type) {
     assert(fs_lookup(&f,"/hello",&n));n.ptr[0]=SECTORS;assert(!fs_read(&f,&n,0,buf,1));
     assert(fs_lookup(&f,"/",&n));w16(disk+(uint64_t)n.ptr[0]*f.frag+4,0);block_reset();off=0;assert(fs_next(&f,&n,&off,&d)==-1);
 }
+static void overwrite(void) {
+    make_ufs();struct volume v={&dev,0,SECTORS};struct filesystem f;struct fsnode n;char b[8];
+    assert(ufs_mount(&f,&v) && fs_lookup(&f,"/hello",&n));
+    writes=0;assert(!fs_write(&f,&n,0,"X",1) && !writes);f.writable=1;
+    assert(!fs_write(&f,&n,6,"X",1) && !writes);
+    assert(fs_write(&f,&n,1,"ABC",3) && writes==1 && fs_read(&f,&n,0,b,6) && !memcmp(b,"hABCo\n",6));
+    assert(fs_lookup(&f,"/large",&n));writes=0;assert(!fs_write(&f,&n,0,"X",1) && !writes);
+    assert(fs_write(&f,&n,12*4096,"X",1) && fs_read(&f,&n,12*4096,b,8) && !memcmp(b,"Xndirect",8));
+    assert(fs_lookup(&f,"/",&n));assert(!fs_write(&f,&n,0,"X",1));
+    assert(fs_lookup(&f,"/hello",&n));n.mode|=0111;assert(!fs_write(&f,&n,0,"X",1));
+    assert(volume_write(&v,510,"abcd",4) && volume_read(&v,510,b,4) && !memcmp(b,"abcd",4));
+    assert(!volume_write(&v,SECTORS*512-1,"ab",2));fail_write=1;assert(!volume_write(&v,510,"XX",2));fail_write=0;
+    assert(volume_read(&v,510,b,4) && !memcmp(b,"abcd",4));assert(volume_flush(&v) && flushes==1);
+    make_ext();assert(ext2_mount(&f,&v) && fs_lookup(&f,"/hello",&n));f.writable=1;assert(!fs_write(&f,&n,0,"X",1));
+    puts("storage: opt-in ufs1 overwrite, cache invalidation, flush, bounds, sparse and read-only rejection PASS");
+}
 static int file_read(void *arg,uint64_t lba,uint8_t *out) {FILE *f=arg;return lba<=0x3fffff && !fseek(f,(long)(lba*512),SEEK_SET) && fread(out,1,512,f)==512;}
 int main(int argc,char **argv) {
-    if(argc==2) {
+    if(argc==2 || argc==4) {
         FILE *fp=fopen(argv[1],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
-        struct blockdev file={(uint64_t)size/512,file_read,fp};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char text[6];
-        assert(fs_mount(&f,&v));assert(fs_lookup(&f,"/hello",&n) && n.size==6 && fs_read(&f,&n,0,text,6) && !memcmp(text,"hello\n",6));
+        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char text[6];
+        assert(fs_mount(&f,&v));assert(fs_lookup(&f,argc==4?argv[2]:"/hello",&n) && n.size==6 && fs_read(&f,&n,0,text,6));
+        if(argc==4){assert(strlen(argv[3])==5 && !memcmp(text,argv[3],5) && text[5]=='\n');puts("persistent disk contents PASS");}else assert(!memcmp(text,"hello\n",6));
         printf("external %s image: mount and /hello read PASS\n",f.type==FS_UFS1?"ufs1":"ext2");fclose(fp);return 0;
     }
-    partitions();
+    partitions();overwrite();memset(disk,0,sizeof(disk));block_reset();
     struct volume v={&dev,0,SECTORS};uint8_t out[16];
     calls=0;assert(volume_read(&v,510,out,4) && calls==2);assert(volume_read(&v,512,out,2) && calls==2);assert(!volume_read(&v,sizeof(disk)-1,out,2));
     disk[510]=0x55;disk[511]=0xaa;disk[450]=0xa5;w32(disk+454,32);w32(disk+458,100);block_reset();unsigned type;assert(mbr_volume(&dev,0,&v,&type) && type==0xa5 && v.first==32 && v.count==100);w32(disk+458,SECTORS);block_reset();assert(!mbr_volume(&dev,0,&v,&type));

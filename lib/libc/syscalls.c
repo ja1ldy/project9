@@ -28,3 +28,5 @@ off_t lseek(int fd,off_t o,int w){return call(P9_SYS_LSEEK,fd,o,w);}
 int chdir(const char *p){return (int)call(P9_SYS_CHDIR,PTR(p),0,0);}
 char *getcwd(char *b,size_t n){return call(P9_SYS_GETCWD,PTR(b),(long)n,0)<0?0:b;}
 int isatty(int f){long r=call(P9_SYS_ISATTY,f,0,0);if(r==0)errno=25;return r>0;}
+void sync(void){(void)call(P9_SYS_SYNC,0,0,0);}
+int fsync(int fd){return (int)call(P9_SYS_FSYNC,fd,0,0);}

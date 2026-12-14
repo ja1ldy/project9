@@ -39,6 +39,22 @@ int fs_read(const struct filesystem *f,const struct fsnode *n,uint64_t off,void 
     }
     return 1;
 }
+/* existing allocated data only, no allocation or metadata changes */
+int fs_write(const struct filesystem *f,const struct fsnode *n,uint64_t off,const void *buf,size_t len) {
+    if(f->type!=FS_UFS1 || !f->writable || (n->mode&FS_TYPE)!=FS_REG || !(n->mode&0222) || (n->mode&0111) || off>n->size || len>n->size-off)return 0;
+    /* validate the complete range before touching the disk */
+    for(unsigned pass=0;pass<2;++pass) {
+        uint64_t pos=off;size_t left=len;const uint8_t *src=buf;
+        while(left) {
+            uint64_t lbn=pos/f->block;size_t at=pos%f->block,take=f->block-at;if(take>left)take=left;
+            uint32_t p;uint64_t need=n->size-lbn*f->block;if(need>f->block)need=f->block;
+            if(!data_pointer(f,n,lbn,&p) || !p || p>=f->blocks || (uint64_t)at+take>(f->blocks-p)*f->frag || p%f->frags+(need+f->frag-1)/f->frag>f->frags)return 0;
+            if(pass && !volume_write(&f->vol,(uint64_t)p*f->frag+at,src,take))return 0;
+            pos+=take;src+=take;left-=take;
+        }
+    }
+    return 1;
+}
 /* 1 entry, 0 eof, -1 malformed or io failure */
 int fs_next(const struct filesystem *f,const struct fsnode *n,uint64_t *off,struct fsdent *d) {
     if((n->mode&FS_TYPE)!=FS_DIR || *off>n->size) return -1;

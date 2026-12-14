@@ -7,12 +7,16 @@ struct blockdev {
     uint64_t sectors;
     int (*read)(void *,uint64_t,uint8_t *);
     void *arg;
+    int (*write)(void *,uint64_t,const uint8_t *);
+    int (*flush)(void *);
 };
 struct volume { const struct blockdev *dev; uint64_t first,count; };
 uint16_t disk16(const uint8_t *);
 uint32_t disk32(const uint8_t *);
 uint64_t disk64(const uint8_t *);
 int volume_read(const struct volume *,uint64_t,void *,size_t);
+int volume_write(const struct volume *,uint64_t,const void *,size_t);
+int volume_flush(const struct volume *);
 void block_reset(void);
 int mbr_volume(const struct blockdev *,unsigned,struct volume *,unsigned *);
 unsigned gpt_partitions(const struct blockdev *,struct volume *,unsigned);
@@ -24,7 +28,7 @@ unsigned bsd_partitions(const struct volume *,struct volume *,unsigned);
 #define FS_TYPE 0170000u
 struct filesystem {
     struct volume vol;
-    unsigned type;
+    unsigned type,writable;
     uint32_t block,frag,frags,groups,ipg,fpg,iblk,cgo,mask,root;
     uint32_t inode_size,first_data;
     uint64_t blocks;
@@ -38,6 +42,7 @@ int ext2_inode(const struct filesystem *,uint32_t,struct fsnode *);
 int fs_mount(struct filesystem *,const struct volume *);
 int fs_inode(const struct filesystem *,uint32_t,struct fsnode *);
 int fs_read(const struct filesystem *,const struct fsnode *,uint64_t,void *,size_t);
+int fs_write(const struct filesystem *,const struct fsnode *,uint64_t,const void *,size_t);
 int fs_next(const struct filesystem *,const struct fsnode *,uint64_t *,struct fsdent *);
 int fs_lookup(const struct filesystem *,const char *,struct fsnode *);
 struct pmm;

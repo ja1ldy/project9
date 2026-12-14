@@ -4,9 +4,10 @@
 #define ATA_DATA 0x1f0
 #define ATA_STATUS 0x1f7
 #define ATA_ALT 0x3f6
-struct ata_disk {struct blockdev dev;unsigned unit,lba48;char model[41];};
+struct ata_disk {struct blockdev dev;unsigned unit,lba48,flushop;char model[41];};
 static struct ata_disk disks[2];
 static uint16_t in16(uint16_t port) {uint16_t v;__asm__ volatile("inw %1,%0":"=a"(v):"Nd"(port));return v;}
+static void out16(uint16_t port,uint16_t v) {__asm__ volatile("outw %0,%1"::"a"(v),"Nd"(port));}
 static void pause400(void) {for(unsigned i=0;i<4;++i) (void)in8(ATA_ALT);}
 static int ready(unsigned drq) {
     for(unsigned i=0;i<1000000;++i) {
@@ -38,6 +39,22 @@ static int ata_read(void *arg,uint64_t lba,uint8_t *out) {
     for(unsigned i=0;i<256;++i) {uint16_t v=in16(ATA_DATA);out[i*2]=v;out[i*2+1]=v>>8;}
     pause400();return ready(0) && idle();
 }
+static int ata_write(void *arg,uint64_t lba,const uint8_t *in) {
+    struct ata_disk *d=arg;if(lba>=d->dev.sectors || !d->flushop)return 0;
+    unsigned ext=lba>=UINT64_C(0x10000000);if(ext && !d->lba48)return 0;
+    out8(0x1f6,(uint8_t)(0xe0|(d->unit<<4)|(ext?0:((lba>>24)&15))));pause400();
+    if(!idle())return 0;
+    if(ext){out8(0x1f2,0);out8(0x1f3,lba>>24);out8(0x1f4,lba>>32);out8(0x1f5,lba>>40);}
+    out8(0x1f2,1);out8(0x1f3,lba);out8(0x1f4,lba>>8);out8(0x1f5,lba>>16);
+    out8(ATA_STATUS,ext?0x34:0x30);pause400();if(!ready(1))return 0;
+    for(unsigned i=0;i<256;++i)out16(ATA_DATA,(uint16_t)(in[2*i]|(uint16_t)in[2*i+1]<<8));
+    pause400();return ready(0) && idle();
+}
+static int ata_flush(void *arg) {
+    struct ata_disk *d=arg;if(!d->flushop)return 0;
+    out8(0x1f6,(uint8_t)(0xe0|(d->unit<<4)));pause400();if(!idle())return 0;
+    out8(ATA_STATUS,d->flushop);pause400();return ready(0) && idle();
+}
 static int identify(struct ata_disk *d,unsigned unit) {
     uint16_t w[256];d->unit=unit;
     out8(ATA_ALT,2);out8(0x1f6,0xa0|(unit<<4));pause400();
@@ -55,7 +72,8 @@ static int identify(struct ata_disk *d,unsigned unit) {
     if(!sectors || (!d->lba48 && sectors>UINT64_C(0x10000000))) return 0;
     for(unsigned i=0;i<20;++i) {d->model[2*i]=w[27+i]>>8;d->model[2*i+1]=w[27+i];}
     d->model[40]=0;for(unsigned i=40;i && d->model[i-1]==' ';--i) d->model[i-1]=0;
-    d->dev=(struct blockdev){sectors,ata_read,d};return 1;
+    d->flushop=(w[83]&0xc000)==0x4000?(d->lba48 && (w[83]&0x2000)?0xea:(w[83]&0x1000)?0xe7:0):0;
+    d->dev=(struct blockdev){sectors,ata_read,d,d->flushop?ata_write:0,d->flushop?ata_flush:0};return 1;
 }
 /* only compatibility-mode primary ide with io decoding enabled */
 int ata_compat;

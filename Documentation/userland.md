@@ -30,21 +30,37 @@ make smoke-root tests ata
 
 make smoke-ahci tests sata
 
-both run p9-fdtest and p9-proctest
+both run p9-fdtest p9-proctest and p9-libctest
 
 procguest checks fork isolation exec rollback wait pipe eof timer preemption and device access
+
+## libc and shell
+
+libc provides a private 32 kib arena with malloc free calloc realloc and basic strings and character io
+
+standard header names expose the implemented subset only
+
+one two command pipeline is supported using fork execve and waitpid
+
+separate operators with spaces such as echo hello | cat
+
+input redirection reads existing files and output redirection is limited to console tty and null devices
+
+regular output redirection requires file truncation and is not implemented
 
 ## limits
 
 experimental kernel and libc not a complete posix implementation
 
-filesystems remain read only
+normal filesystems remain read only
+
+see storage.md for experimental ufs1 overwrites
 
 secondary processors remain idle
 
 blocking syscalls yield and retry rather than sleep on wait queues
 
-no user accounts signal handlers job control pipe syntax or native pksh yet
+no user accounts signal handlers job control or native pksh yet
 
 poweroff and reboot are limited to recognized qemu acpi platforms
 

@@ -67,7 +67,7 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
 run: all rootfs
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
@@ -100,7 +100,7 @@ check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
 
-BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill
+BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync
 ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
 $(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
@@ -143,9 +143,12 @@ AR := $(TOOLPREFIX)ar
 $(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h include/syscall.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Ilib/libc/include -c $< -o $@
-$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o
+$(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h)
 	@mkdir -p $(@D)
-	$(AR) rcs $@ $<
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $@
+$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o)
+	@mkdir -p $(@D)
+	$(AR) rcs $@ $^
 $(BUILD)/root/usr/libexec/p9-proctest: tests/procguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Ilib/libc/include -c $< -o $(BUILD)/user/procguest.o
@@ -154,7 +157,11 @@ root-tree: $(BUILD)/root/usr/libexec/p9-proctest
 $(BUILD)/root/usr/include/p9libc.h: lib/libc/include/p9libc.h
 	@mkdir -p $(@D)
 	cp $< $@
-root-tree: $(BUILD)/root/usr/include/p9libc.h
+LIBC_HEADERS = $(wildcard lib/libc/include/*.h lib/libc/include/sys/*.h)
+$(BUILD)/root/usr/include/%.h: lib/libc/include/%.h
+	@mkdir -p $(@D)
+	cp $< $@
+root-tree: $(patsubst lib/libc/include/%,$(BUILD)/root/usr/include/%,$(LIBC_HEADERS))
 $(BUILD)/devfs-test: tests/devfs.c fs/devfs/devfs.c include/devfs.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/devfs.c fs/devfs/devfs.c -o $@
@@ -162,3 +169,37 @@ $(BUILD)/devfs-test: tests/devfs.c fs/devfs/devfs.c include/devfs.h
 check-devfs: $(BUILD)/devfs-test
 	$(BUILD)/devfs-test
 check: check-devfs
+
+$(BUILD)/root/usr/libexec/p9-libctest: tests/libcguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/libcguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/libcguest.o $(BUILD)/root/usr/lib/libc.a
+$(BUILD)/root/usr/libexec/p9-writetest: tests/writeguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/writeguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/writeguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest
+
+.PHONY: rootfs-rw smoke-write smoke-write-ahci
+rootfs-rw: root-tree
+	rm -rf $(BUILD)/root-rw
+	cp -a $(BUILD)/root $(BUILD)/root-rw
+	printf 'p9-rw\n' > $(BUILD)/root-rw/.p9-rw
+	printf 'hello\n' > $(BUILD)/root-rw/tmp/write-test
+	makefs -t ffs -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-rw.img $(BUILD)/root-rw
+smoke-write: all rootfs-rw $(BUILD)/storage-test
+	P9_ROOT_IMAGE=$(BUILD)/rootfs-rw.img P9_WRITE_TEST=1 $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+	$(BUILD)/storage-test $(BUILD)/rootfs-rw.img /tmp/write-test hXYZo
+smoke-write-ahci: all rootfs-rw $(BUILD)/storage-test
+	P9_AHCI=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-rw.img P9_WRITE_TEST=1 $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+	$(BUILD)/storage-test $(BUILD)/rootfs-rw.img /tmp/write-test hXYZo
+
+$(BUILD)/alloc-host.o: lib/libc/alloc.c lib/libc/include/p9libc.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -iquote lib/libc/include -Dmalloc=p9_malloc -Dcalloc=p9_calloc -Drealloc=p9_realloc -Dfree=p9_free -Derrno=p9_errno -c $< -o $@
+$(BUILD)/alloc-test: tests/alloc.c $(BUILD)/alloc-host.o
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror $^ -o $@
+.PHONY: check-alloc
+check-alloc: $(BUILD)/alloc-test
+	$(BUILD)/alloc-test
+check: check-alloc

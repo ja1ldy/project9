@@ -7,6 +7,12 @@ typedef int pid_t;
 typedef long ssize_t;
 typedef long off_t;
 extern int errno;
+#define EIO 5
+#define ENOMEM 12
+#define EACCES 13
+#define EINVAL 22
+#define ENOSPC 28
+#define EROFS 30
 #define EBADF 9
 #define ECHILD 10
 #define ENOEXEC 8
@@ -42,4 +48,6 @@ off_t lseek(int,off_t,int);
 int chdir(const char *);
 char *getcwd(char *,size_t);
 int isatty(int);
+void sync(void);
+int fsync(int);
 #endif

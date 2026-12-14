@@ -1,6 +1,6 @@
 # storage
 
-ufs1 is the preferred read only root filesystem with ext2 as a fallback
+ufs1 is the preferred root filesystem with ext2 as a read only fallback
 
 legacy ide uses pio and the ahci driver uses polled dma for sata disks
 
@@ -21,13 +21,33 @@ rootfs needs makefs on the host and creates a disposable ufs1 filesystem in buil
 
 use make run to boot with the root disk attached
 
+## experimental writes
+
+make smoke-write tests ata writes and make smoke-write-ahci tests sata writes
+
+these create a separate disposable build/rootfs-rw.img with an opt in marker and an allocated test file
+
+only recognized qemu systems mount the marked ufs1 image in experimental overwrite mode
+
+writes use pio or polled dma and the sector cache is invalidated on every write
+
+sync and fsync issue a hardware flush and power commands flush before shutdown
+
+only allocated data in existing non executable writable regular files may be overwritten within their current length
+
+no allocation truncation creation unlink rename chmod or timestamp updates yet
+
+an io error during a multi sector write can leave a partial overwrite
+
+never add the opt in marker to a real disk or an untrusted image
+
 ## limits
 
-storage is read only and uses 512 byte logical sectors
+normal storage mounts read only and uses 512 byte logical sectors
 
 ahci supports one controller and up to four sata devices with one outstanding command per device
 
-no ncq hotplug atapi filesystem writes ufs2 symlinks or full unix permission enforcement yet
+no ncq hotplug atapi ufs2 symlinks or full unix permission enforcement yet
 
 gpt uses the primary header and 128 byte entries with at most 128 partitions
 

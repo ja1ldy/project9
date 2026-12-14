@@ -25,7 +25,7 @@ static unsigned current_pid,boot_mode;
 static unsigned dev_kind(unsigned id){return id>=DEV_BASE?DEV_BASE+((id-DEV_BASE)/3)*3:0;}
 static unsigned dev_mode(unsigned id){return (id-DEV_BASE)%3;}
 #define DESC_MAX 16u
-struct openfile {struct fsnode node;uint64_t offset;unsigned devdir;};
+struct openfile {struct fsnode node;uint64_t offset;unsigned devdir,access;};
 static struct openfile files[FD_MAX];
 static unsigned char desc[DESC_MAX];
 static unsigned next_pid,ppid,current_slot,scheduling;
@@ -186,12 +186,23 @@ int user_syscall(struct syscall_frame *f) {
         pipes[j].count=pipes[j].head=0;desc[r]=PIPE_BASE+2*j;desc[w]=PIPE_BASE+2*j+1;
         uint32_t *out=(void *)(uintptr_t)f->rdi;out[0]=r;out[1]=w;f->rax=0;break;
     }
+    case P9_SYS_SYNC: case P9_SYS_FSYNC: {
+        if(f->rax==P9_SYS_FSYNC){unsigned id=descriptor(f->rdi);if(id<4 || id>=PIPE_BASE || files[id-4].devdir){f->rax=(uint64_t)-9;break;}}
+        f->rax=(!rootfs.writable || volume_flush(&rootfs.vol))?0:(uint64_t)-5;break;
+    }
     case P9_SYS_WRITE: {
         unsigned id=descriptor(f->rdi);
-        if(!id || (id!=2 && id!=3 && !(id>=DEV_BASE && dev_mode(id)!=0) && !(id>=PIPE_BASE && id<DEV_BASE && (id-PIPE_BASE)%2))){f->rax=(uint64_t)-9;break;}
+        if(!id || (id!=2 && id!=3 && !(id>=4 && id<PIPE_BASE && files[id-4].access!=0) && !(id>=DEV_BASE && dev_mode(id)!=0) && !(id>=PIPE_BASE && id<DEV_BASE && (id-PIPE_BASE)%2))){f->rax=(uint64_t)-9;break;}
         if(f->rdx>1024){f->rax=(uint64_t)-22;break;}
         if(!user_access(f->rsi,f->rdx,0)){f->rax=(uint64_t)-14;break;}
         if(!f->rdx){f->rax=0;break;}
+        if(id>=4 && id<PIPE_BASE){
+            struct openfile *of=&files[id-4];
+            if(!rootfs.writable){f->rax=(uint64_t)-30;break;}
+            if(of->offset>of->node.size || f->rdx>of->node.size-of->offset){f->rax=(uint64_t)-28;break;}
+            if(!fs_write(&rootfs,&of->node,of->offset,(const void *)(uintptr_t)f->rsi,(size_t)f->rdx)){f->rax=(uint64_t)-5;break;}
+            of->offset+=f->rdx;f->rax=f->rdx;break;
+        }
         if(id>=PIPE_BASE && id<DEV_BASE){
             if(!busy(id-1)){f->rax=(uint64_t)-32;break;}
             struct pipebuf *b=&pipes[(id-PIPE_BASE)/2];unsigned n=sizeof(b->data)-b->count;
@@ -212,13 +223,14 @@ int user_syscall(struct syscall_frame *f) {
         if(fd==DESC_MAX){f->rax=(uint64_t)-24;break;}
         unsigned kind=devfs_lookup(path),dev=kind==DEV_NULL_NODE?DEV_NULL:kind==DEV_ZERO_NODE?DEV_ZERO:kind==DEV_CONSOLE_NODE?DEV_TTY:0;
         if(dev){desc[fd]=dev+(unsigned)f->rsi;f->rax=fd;break;}
-        if(f->rsi){f->rax=(uint64_t)-30;break;}
+        if(f->rsi && !rootfs.writable){f->rax=(uint64_t)-30;break;}
         while(id<FD_MAX+4 && busy(id)) ++id;
         if(fd==DESC_MAX || id==FD_MAX+4) {f->rax=(uint64_t)-24;break;}
         struct fsnode node;
         if(kind==DEV_DIR)node=(struct fsnode){.mode=FS_DIR|0555,.ino=UINT32_MAX};
         else if(!fs_lookup(&rootfs,path,&node) || ((node.mode&FS_TYPE)!=FS_REG && (node.mode&FS_TYPE)!=FS_DIR)){f->rax=(uint64_t)-2;break;}
-        files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
+        if(f->rsi && ((node.mode&FS_TYPE)!=FS_REG || !(node.mode&0222) || (node.mode&0111))){f->rax=(uint64_t)-13;break;}
+        files[id-4].access=(unsigned)f->rsi;files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
     }
     case P9_SYS_RUN: case P9_SYS_EXECVE: {
         if(!scheduling || (f->rax==P9_SYS_RUN && empty_proc()==P9_PROC_MAX)) {f->rax=(uint64_t)-11;break;}
@@ -292,6 +304,7 @@ int user_syscall(struct syscall_frame *f) {
         if(id==1 || dev_kind(id)==DEV_TTY) {int c=scheduling?console_trygetchar():console_getchar();if(c<0)return defer(f,1);*(volatile uint8_t *)(uintptr_t)f->rsi=(uint8_t)c;f->rax=1;break;}
         {
             unsigned fd=descriptor(f->rdi)-4;struct fsnode *n=&files[fd].node;
+            if(files[fd].access==1){f->rax=(uint64_t)-9;break;}
             if((n->mode&FS_TYPE)!=FS_REG) {f->rax=(uint64_t)-21;break;}
             uint64_t count=n->size-files[fd].offset;if(count>f->rdx) count=f->rdx;
             if(!fs_read(&rootfs,n,files[fd].offset,(void *)(uintptr_t)f->rsi,(size_t)count)) {f->rax=(uint64_t)-5;break;}

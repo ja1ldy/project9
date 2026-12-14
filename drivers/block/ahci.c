@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
 #include "storage.h"
-/* polled, read-only, single command slot, 512 byte logical sectors */
+/* polled, single command slot, 512 byte logical sectors */
 #define AHCI_VA (VM_BASE+0x3000000)
 #define DMA_VA (AHCI_VA+0x10000)
 #define PORT_MAX 4u
-struct sata {struct blockdev dev;volatile uint32_t *r;volatile uint8_t *mem;uint64_t pa;unsigned lba48,online;};
+struct sata {struct blockdev dev;volatile uint32_t *r;volatile uint8_t *mem;uint64_t pa;unsigned lba48,online,flushop;};
 static struct sata ports[PORT_MAX];
 extern uint64_t pci_ahci_bar(void);
 static int wait_clear(volatile uint32_t *r,uint32_t mask) {
@@ -25,24 +25,31 @@ static int wait_signature(volatile uint32_t *r) {
 static int stop(volatile uint32_t *r) {r[6]&=~1u;if(!wait_clear(r+6,1u<<15))return 0;r[6]&=~16u;return wait_clear(r+6,1u<<14);}
 static void fence(void) {__asm__ volatile("mfence":::"memory");}
 static int command(struct sata *d,unsigned op,uint64_t lba,int ext) {
+    unsigned writing=op==0x35 || op==0xca,flush=op==0xe7 || op==0xea;
     volatile uint32_t *r=d->r;volatile uint8_t *m=d->mem;
     if(!d->online || !wait_clear(r+8,0x88) || r[13] || r[14])return 0;
     for(unsigned i=0;i<32;++i)m[i]=0;
     for(unsigned i=0x500;i<0x600;++i)m[i]=0;
     volatile uint32_t *cl=(volatile uint32_t *)(void *)m,*ct=(volatile uint32_t *)(void *)(m+0x500);
-    cl[0]=5|(1u<<16);cl[2]=(uint32_t)(d->pa+0x500);cl[3]=0;
+    cl[0]=5|(writing?1u<<6:0)|(flush?0:1u<<16);cl[2]=(uint32_t)(d->pa+0x500);cl[3]=0;
     ct[32]=(uint32_t)(d->pa+0x800);ct[33]=0;ct[35]=511;
     volatile uint8_t *fis=m+0x500;fis[0]=0x27;fis[1]=0x80;fis[2]=op;
-    if(op!=0xec) {fis[4]=lba;fis[5]=lba>>8;fis[6]=lba>>16;fis[7]=0x40|(ext?0:(lba>>24)&15);if(ext) {fis[8]=lba>>24;fis[9]=lba>>32;fis[10]=lba>>40;}fis[12]=1;}
+    if(op!=0xec && !flush) {fis[4]=lba;fis[5]=lba>>8;fis[6]=lba>>16;fis[7]=0x40|(ext?0:(lba>>24)&15);if(ext) {fis[8]=lba>>24;fis[9]=lba>>32;fis[10]=lba>>40;}fis[12]=1;}
     r[4]=~0u;r[12]=~0u;fence();r[14]=1;
     if(!wait_clear(r+14,1) || (r[4]&0x7d000000u) || (r[8]&0x21)) {d->online=0;(void)stop(r);return 0;}
-    fence();if(cl[1]!=512) {d->online=0;(void)stop(r);return 0;}return 1;
+    fence();if(cl[1]!=(flush?0u:512u)) {d->online=0;(void)stop(r);return 0;}return 1;
 }
 static int sata_read(void *arg,uint64_t lba,uint8_t *out) {
     struct sata *d=arg;if(lba>=d->dev.sectors || !command(d,d->lba48?0x25:0xc8,lba,d->lba48))return 0;
     for(unsigned i=0;i<512;++i)out[i]=d->mem[0x800+i];
     return 1;
 }
+static int sata_write(void *arg,uint64_t lba,const uint8_t *in) {
+    struct sata *d=arg;if(!d->online || !d->flushop || lba>=d->dev.sectors)return 0;
+    for(unsigned i=0;i<512;++i)d->mem[0x800+i]=in[i];
+    return command(d,d->lba48?0x35:0xca,lba,d->lba48);
+}
+static int sata_flush(void *arg) {struct sata *d=arg;return d->flushop && command(d,d->flushop,0,0);}
 static uint16_t word(struct sata *d,unsigned i) {return d->mem[0x800+i*2]|(uint16_t)d->mem[0x801+i*2]<<8;}
 unsigned ahci_probe(struct pmm *p,const struct blockdev **out,unsigned cap) {
     uint64_t bar=pci_ahci_bar();if(!bar)return 0;
@@ -79,7 +86,8 @@ unsigned ahci_probe(struct pmm *p,const struct blockdev **out,unsigned cap) {
         if(d->lba48)for(unsigned j=0;j<4;++j)sectors|=(uint64_t)word(d,100+j)<<(16*j);
         else sectors=word(d,60)|(uint32_t)word(d,61)<<16;
         if(!sectors || sectors>(d->lba48?UINT64_C(0x1000000000000):UINT64_C(0x10000000))) {goto reject;}
-        d->dev=(struct blockdev){sectors,sata_read,d};out[count]=&d->dev;klog("sd%u at ahci0 port %u: %q MiB, dma",count,i,sectors/2048);++count;
+        uint16_t features=word(d,83);d->flushop=(features&0xc000)==0x4000?(d->lba48 && (features&0x2000)?0xea:(features&0x1000)?0xe7:0):0;
+        d->dev=(struct blockdev){sectors,sata_read,d,d->flushop?sata_write:0,d->flushop?sata_flush:0};out[count]=&d->dev;klog("sd%u at ahci0 port %u: %q MiB, dma",count,i,sectors/2048);++count;
         continue;
  reject:
         d->online=0;

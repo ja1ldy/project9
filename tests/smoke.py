@@ -6,10 +6,13 @@ if not qemu:
     sys.exit('SKIP: qemu-system-x86_64 not installed')
 args=[qemu, '-m','512','-smp','2','-display','none','-monitor','none','-serial','stdio','-no-reboot','-no-shutdown','-drive',f'file={sys.argv[1]},format=raw,if=ide,index=0,snapshot=on']
 root=os.environ.get('P9_ROOT_IMAGE')
+write_test=os.environ.get("P9_WRITE_TEST")=="1"
+snapshot="off" if write_test else "on"
+if write_test and (not root or os.path.basename(root)!="rootfs-rw.img"):sys.exit("write test requires disposable rootfs-rw.img")
 if root and os.environ.get("P9_AHCI")=="1":
-    args += ["-device","ich9-ahci,id=ahci","-drive",f"file={root},format=raw,if=none,id=rootdisk,snapshot=on","-device","ide-hd,drive=rootdisk,bus=ahci.0"]
+    args += ["-device","ich9-ahci,id=ahci","-drive",f"file={root},format=raw,if=none,id=rootdisk,snapshot={snapshot}","-device","ide-hd,drive=rootdisk,bus=ahci.0"]
 elif root:
-    args += ['-drive',f'file={root},format=raw,if=ide,index=1,snapshot=on']
+    args += ['-drive',f'file={root},format=raw,if=ide,index=1,snapshot={snapshot}']
 p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 sel=selectors.DefaultSelector();sel.register(p.stdout,selectors.EVENT_READ)
 output=bytearray()
@@ -29,7 +32,7 @@ def send(line):
     return start
 try:
     await_marker(b'# ')
-    assert b'Project9/amd64 0.9a\r\n# ' in output
+    assert b'Project9/amd64 0.10a\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
@@ -41,8 +44,15 @@ try:
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         for line,marker in ((b'ls /dev\r',b'\r\ntty\r\n'),(b'ps\r',b'pid ppid state\r\n'),(b'/usr/libexec/p9-proctest\r',b'procguest: fork exec wait pipe isolation preemption signal and devfs PASS\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.9a\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.9a\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'/usr/libexec/p9-libctest\r');await_marker(b'libcguest: allocation coalescing overflow strings and stdio PASS\r\n',start);await_marker(b'# ',start)
+        for line,marker in ((b'echo pipeline | cat\r',b'\r\npipeline\r\n'),(b'cat < /hello\r',b'\r\nhello\r\n'),(b'echo hidden > /dev/null\r',b'\r\n# '),(b'echo bad > /hello\r',b'regular file truncation not supported\r\n')):
+            start=send(line);await_marker(marker,start);await_marker(b'# ',start)
+        if write_test:
+            assert b'experimental overwrite' in output
+            start=send(b'/usr/libexec/p9-writetest\r');await_marker(b'writeguest: overwrite permissions bounds and flush PASS\r\n',start);await_marker(b'# ',start)
+        else: assert b'read-only)' in output
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.10a\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.10a\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

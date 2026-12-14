@@ -25,5 +25,7 @@ int main(void) {
     input="echo Z\033[Dx\ncd /etc\npwd\nmissing\necho aborted\003\004";
     assert(shell_main()==0 && commands==4 && changed==1);assert(strstr(output,"missing: cannot execute\n") && strstr(output,"^C\n"));
     char longline[160];memset(longline,'a',150);memcpy(longline+150,"\n\004",3);input=longline;used=0;output[0]=0;assert(shell_main()==0 && strstr(output,"line too long\n"));
+    input="echo x > /hello\necho x |\n\004";used=0;output[0]=0;
+    assert(shell_main()==0 && strstr(output,"regular file truncation not supported") && strstr(output,"syntax error"));
     puts("shell: external dispatch, argv/env, cd, editing, cancellation, overflow and EOF PASS (mock syscall backend)");
 }
