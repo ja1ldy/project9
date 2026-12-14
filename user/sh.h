@@ -12,5 +12,4 @@ void number9(uint64_t);
 size_t strlen9(const char *);
 int equal9(const char *,const char *);
 int split9(char *,char **,size_t);
-int shell_main(void);
 #endif

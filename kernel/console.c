@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
 #include "fb.h"
+#include "term.h"
 #include <stdarg.h>
 #define COM 0x3f8
 static volatile uint16_t *const vga = (volatile uint16_t *)0xb8000;
 static unsigned row, col;
+static struct term term;
 static int serial;
 static uint64_t origin, hz, last;
 static uint64_t ticks(void) {
@@ -22,6 +24,13 @@ static void put(char c) {
     if (c == '\n') serial_char('\r');
     serial_char(c);
     if(fb_active()) {fb_put(c);return;}
+    int esc=term_byte(&term,(unsigned char)c);
+    if(esc) {
+        if(esc==1)return;
+        term_move(&term,c,&row,&col,25,80);
+        if(c=='J' || c=='K')for(unsigned y=0;y<25;++y)for(unsigned x=0;x<80;++x)if(term_erase(&term,c,y,x,row,col))vga[y*80+x]=0x0720;
+        goto cursor;
+    }
     if (c == '\b') { if (col) --col; else if (row) { --row; col=79; } }
     else if (c == '\r') col = 0;
     else if (c == '\n') { col = 0; ++row; }
@@ -31,6 +40,7 @@ static void put(char c) {
         for (unsigned i = 24*80; i < 25*80; ++i) vga[i] = 0x0720;
         row = 24;
     }
+ cursor:;
     unsigned pos = row*80+col;
     out8(0x3d4, 14); out8(0x3d5, (uint8_t)(pos>>8));
     out8(0x3d4, 15); out8(0x3d5, (uint8_t)pos);
@@ -109,7 +119,7 @@ void klog(const char *fmt, ...) {
 void console_write(const char *s,size_t n) {
     for(size_t i=0;i<n;++i) {
         unsigned char c=(unsigned char)s[i];
-        put(c==8 || c==10 || c==13 || (c>=32 && c<127)?(char)c: (c==9?' ':'?'));
+        put(c==8 || c==10 || c==13 || c==27 || (c>=32 && c<127)?(char)c: (c==9?' ':'?'));
     }
 }
 

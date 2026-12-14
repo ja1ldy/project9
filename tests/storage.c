@@ -13,6 +13,19 @@ static int read_sector(void *arg,uint64_t lba,uint8_t *out) {
 static struct blockdev dev={SECTORS,read_sector,0};
 static void w16(uint8_t *p,unsigned n) {p[0]=n;p[1]=n>>8;}
 static void w32(uint8_t *p,uint32_t n) {w16(p,n);w16(p+2,n>>16);}
+static void w64(uint8_t *p,uint64_t n) {w32(p,n);w32(p+4,n>>32);}
+static uint32_t crc32(const uint8_t *p,size_t n) {uint32_t c=~0u;while(n--) {c^=*p++;for(unsigned i=0;i<8;++i)c=(c>>1)^(0xedb88320u&-(c&1u));}return ~c;}
+static void partitions(void) {
+    memset(disk,0,sizeof(disk));block_reset();struct volume out[8],all={&dev,0,SECTORS};
+    uint8_t *h=disk+512,*e=disk+1024;memcpy(h,"EFI PART",8);w32(h+8,0x10000);w32(h+12,92);w64(h+24,1);w64(h+32,SECTORS-1);w64(h+40,34);w64(h+48,SECTORS-2);w64(h+72,2);w32(h+80,4);w32(h+84,128);
+    e[0]=1;w64(e+32,40);w64(e+40,99);w32(h+88,crc32(e,512));w32(h+16,crc32(h,92));
+    assert(gpt_partitions(&dev,out,8)==1 && out[0].first==40 && out[0].count==60);
+    e[10]^=1;block_reset();assert(!gpt_partitions(&dev,out,8));
+    memset(disk,0,sizeof(disk));block_reset();h=disk+512;w32(h,0x82564557);w32(h+132,0x82564557);w32(h+40,512);w16(h+114,1);w16(h+138,3);e=h+148;w32(e,50);w32(e+4,32);e[12]=7;w32(e+32,SECTORS);unsigned c=0;for(unsigned i=0;i<196;i+=2)c^=disk16(h+i);w16(h+136,c);
+    assert(bsd_partitions(&all,out,8)==1 && out[0].first==32 && out[0].count==50);
+    h[136]^=1;block_reset();assert(!bsd_partitions(&all,out,8));
+    memset(disk,0,sizeof(disk));block_reset();puts("partitions: gpt crc, bounds and bsd disklabel checksum PASS");
+}
 static void dir(uint8_t *p,unsigned ino,unsigned rec,const char *name,int ufs) {
     size_t len=strlen(name);w32(p,ino);w16(p+4,rec);p[ufs?7:6]=(uint8_t)len;memcpy(p+8,name,len);
 }
@@ -54,6 +67,7 @@ int main(int argc,char **argv) {
         assert(fs_mount(&f,&v));assert(fs_lookup(&f,"/hello",&n) && n.size==6 && fs_read(&f,&n,0,text,6) && !memcmp(text,"hello\n",6));
         printf("external %s image: mount and /hello read PASS\n",f.type==FS_UFS1?"ufs1":"ext2");fclose(fp);return 0;
     }
+    partitions();
     struct volume v={&dev,0,SECTORS};uint8_t out[16];
     calls=0;assert(volume_read(&v,510,out,4) && calls==2);assert(volume_read(&v,512,out,2) && calls==2);assert(!volume_read(&v,sizeof(disk)-1,out,2));
     disk[510]=0x55;disk[511]=0xaa;disk[450]=0xa5;w32(disk+454,32);w32(disk+458,100);block_reset();unsigned type;assert(mbr_volume(&dev,0,&v,&type) && type==0xa5 && v.first==32 && v.count==100);w32(disk+458,SECTORS);block_reset();assert(!mbr_volume(&dev,0,&v,&type));

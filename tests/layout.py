@@ -20,14 +20,14 @@ assert len(k) <= 256*512
 syms = {s[2]:int(s[0],16) for l in subprocess.check_output([os.environ.get('NM', 'nm'),b/'kernel.elf'],text=True).splitlines() if len(s:=l.split())==3}
 assert syms['boot16_start'] == 0x10000
 assert syms['__text_end'] % 4096 == syms['__data_start'] % 4096 == 0
-assert syms['__bss_end'] < 0x70000
+assert syms['__bss_end'] < 0x74000
 for s in ('dfstack','nmistack'):
     assert syms[s]%4096==0 and syms[s]>=syms['__data_start'] and syms[s]+12288<=syms['__bss_end']
 assert abs(syms['dfstack']-syms['nmistack'])>=12288
 assert syms['vector255']<syms['__text_end']
 assert 0 < syms['ap_end']-syms['ap_start'] <= 4096
 assert syms['ap_start']>=syms['__text_end'] and syms['ap_end']<=syms['__data_start']
-assert syms['tables']%4096==0 and syms['tables']+16*4096<=syms['__bss_end']
+assert syms['tables']%4096==0 and syms['tables']+12*4096<=syms['__bss_end']
 assert syms['stacks']%4096==0 and syms['stacks']+2*12288<=syms['__bss_end']
 assert syms['user_tables'] % 4096 == 0 and syms['user_tables'] + 4*4096 <= syms['__bss_end']
 assert syms['syscall_stack'] % 4096 == 0 and syms['syscall_stack'] + 12288 <= syms['__bss_end']

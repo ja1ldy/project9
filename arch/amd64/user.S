@@ -70,6 +70,7 @@ syscall_entry:
     testl %eax,%eax
     jnz user_return
     movq %r12,%rsp
+restore_frame:
     popq %r15
     popq %r14
     popq %r13
@@ -86,6 +87,20 @@ syscall_entry:
     popq %rbx
     popq %rax
     iretq
+.global user_resume
+user_resume:
+    pushq %rbp
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq %rsp,user_saved_sp(%rip)
+    movq %cr3,%rax
+    movq %rax,user_saved_cr3(%rip)
+    movq %rsi,%cr3
+    movq %rdi,%rsp
+    jmp restore_frame
 .section .bss
 .balign 8
 user_saved_sp: .quad 0

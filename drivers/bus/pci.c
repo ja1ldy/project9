@@ -31,6 +31,15 @@ static const char *product(uint32_t id,unsigned c,unsigned s) {
     }
 }
 extern int ata_compat;
+static uint32_t ahci_cfg;
+uint64_t pci_ahci_bar(void) {
+    if(!ahci_cfg)return 0;
+    unsigned bus=(ahci_cfg>>16)&255,slot=(ahci_cfg>>11)&31,fn=(ahci_cfg>>8)&7;
+    uint32_t bar=readcfg(bus,slot,fn,0x24);if((bar&7) || !(bar&~15u) || bar==UINT32_MAX)return 0;
+    uint32_t cmd=readcfg(bus,slot,fn,4)&0xffff;
+    out32(0xcf8,ahci_cfg|4);out32(0xcfc,cmd|6u);
+    return bar&~15u;
+}
 void pci_probe(void) {
     uint8_t seen[256]={0},queue[256];unsigned next=0,end=1,devices=0;
     queue[0]=0;seen[0]=1;
@@ -50,6 +59,7 @@ void pci_probe(void) {
                 uint32_t cls=readcfg(bus,slot,fn,8);unsigned c=cls>>24,s=(cls>>16)&255;
                 klog("pci%u dev %u function %u: %s (vendor 0x%x product 0x%x rev 0x%x)",bus,slot,fn,product(id,c,s),id&65535,id>>16,cls&255);
                 ++devices;
+                if(c==1 && s==6 && ((cls>>8)&255)==1 && !ahci_cfg) ahci_cfg=0x80000000u|(bus<<16)|(slot<<11)|(fn<<8);
                 if(c==1 && s==1 && !(cls&0x100) && (readcfg(bus,slot,fn,4)&1)) ata_compat=1;
                 if(c==6 && s==4 && ((readcfg(bus,slot,fn,12)>>16)&0x7f)==1) {
                     uint32_t buses=readcfg(bus,slot,fn,0x18);unsigned sec=(buses>>8)&255,sub=(buses>>16)&255;

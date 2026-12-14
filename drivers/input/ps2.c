@@ -9,10 +9,16 @@ int keyboard_poll(void) {
         [44]='z',[45]='x',[46]='c',[47]='v',[48]='b',[49]='n',[50]='m',[51]=',',[52]='.',[53]='/',[57]=' '};
     static const char shifted[128] = {[2]='!',[3]='@',[4]='#',[5]='$',[6]='%',[7]='^',[8]='&',[9]='*',[10]='(',[11]=')',[12]='_',[13]='+',[26]='{',[27]='}',[39]=':',[40]=34,[41]='~',[43]='|',[51]='<',[52]='>',[53]='?'};
     static unsigned shift,ctrl,caps,extended;
+    static unsigned queued;static int final;
+    if(queued) {--queued;return queued?'[':final;}
     uint8_t st=in8(0x64);if(st==255 || !(st&1)) return -1;
     unsigned k=in8(0x60);if(st&0xe0) return -1; /* aux, parity, timeout */
     if(k==0xe0 || k==0xe1) {extended=k==0xe1?5:1;return -1;}
-    if(extended) {--extended;return -1;}
+    if(extended) {
+        unsigned was=extended--;if(was!=1 || (k&128))return -1;
+        if(k==0x48)final='A';else if(k==0x50)final='B';else if(k==0x4d)final='C';else if(k==0x4b)final='D';else if(k==0x47)final='H';else if(k==0x4f)final='F';else return -1;
+        queued=2;return 27;
+    }
     if(k==42 || k==54) {shift|=k==42?1:2;return -1;}
     if(k==170 || k==182) {shift&=~(k==170?1u:2u);return -1;}
     if(k==29 || k==157) {ctrl=k==29;return -1;}

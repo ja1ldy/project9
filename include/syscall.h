@@ -15,6 +15,11 @@
 #define P9_SYS_LSEEK 10
 #define P9_SYS_READDIR 11
 #define P9_SYS_FSTAT 12
+#define P9_SYS_RUN 13
+#define P9_SYS_CHDIR 14
+#define P9_SYS_GETCWD 15
+#define P9_SYS_DUP 16
+#define P9_SYS_DUP2 17
 struct p9_stat {uint64_t size;uint32_t mode,ino;};
 struct p9_dirent {uint32_t ino;char name[256];};
 struct p9_meminfo { uint64_t total, available; };

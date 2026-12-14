@@ -2,10 +2,10 @@
 .set INFO, 0x5000
 .set MAP, 0x5020
 .set VBE, 0x6000
-.set PML4, 0x70000
-.set PDPT, 0x71000
-.set PD, 0x72000
-.set PT, 0x73000
+.set PML4, 0x74000
+.set PDPT, 0x75000
+.set PD, 0x76000
+.set PT, 0x77000
 .set STACK_TOP, 0x84000
 .set GUARD, 0x7f000
 .section .boot16,"ax"

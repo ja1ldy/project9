@@ -15,6 +15,8 @@ uint64_t disk64(const uint8_t *);
 int volume_read(const struct volume *,uint64_t,void *,size_t);
 void block_reset(void);
 int mbr_volume(const struct blockdev *,unsigned,struct volume *,unsigned *);
+unsigned gpt_partitions(const struct blockdev *,struct volume *,unsigned);
+unsigned bsd_partitions(const struct volume *,struct volume *,unsigned);
 #define FS_UFS1 1u
 #define FS_EXT2 2u
 #define FS_REG 0100000u
@@ -38,6 +40,7 @@ int fs_inode(const struct filesystem *,uint32_t,struct fsnode *);
 int fs_read(const struct filesystem *,const struct fsnode *,uint64_t,void *,size_t);
 int fs_next(const struct filesystem *,const struct fsnode *,uint64_t *,struct fsdent *);
 int fs_lookup(const struct filesystem *,const char *,struct fsnode *);
-void storage_probe(void);
+struct pmm;
+void storage_probe(struct pmm *);
 extern struct filesystem rootfs;
 #endif

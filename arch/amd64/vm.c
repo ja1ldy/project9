@@ -2,7 +2,7 @@
 #include "p9.h"
 #define WINDOW UINT64_C(0x1ff000)
 #define NX (UINT64_C(1)<<63)
-static volatile uint64_t *const pt=(volatile uint64_t *)0x73000;
+static volatile uint64_t *const pt=(volatile uint64_t *)0x77000;
 static uint64_t physical_limit, nx;
 static void invalidate(uintptr_t addr) {
     __asm__ volatile("invlpg (%0)" :: "r"(addr) : "memory");
@@ -47,14 +47,14 @@ int vm_page_test(uint64_t addr) {
 }
 
 /* BSP-owned kernel mapping arena. Page tables remain identity mapped. */
-#define TABLE_COUNT 16u
+#define TABLE_COUNT 12u
 #define ADDR_MASK UINT64_C(0x000ffffffffff000)
 static uint64_t tables[TABLE_COUNT][512] __attribute__((aligned(4096)));
 static unsigned used;
 unsigned vm_tables_used(void) {return used;}
 static uint64_t *leaf(uint64_t va, int create) {
     if(va<VM_BASE || va>=VM_END || (va&4095)) return 0;
-    uint64_t *t=(uint64_t *)0x70000;
+    uint64_t *t=(uint64_t *)0x74000;
     for(unsigned shift=39;shift>=21;shift-=9) {
         uint64_t *e=&t[(va>>shift)&511];
         if(!(*e&1)) {

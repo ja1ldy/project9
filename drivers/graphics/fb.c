@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
 #include "fb.h"
+#include "term.h"
 #include "font10x20.h"
 #define FB_VA (VM_BASE+0x1000000)
 #define COLS 128u
@@ -8,6 +9,7 @@
 static struct fb_mode mode;
 static unsigned rows,cols,row,col;
 static unsigned pending_wrap;
+static struct term term;
 static unsigned char cells[ROWS][COLS];
 static volatile uint8_t *pixels;
 static void pixel(unsigned x,unsigned y,int on) {
@@ -40,7 +42,7 @@ int fb_attach(const struct fb_mode *m) {
     pixels=(volatile uint8_t *)(uintptr_t)FB_VA;
 #endif
     rows=m->height/20;cols=m->width/10;
-    row=col=pending_wrap=0;
+    row=col=pending_wrap=0;term=(struct term){0};
     for(unsigned y=0;y<m->height;++y) for(unsigned x=0;x<m->width;++x) pixel(x,y,0);
     for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) cells[y][x]=' ';
     draw(0,0,1);return 1;
@@ -56,6 +58,14 @@ static void scroll(void) {
 }
 void fb_put(char c) {
     if(!pixels) return;
+    int esc=term_byte(&term,(unsigned char)c);
+    if(esc) {
+        if(esc==2) {draw(row,col,0);term_move(&term,c,&row,&col,rows,cols);pending_wrap=0;
+            if(c=='J' || c=='K') for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) if(term_erase(&term,c,y,x,row,col)) {cells[y][x]=' ';draw(y,x,0);}
+            draw(row,col,1);
+        }
+        return;
+    }
     draw(row,col,0);
     if(c=='\b') {
         if(pending_wrap) pending_wrap=0;

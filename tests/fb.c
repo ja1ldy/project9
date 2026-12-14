@@ -48,6 +48,11 @@ int main(void) {
     for(unsigned i=0;i<64;++i)fb_put('A');
     fb_put('B'); /* implicit wrap */
     assert(ink(0,18)>20 && ink(63,18)>20 && ink(0,19)>20);
+    /* CSI clear, position, relative movement and erase */
+    const char *seq="\033[2J\033[H";while(*seq)fb_put(*seq++);
+    assert(ink(0,0)==200 && ink(0,1)==0);
+    seq="\033[2;3HX\033[1D\033[K";while(*seq)fb_put(*seq++);
+    assert(ink(2,1)==200 && ink(3,1)==0);
     /* Synthetic VBE 3 mode: use linear rather than banked pitch/masks. */
     p[25]=32;word(p+16,2560);word(p+50,PITCH32);
     p[54]=p[56]=p[58]=8;p[55]=0;p[57]=8;p[59]=16;

@@ -19,5 +19,5 @@ SECTIONS {
     .bss : { *(.bss .bss.*) *(COMMON) } :data
     __bss_end = .;
     /DISCARD/ : { *(.eh_frame*) *(.note*) *(.comment*) }
-    ASSERT(__bss_end < 0x70000, "kernel overlaps bootstrap page tables")
+    ASSERT(__bss_end < 0x74000, "kernel overlaps bootstrap page tables")
 }

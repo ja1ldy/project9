@@ -1,37 +1,41 @@
 # storage
 
-primary legacy ide supports 512 byte sectors and lba28 or lba48 reads
+ufs1 is the preferred read only root filesystem with ext2 as a fallback
 
-ufs1 and ext2 use a common read only vfs with a sector cache and bounded partition reads
+legacy ide uses pio and the ahci driver uses polled dma for sata disks
 
-## test
+primary gpt and amd64 bsd disklabels are supported with bounds and checksum validation
 
-create a separate ufs1 image on the host
+## build
 
 ```sh
-mkdir -p build/root
-printf 'hello\n' > build/root/hello
-makefs -t ffs -o version=1,bsize=8192,fsize=1024 -s 16m build/ufs1.img build/root
-build/storage-test build/ufs1.img
-P9_ROOT_IMAGE=build/ufs1.img make smoke
+make check
+make rootfs
+make smoke-root
+make smoke-ahci
 ```
 
-for ext2 use `mke2fs -t ext2 -F -O none -d build/root build/ext2.img 16384` with a new disposable image path
+on arm64 pass `TOOLPREFIX=x86_64-linux-gnu-` to make
 
-attach the filesystem image as ide disk 1 and keep the bootstrap image as ide disk 0
+rootfs needs makefs on the host and creates a disposable ufs1 filesystem in build/rootfs.img
 
-use `ls /` and `cat /hello` in the bootstrap shell
+use make run to boot with the root disk attached
 
 ## limits
 
-only little endian 4.4bsd ufs1 and traditional ext2 are supported
+storage is read only and uses 512 byte logical sectors
 
-ufs2, disklabels, journal replay, symlinks, writes and permission enforcement are not implemented
+ahci supports one controller and up to four sata devices with one outstanding command per device
 
-no disk based exec yet
+no ncq hotplug atapi filesystem writes ufs2 symlinks or full unix permission enforcement yet
 
-legacy primary ide only
+gpt uses the primary header and 128 byte entries with at most 128 partitions
 
-use disposable images in qemu only
+bsd labels are little endian version 0 or openbsd version 1 at sector 1 with 512 byte sectors
 
-host format reference https://github.com/openbsd/src/blob/master/sys/ufs/ffs/fs.h
+only use disposable qemu disk images until runtime testing is complete
+
+format references
+
+- https://github.com/openbsd/src/blob/master/sys/sys/disklabel.h
+- https://github.com/openbsd/src/blob/master/sys/ufs/ffs/fs.h

@@ -9,10 +9,10 @@ BUILD := build
 BUILD_DATE ?= $(shell date -u '+%a %b %d %H:%M:%S UTC %Y')
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-pic -fno-stack-protector -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Iinclude -DBUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
-OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/block/ata.o drivers/block/block.o fs/ufs/ufs1.o fs/ext2/ext2.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/elf_user.o user/embed.o)
+OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ext2/ext2.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
-$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h
+$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/%.o: %.S
@@ -67,8 +67,9 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-run: all
-	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,snapshot=on -serial stdio
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest; do $(BUILD)/elf-test $$f || exit 1; done
+run: all rootfs
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
 	$(PYTHON) tests/smoke.py $(BUILD)/project9.img
 clean:
@@ -85,16 +86,46 @@ check-pksh:
 	$(MAKE) -C $(BUILD)/pksh-host
 	$(PYTHON) tests/pksh.py $(BUILD)/pksh-host/ksh
 
-$(BUILD)/fb-test: tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c drivers/graphics/font10x20.h include/fb.h include/p9.h
+$(BUILD)/fb-test: tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c drivers/graphics/font10x20.h include/fb.h include/p9.h include/term.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -DP9_FB_TEST -Iinclude tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c -o $@
 check: $(BUILD)/fb-test
 
-STORAGE_SRC = drivers/block/block.c fs/ufs/ufs1.c fs/ext2/ext2.c fs/vfs.c
-$(BUILD)/storage-test: tests/storage.c $(STORAGE_SRC) include/storage.h
+STORAGE_SRC = drivers/block/block.c drivers/block/partition.c fs/ufs/ufs1.c fs/ext2/ext2.c fs/vfs.c
+$(BUILD)/storage-test: tests/storage.c $(STORAGE_SRC) include/storage.h include/term.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/storage.c $(STORAGE_SRC) -o $@
 .PHONY: check-storage
 check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
+
+BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false
+ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
+$(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DP9_COMMAND='"$*"' -c $< -o $(BUILD)/user/cmd-$*.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-$*.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
+.PHONY: root-tree rootfs
+root-tree: $(ROOT_COMMANDS) $(BUILD)/user/shell.elf
+	mkdir -p $(addprefix $(BUILD)/root/,bin dev etc home root sbin tmp usr/bin usr/lib usr/share var)
+	cp $(BUILD)/user/shell.elf $(BUILD)/root/bin/sh
+	chmod 755 $(BUILD)/root/bin/*
+	chmod 1777 $(BUILD)/root/tmp
+	printf 'hello\n' > $(BUILD)/root/hello
+	printf 'project9\n' > $(BUILD)/root/etc/hostname
+rootfs: root-tree
+	makefs -t ffs -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs.img $(BUILD)/root
+check: root-tree
+
+.PHONY: smoke-root smoke-ahci
+smoke-root: all rootfs
+	P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+smoke-ahci: all rootfs
+	P9_AHCI=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+
+$(BUILD)/root/usr/libexec/p9-fdtest: tests/fdguest.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $< -o $(BUILD)/user/fdguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/fdguest.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
+root-tree: $(BUILD)/root/usr/libexec/p9-fdtest
