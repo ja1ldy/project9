@@ -12,7 +12,7 @@ static unsigned char nmistack[12288] __attribute__((aligned(4096)));
 void tss_init(void) {
     struct {uint16_t limit; uint64_t base;} __attribute__((packed)) gdtr={sizeof(gdt)-1,(uintptr_t)gdt};
     vm_guard((uintptr_t)dfstack); vm_guard((uintptr_t)nmistack);
-    tss.rsp[0]=0x84000;
+    tss.rsp[0]=0x9a000;
     tss.ist[0]=(uintptr_t)(dfstack+sizeof(dfstack));
     tss.ist[1]=(uintptr_t)(nmistack+sizeof(nmistack));
     tss.iomap=sizeof(tss);

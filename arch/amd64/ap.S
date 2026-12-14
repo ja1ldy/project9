@@ -23,7 +23,7 @@ ap_pm:
     movl %cr4,%eax
     orl $0x20,%eax
     movl %eax,%cr4
-    movl $0x74000,%eax
+    movl $0x90000,%eax
     movl %eax,%cr3
     movl $0xc0000080,%ecx
     rdmsr

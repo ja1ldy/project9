@@ -55,6 +55,13 @@
 #define P9_SYS_POLL 50
 #define P9_SYS_FCNTL 51
 #define P9_SYS_MPROTECT 52
+#define P9_SYS_BRK 53
+#define P9_SYS_OPENPTY 54
+#define P9_SYS_TTYCTL 55
+#define P9_SYS_GETPGID 56
+#define P9_SYS_SETPGID 57
+#define P9_SYS_GETSID 58
+#define P9_SYS_SETSID 59
 #define P9_O_NONBLOCK 128
 #define P9_O_APPEND 8
 #define P9_POLLIN 1

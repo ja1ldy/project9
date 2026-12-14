@@ -91,3 +91,40 @@ int select(int n,fd_set *r,fd_set *w,fd_set *e,struct timeval *t){
     if(e)e->bits=0;
     return count;
 }
+
+int brk(void *p){if(!p){errno=EINVAL;return -1;}return call(P9_SYS_BRK,PTR(p),0,0)<0?-1:0;}
+void *sbrk(intptr_t delta){long cur=call(P9_SYS_BRK,0,0,0);if(cur<0)return (void *)-1;
+    if((delta>0 && (uintptr_t)delta>INTPTR_MAX-(uintptr_t)cur) || (delta<0 && (uintptr_t)cur<(uintptr_t)0-(uintptr_t)delta)){errno=ENOMEM;return (void *)-1;}
+    if(delta && brk((void *)((uintptr_t)cur+(uintptr_t)delta))<0)return (void *)-1;
+    return (void *)(uintptr_t)cur;}
+
+#include "termios.h"
+#include "pty.h"
+#include "sys/ioctl.h"
+int tcgetattr(int fd,struct termios *a){return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_GET,PTR(a));}
+int tcsetattr(int fd,int how,const struct termios *a){if(how!=TCSANOW && how!=TCSAFLUSH){errno=EINVAL;return -1;}return (int)call(P9_SYS_TTYCTL,fd,how==TCSAFLUSH?P9_TTY_SETFLUSH:P9_TTY_SET,PTR(a));}
+int tcflush(int fd,int how){if(how!=TCIFLUSH){errno=EINVAL;return -1;}return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_FLUSHIN,0);}
+void cfmakeraw(struct termios *a){a->c_iflag=a->c_oflag=a->c_lflag=0;a->c_cflag=CREAD|CS8;a->c_cc[VMIN]=1;a->c_cc[VTIME]=0;}
+speed_t cfgetispeed(const struct termios *a){return a->c_ispeed;}
+speed_t cfgetospeed(const struct termios *a){return a->c_ospeed;}
+int cfsetispeed(struct termios *a,speed_t s){a->c_ispeed=s;return 0;}
+int cfsetospeed(struct termios *a,speed_t s){a->c_ospeed=s;return 0;}
+int ioctl(int fd,unsigned long op,...){if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
+    va_list ap;va_start(ap,op);struct winsize *p=va_arg(ap,struct winsize *);va_end(ap);return (int)call(P9_SYS_TTYCTL,fd,op==TIOCGWINSZ?P9_TTY_GETWIN:P9_TTY_SETWIN,PTR(p));}
+int openpty(int *master,int *slave,char *name,const struct termios *a,const struct winsize *w){
+    if(!master||!slave||name){errno=EINVAL;return -1;}int f[2];if(call(P9_SYS_OPENPTY,PTR(f),0,0)<0)return -1;
+    if((a && tcsetattr(f[1],TCSANOW,a)<0)||(w && ioctl(f[1],TIOCSWINSZ,(struct winsize *)w)<0)){int e=errno;close(f[0]);close(f[1]);errno=e;return -1;}
+    *master=f[0];*slave=f[1];return 0;
+}
+
+pid_t getpgid(pid_t p){return (pid_t)call(P9_SYS_GETPGID,p,0,0);}
+pid_t getpgrp(void){return getpgid(0);}
+int setpgid(pid_t p,pid_t g){return (int)call(P9_SYS_SETPGID,p,g,0);}
+pid_t getsid(pid_t p){return (pid_t)call(P9_SYS_GETSID,p,0,0);}
+pid_t setsid(void){return (pid_t)call(P9_SYS_SETSID,0,0,0);}
+int nanosleep(const struct timespec *t,struct timespec *rem){
+    if(!t||t->tv_sec<0||t->tv_sec>2147482||t->tv_nsec<0||t->tv_nsec>=1000000000L){errno=EINVAL;return -1;}
+    if(poll(0,0,(int)(t->tv_sec*1000+(t->tv_nsec+999999)/1000000))<0)return -1;
+    if(rem)*rem=(struct timespec){0,0};
+    return 0;
+}

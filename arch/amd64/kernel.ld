@@ -15,9 +15,12 @@ SECTIONS {
     . = ALIGN(4096);
     __data_start = .;
     .data : { *(.data .data.*) } :data
+    __load_end = .;
+    . = 0x100000;
     __bss_start = .;
     .bss : { *(.bss .bss.*) *(COMMON) } :data
     __bss_end = .;
     /DISCARD/ : { *(.eh_frame*) *(.note*) *(.comment*) }
-    ASSERT(__bss_end < 0x74000, "kernel overlaps bootstrap page tables")
+    ASSERT(__load_end <= 0x90000, "kernel exceeds low memory load window")
+    ASSERT(__bss_end <= 0x1ff000, "kernel overlaps temporary mapping window")
 }

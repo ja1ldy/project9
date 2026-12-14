@@ -12,6 +12,9 @@ extern int errno;
 #define EPIPE 32
 #define EADDRINUSE 98
 #define ECONNREFUSED 111
+#define EPERM 1
+#define ESRCH 3
+#define ENOTTY 25
 #define EIO 5
 #define ENOMEM 12
 #define EACCES 13
@@ -48,6 +51,11 @@ int execve(const char *,char *const [],char *const []);
 pid_t waitpid(pid_t,int *,int);
 pid_t getpid(void);
 pid_t getppid(void);
+pid_t getpgrp(void);
+pid_t getpgid(pid_t);
+int setpgid(pid_t,pid_t);
+pid_t getsid(pid_t);
+pid_t setsid(void);
 _Noreturn void _exit(int);
 int pipe(int [2]);
 int kill(pid_t,int);
@@ -71,6 +79,8 @@ int chdir(const char *);
 char *getcwd(char *,size_t);
 int isatty(int);
 int getpagesize(void);
+int brk(void *);
+void *sbrk(intptr_t);
 void sync(void);
 int fsync(int);
 #endif

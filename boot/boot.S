@@ -27,7 +27,10 @@ start:
     jne error
     testw $1, %cx
     jz error
-    movw $4, chunks
+    int $0x12
+    cmpw $616, %ax
+    jb memory_error
+    movw $16, chunks
 next_chunk:
     movw $3, %bp
 retry:
@@ -42,8 +45,13 @@ retry:
     int $0x13
     decw %bp
     jnz retry
+    jmp error
+memory_error:
+    movw $memory_failure, %si
+    jmp fatal
 error:
     movw $failure, %si
+fatal:
     call puts
     cli
 1:  hlt
@@ -68,6 +76,7 @@ puts:
 1:  ret
 message: .asciz "Project9/amd64 BIOS bootstrap\r\n"
 failure: .asciz "boot: disk read failed\r\n"
+memory_failure: .asciz "boot: insufficient conventional memory\r\n"
 drive: .byte 0
 chunks: .word 0
 .balign 4

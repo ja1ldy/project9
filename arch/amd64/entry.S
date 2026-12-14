@@ -2,12 +2,12 @@
 .set INFO, 0x5000
 .set MAP, 0x5020
 .set VBE, 0x6000
-.set PML4, 0x74000
-.set PDPT, 0x75000
-.set PD, 0x76000
-.set PT, 0x77000
-.set STACK_TOP, 0x84000
-.set GUARD, 0x7f000
+.set PML4, 0x90000
+.set PDPT, 0x91000
+.set PD, 0x92000
+.set PT, 0x93000
+.set STACK_TOP, 0x9a000
+.set GUARD, 0x95000
 .section .boot16,"ax"
 .code16
 .global boot16_start
@@ -169,6 +169,40 @@ e820_next:
 e820_incomplete:
     movl $1, %es:INFO+20
 e820_done:
+    /* bss is above 1 mib; require a usable e820 region before clearing it */
+    cmpl $0, %es:INFO+20
+    jne bad_memory
+    movl %es:INFO+16, %ecx
+    movw $MAP, %di
+bss_region:
+    testl %ecx, %ecx
+    jz bad_memory
+    cmpl $1, %es:16(%di)
+    jne bss_next
+    testl $1, %es:20(%di)
+    jz bss_next
+    cmpl $0, %es:4(%di)
+    jne bss_next
+    movl %es:(%di), %eax
+    cmpl $__bss_start, %eax
+    ja bss_next
+    cmpl $0, %es:12(%di)
+    jne bss_region_ok
+    addl %es:8(%di), %eax
+    jc bss_region_ok
+    cmpl $__bss_end, %eax
+    jae bss_region_ok
+bss_next:
+    addw $24, %di
+    decl %ecx
+    jmp bss_region
+bad_memory:
+    movw $(bad_ram-boot16_start), %si
+    call puts16
+    cli
+1:  hlt
+    jmp 1b
+bss_region_ok:
     cmpl $0, %es:INFO+28
     jne vbe_done
     call vbe_setup
@@ -333,6 +367,7 @@ cmd_single: .asciz "single"
 help: .asciz "commands: boot, single, help\r\n"
 newline: .asciz "\r\n"
 loading: .asciz "Loading project9 kernel ...\r\n"
+bad_ram: .asciz "boot: kernel bss requires usable extended memory\r\n"
 bad_cpu: .asciz "boot: amd64 long mode required\r\n"
 command: .space 16
 .code32
