@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: ISC */
+#include "p9libc.h"
+#include "syscall.h"
+int errno;
+static long call(long n,long a,long b,long c) {
+    __asm__ volatile("int $0x80":"+a"(n):"D"(a),"S"(b),"d"(c):"memory","cc");
+    if(n<0){errno=(int)-n;return -1;}return n;
+}
+#define PTR(p) ((long)(uintptr_t)(p))
+pid_t fork(void){return (pid_t)call(P9_SYS_FORK,0,0,0);}
+int execve(const char *p,char *const a[],char *const e[]){return (int)call(P9_SYS_EXECVE,PTR(p),PTR(a),PTR(e));}
+pid_t waitpid(pid_t p,int *s,int f){return (pid_t)call(P9_SYS_WAITPID,p,PTR(s),f);}
+pid_t getpid(void){return (pid_t)call(P9_SYS_GETPID,0,0,0);}
+pid_t getppid(void){return (pid_t)call(P9_SYS_GETPPID,0,0,0);}
+_Noreturn void _exit(int s){call(P9_SYS_EXIT,s,0,0);for(;;)__asm__ volatile("ud2");}
+int pipe(int f[2]){return (int)call(P9_SYS_PIPE,PTR(f),0,0);}
+int kill(pid_t p,int s){return (int)call(P9_SYS_KILL,p,s,0);}
+int sched_yield(void){return (int)call(P9_SYS_YIELD,0,0,0);}
+ssize_t read(int fd,void *b,size_t n){if(n>1024)n=1024;return call(P9_SYS_READ,fd,PTR(b),(long)n);}
+ssize_t write(int fd,const void *b,size_t n){if(n>1024)n=1024;return call(P9_SYS_WRITE,fd,PTR(b),(long)n);}
+int open(const char *p,int f,...){return (int)call(P9_SYS_OPEN,PTR(p),f,0);}
+int close(int fd){return (int)call(P9_SYS_CLOSE,fd,0,0);}
+_Static_assert(sizeof(struct stat)==sizeof(struct p9_stat),"stat ABI");
+int fstat(int fd,struct stat *s){return (int)call(P9_SYS_FSTAT,fd,PTR(s),0);}
+int dup(int fd){return (int)call(P9_SYS_DUP,fd,0,0);}
+int dup2(int a,int b){return (int)call(P9_SYS_DUP2,a,b,0);}
+off_t lseek(int fd,off_t o,int w){return call(P9_SYS_LSEEK,fd,o,w);}
+int chdir(const char *p){return (int)call(P9_SYS_CHDIR,PTR(p),0,0);}
+char *getcwd(char *b,size_t n){return call(P9_SYS_GETCWD,PTR(b),(long)n,0)<0?0:b;}
+int isatty(int f){long r=call(P9_SYS_ISATTY,f,0,0);if(r==0)errno=25;return r>0;}

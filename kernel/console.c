@@ -124,14 +124,14 @@ void console_write(const char *s,size_t n) {
 }
 
 extern int keyboard_poll(void);
-int console_getchar(void) {
+int console_trygetchar(void) {
     static int after_cr;
-    for(;;) {
-        if(serial && (in8(COM+5)&1)) {
-            int c=in8(COM);if(c==10 && after_cr) {after_cr=0;continue;}
-            after_cr=c==13;return c==13?10:c;
-        }
-        int c=keyboard_poll();if(c>=0) return c;
-        __asm__ volatile("pause");
+    if(serial && (in8(COM+5)&1)){
+        int c=in8(COM);if(c==10 && after_cr){after_cr=0;return -1;}
+        after_cr=c==13;return c==13?10:c;
     }
+    return keyboard_poll();
+}
+int console_getchar(void) {
+    for(;;){int c=console_trygetchar();if(c>=0)return c;__asm__ volatile("pause");}
 }

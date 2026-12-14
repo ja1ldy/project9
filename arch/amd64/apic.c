@@ -3,6 +3,7 @@
 #define LAPIC_VA (VM_BASE+0x10000)
 static volatile uint32_t *lapic;
 static volatile uint64_t timer_count;
+static int timer_ok;
 static uint32_t readreg(unsigned r) {return lapic[r/4];}
 static void wr(unsigned r,uint32_t v) {lapic[r/4]=v;(void)readreg(0x20);}
 static uint64_t rdmsr(unsigned r) {uint32_t a,d;__asm__ volatile("rdmsr":"=a"(a),"=d"(d):"c"(r));return (uint64_t)d<<32|a;}
@@ -52,7 +53,7 @@ int lapic_timer_test(void) {
     }
     __asm__ volatile("cli":::"memory");
     wr(0x320,1u<<16);wr(0x380,0);
-    return timer_count>before;
+    timer_ok=timer_count>before;return timer_ok;
 }
 static int icr_ready(void) {
     for(unsigned i=0;i<1000000;++i) {if(!(readreg(0x300)&0x1000)) return 1;__asm__ volatile("pause");}
@@ -82,4 +83,12 @@ void ioapic_probe(void) {
         reg[0]=1;uint32_t ver=reg[4];
         klog("ioapic%u at mainbus0: id %u, version 0x%x, %u pins, gsi base %u (routing unchanged)",i,id,ver&255,((ver>>16)&255)+1,a->gsi);
     }
+}
+
+void scheduler_timer_start(void) {
+    if(timer_ok){wr(0x3e0,3);wr(0x320,(1u<<17)|64);wr(0x380,1000000);}
+    else out8(0x21,0xfe);
+}
+void scheduler_timer_stop(void) {
+    if(timer_ok){wr(0x320,1u<<16);wr(0x380,0);}else out8(0x21,0xff);
 }

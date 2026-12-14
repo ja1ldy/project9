@@ -3,8 +3,8 @@
 /* temporary shell until the native pksh port */
 int shell_main(void) {
     char line[128],history[128]={0},*argv[17];
-    char *env[]={"PATH=/bin","HOME=/root","TERM=vt100",0};
-    puts9("\n\nProject9/amd64 0.8b\n");
+    char *env[]={"PATH=/bin:/sbin","HOME=/root","TERM=vt100",0};
+    puts9("\n\nProject9/amd64 0.9a\n");
     for(;;) {
         puts9("# ");size_t n=0,cursor=0;int overflow=0;unsigned esc=0;
         for(;;) {
@@ -40,6 +40,7 @@ int shell_main(void) {
         for(unsigned i=0;argv[0][i];++i) path[pos++]=argv[0][i];
         path[pos]=0;
         long result=p9_call(P9_SYS_RUN,(long)(uintptr_t)path,(long)(uintptr_t)argv,(long)(uintptr_t)env);
+        if(result<0 && !slash){const char *s="/sbin/";pos=0;while(*s)path[pos++]=*s++;for(unsigned i=0;argv[0][i];++i)path[pos++]=argv[0][i];path[pos]=0;result=p9_call(P9_SYS_RUN,(long)(uintptr_t)path,(long)(uintptr_t)argv,(long)(uintptr_t)env);}
         if(result<0) {puts9(argv[0]);puts9(": cannot execute\n");}
         else if(result) {puts9("status ");number9((uint64_t)result);puts9("\n");}
     }

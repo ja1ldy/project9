@@ -57,7 +57,7 @@ void kernel_main(const struct boot_info *info) {
         if(safe) fb_ok=fb_attach(&fb);
     }
     clock_init(info->flags);
-    klog("Project9/amd64 0.8b (GENERIC) #10: " BUILD_DATE);
+    klog("Project9/amd64 0.9a (GENERIC) #11: " BUILD_DATE);
 
     klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
         info->count, info->incomplete ? ", incomplete" : "");
@@ -100,7 +100,7 @@ void kernel_main(const struct boot_info *info) {
         else klog("lapic0: timer interrupt test failed");
         online=smp_start(&allocator,info->flags);
     } else klog("lapic0: unavailable; legacy PIC/PIT fallback");
-    klog("cpu: %u processors online (APs idle; scheduler not implemented)",online);
+    klog("cpu: %u processors online (APs idle; BSP scheduler)",online);
     klog("boot device: BIOS drive 0x%x", info->drive);
     klog("boot mode: %s", info->mode ? "single user requested" : "normal");
     if(!user_test(&allocator,info->flags)) {klog("user: ring 3 self-test failed");halt();}

@@ -54,6 +54,10 @@ irq_common:
     movq 120(%rsp), %rdi
     andq $-16, %rsp
     call irq_dispatch
+    movq %r12,%rdi
+    call user_preempt
+    testl %eax,%eax
+    jnz user_return
     movq %r12, %rsp
     popq %r15
     popq %r14

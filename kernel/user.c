@@ -3,6 +3,7 @@
 #include "user.h"
 #include "syscall.h"
 #include "storage.h"
+#include "devfs.h"
 #define NX (UINT64_C(1)<<63)
 #define PTE_U 4u
 #define PTE_P 1u
@@ -10,17 +11,25 @@
 static uint64_t user_tables[4][512] __attribute__((aligned(4096)));
 static unsigned char syscall_stack[12288] __attribute__((aligned(4096)));
 static uint64_t owned[USER_PAGE_MAX];
-static unsigned nowned,active,exited,status,fault_vector;
+static unsigned nowned,active,exited,status,fault_vector,termination_signal;
 extern const uint8_t user_elf_start[],user_elf_end[],shell_elf_start[],shell_elf_end[];
 static struct pmm *current_pmm;
 static unsigned current_pid,boot_mode;
 #define FD_MAX 8u
+#define PIPE_MAX 4u
+#define PIPE_BASE (FD_MAX+4u)
+#define DEV_BASE (PIPE_BASE+2u*PIPE_MAX)
+#define DEV_NULL DEV_BASE
+#define DEV_ZERO (DEV_BASE+3u)
+#define DEV_TTY (DEV_BASE+6u)
+static unsigned dev_kind(unsigned id){return id>=DEV_BASE?DEV_BASE+((id-DEV_BASE)/3)*3:0;}
+static unsigned dev_mode(unsigned id){return (id-DEV_BASE)%3;}
 #define DESC_MAX 16u
-struct openfile {struct fsnode node;uint64_t offset;};
+struct openfile {struct fsnode node;uint64_t offset;unsigned devdir;};
 static struct openfile files[FD_MAX];
 static unsigned char desc[DESC_MAX];
-#define RUN_DEPTH 4u
-static unsigned depth,next_pid;
+static unsigned next_pid,ppid,current_slot,scheduling;
+static struct pipebuf {unsigned head,count;uint8_t data[512];} pipes[PIPE_MAX];
 static char cwd[256]="/";
 static void close_files(void) {for(unsigned i=0;i<DESC_MAX;++i) desc[i]=0;}
 static void init_files(void) {close_files();desc[0]=1;desc[1]=2;desc[2]=3;}
@@ -95,23 +104,40 @@ static int user_access(uint64_t va,uint64_t n,unsigned write) {
 }
 static int copystr(uint64_t va,char *out,unsigned cap) {for(unsigned i=0;i<cap;++i) {if(!user_access(va+i,1,0)) return 0;out[i]=*(const char *)(uintptr_t)(va+i);if(!out[i]) return 1;}return 0;}
 struct syscall_frame {uint64_t r15,r14,r13,r12,r11,r10,r9,r8,rbp,rdi,rsi,rdx,rcx,rbx,rax,rip,cs,rflags,rsp,ss;};
-_Static_assert(offsetof(struct syscall_frame,cs)==128,"syscall ABI");
-struct suspended {
+_Static_assert(offsetof(struct syscall_frame,cs)==128 && sizeof(struct syscall_frame)==160,"syscall ABI");
+enum { FREE, READY, RUNNING, ZOMBIE, WAIT_RUN };
+enum { REQ_NONE, REQ_RUN, REQ_FORK, REQ_EXEC, REQ_YIELD };
+struct process {
     struct syscall_frame frame;
     uint64_t leaf[USER_PAGE_MAX],owned[USER_PAGE_MAX];
-    unsigned slot[USER_PAGE_MAX],n,pid;
+    unsigned slot[USER_PAGE_MAX],n,pid,ppid,state,result,wait_child;
     unsigned char desc[DESC_MAX];
     char cwd[256];
 };
-static struct suspended parents[RUN_DEPTH];
+static struct process procs[P9_PROC_MAX];
 static int busy(unsigned id) {
     for(unsigned i=0;i<DESC_MAX;++i) if(desc[i]==id) return 1;
-    for(unsigned d=0;d<depth;++d)
-        for(unsigned i=0;i<DESC_MAX;++i) if(parents[d].desc[i]==id) return 1;
+    for(unsigned d=0;d<P9_PROC_MAX;++d) if(d!=current_slot && procs[d].state!=FREE && procs[d].state!=ZOMBIE)
+        for(unsigned i=0;i<DESC_MAX;++i) if(procs[d].desc[i]==id) return 1;
     return 0;
 }
 static struct {char path[256],args[16][128],env[8][128];unsigned argc,envc,pending;} request;
 extern void user_resume(const struct syscall_frame *,uint64_t);
+extern int console_trygetchar(void);
+extern void scheduler_timer_start(void),scheduler_timer_stop(void);
+extern int power_request(unsigned);
+static unsigned empty_proc(void) {for(unsigned i=0;i<P9_PROC_MAX;++i)if(procs[i].state==FREE)return i;return P9_PROC_MAX;}
+static int defer(struct syscall_frame *f,int retry) {
+    procs[current_slot].frame=*f;
+    if(retry)procs[current_slot].frame.rip-=2;
+    request.pending=REQ_YIELD;return 1;
+}
+/* interrupt frame has vector and error words between registers and iret frame */
+int user_preempt(const uint64_t *v) {
+    if(!scheduling || !active || (v[18]&3)!=3 || (v[15]!=32 && v[15]!=64))return 0;
+    procs[current_slot].frame=(struct syscall_frame){v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11],v[12],v[13],v[14],v[17],v[18],v[19],v[20],v[21]};
+    request.pending=REQ_YIELD;return 1;
+}
 static int copyvec(uint64_t v,char a[][128],unsigned cap,unsigned *count) {
     *count=0;if(!v) return 1;
     for(unsigned i=0;i<=cap;++i) {if(!user_access(v+i*8,8,0)) return 0;uint64_t p=*(const uint64_t *)(uintptr_t)(v+i*8);if(!p) return 1;if(i==cap || !copystr(p,a[i],128)) return 0;++*count;}return 0;
@@ -121,25 +147,83 @@ int user_syscall(struct syscall_frame *f) {
     switch(f->rax) {
     case P9_SYS_EXIT: status=(unsigned)(f->rdi&255);exited=1;return 1;
     case P9_SYS_GETPID: f->rax=current_pid;break;
-    case P9_SYS_WRITE:
-        if(descriptor(f->rdi)!=2 && descriptor(f->rdi)!=3) {f->rax=(uint64_t)-9;break;}
-        if(f->rdx>1024) {f->rax=(uint64_t)-22;break;}
-        if(!user_access(f->rsi,f->rdx,0)) {f->rax=(uint64_t)-14;break;}
-        console_write((const char *)(uintptr_t)f->rsi,(size_t)f->rdx);f->rax=f->rdx;break;
+    case P9_SYS_GETPPID: f->rax=ppid;break;
+    case P9_SYS_YIELD: if(scheduling){f->rax=0;return defer(f,0);} f->rax=0;break;
+    case P9_SYS_FORK:
+        if(!scheduling || empty_proc()==P9_PROC_MAX) {f->rax=(uint64_t)-11;break;}
+        procs[current_slot].frame=*f;request.pending=REQ_FORK;return 1;
+    case P9_SYS_WAITPID: {
+        if(!scheduling || (f->rdx&~P9_WNOHANG) || (f->rdi==0) || ((int64_t)f->rdi < -1)) {f->rax=(uint64_t)-22;break;}
+        if(f->rsi && !user_access(f->rsi,4,PTE_W)){f->rax=(uint64_t)-14;break;}
+        int found=0;unsigned i;
+        for(i=0;i<P9_PROC_MAX;++i)if(procs[i].state!=FREE && procs[i].ppid==current_pid && (f->rdi==UINT64_MAX || f->rdi==procs[i].pid)){found=1;if(procs[i].state==ZOMBIE)break;}
+        if(i<P9_PROC_MAX){if(f->rsi)*(uint32_t *)(uintptr_t)f->rsi=procs[i].result;f->rax=procs[i].pid;procs[i].state=FREE;break;}
+        if(!found){f->rax=(uint64_t)-10;break;}
+        if(f->rdx&P9_WNOHANG){f->rax=0;break;}
+        return defer(f,1);
+    }
+    case P9_SYS_PS: {
+        if(f->rsi>P9_PROC_MAX || !user_access(f->rdi,f->rsi*sizeof(struct p9_procinfo),PTE_W)){f->rax=(uint64_t)-14;break;}
+        unsigned n=0;struct p9_procinfo *out=(void *)(uintptr_t)f->rdi;
+        for(unsigned i=0;i<P9_PROC_MAX && n<f->rsi;++i)if(procs[i].state!=FREE)out[n++]=(struct p9_procinfo){procs[i].pid,procs[i].ppid,procs[i].state};
+        f->rax=n;break;
+    }
+    case P9_SYS_KILL: {
+        unsigned i;for(i=0;i<P9_PROC_MAX;++i)if(procs[i].state!=FREE && procs[i].state!=ZOMBIE && procs[i].pid==f->rdi)break;
+        if(i==P9_PROC_MAX){f->rax=(uint64_t)-3;break;}
+        if(!f->rsi){f->rax=0;break;}
+        if((f->rsi!=9 && f->rsi!=15) || procs[i].pid==1){f->rax=(uint64_t)-22;break;}
+        if(i==current_slot){exited=0;termination_signal=(unsigned)f->rsi;return 1;}
+        for(unsigned j=0;j<procs[i].n;++j)if(!pmm_free(current_pmm,procs[i].owned[j]))halt();
+        procs[i].n=0;procs[i].result=(unsigned)f->rsi;procs[i].state=ZOMBIE;f->rax=0;break;
+    }
+    case P9_SYS_POWER: f->rax=f->rdi>2?(uint64_t)-22:(uint64_t)power_request((unsigned)f->rdi);break;
+    case P9_SYS_PIPE: {
+        if(!user_access(f->rdi,2*sizeof(uint32_t),PTE_W)){f->rax=(uint64_t)-14;break;}
+        unsigned r=slot(),w=r+1;while(w<DESC_MAX && desc[w])++w;
+        unsigned j=0;while(j<PIPE_MAX && (busy(PIPE_BASE+2*j)||busy(PIPE_BASE+2*j+1)))++j;
+        if(r>=DESC_MAX || w>=DESC_MAX || j==PIPE_MAX){f->rax=(uint64_t)-24;break;}
+        pipes[j].count=pipes[j].head=0;desc[r]=PIPE_BASE+2*j;desc[w]=PIPE_BASE+2*j+1;
+        uint32_t *out=(void *)(uintptr_t)f->rdi;out[0]=r;out[1]=w;f->rax=0;break;
+    }
+    case P9_SYS_WRITE: {
+        unsigned id=descriptor(f->rdi);
+        if(!id || (id!=2 && id!=3 && !(id>=DEV_BASE && dev_mode(id)!=0) && !(id>=PIPE_BASE && id<DEV_BASE && (id-PIPE_BASE)%2))){f->rax=(uint64_t)-9;break;}
+        if(f->rdx>1024){f->rax=(uint64_t)-22;break;}
+        if(!user_access(f->rsi,f->rdx,0)){f->rax=(uint64_t)-14;break;}
+        if(!f->rdx){f->rax=0;break;}
+        if(id>=PIPE_BASE && id<DEV_BASE){
+            if(!busy(id-1)){f->rax=(uint64_t)-32;break;}
+            struct pipebuf *b=&pipes[(id-PIPE_BASE)/2];unsigned n=sizeof(b->data)-b->count;
+            if(!n || (f->rdx<=sizeof(b->data) && n<f->rdx))return defer(f,1);
+            if(n>f->rdx)n=(unsigned)f->rdx;
+            for(unsigned i=0;i<n;++i)b->data[(b->head+b->count+i)%sizeof(b->data)]=((const uint8_t *)(uintptr_t)f->rsi)[i];
+            b->count+=n;f->rax=n;break;
+        }
+        if(id==2 || id==3 || dev_kind(id)==DEV_TTY)console_write((const char *)(uintptr_t)f->rsi,(size_t)f->rdx);
+        f->rax=f->rdx;break;
+    }
     case P9_SYS_OPEN: {
-        if(f->rsi) {f->rax=(uint64_t)-30;break;}
+        if(f->rsi>2) {f->rax=(uint64_t)-22;break;}
         if(!rootfs.type) {f->rax=(uint64_t)-2;break;}
         char raw[256],path[256];if(!copystr(f->rdi,raw,sizeof(raw))) {f->rax=(uint64_t)-14;break;}
-        unsigned fd=slot(),id=4;while(id<FD_MAX+4 && busy(id)) ++id;
+        if(!path_join(raw,path)){f->rax=(uint64_t)-2;break;}
+        unsigned fd=slot(),id=4;
+        if(fd==DESC_MAX){f->rax=(uint64_t)-24;break;}
+        unsigned kind=devfs_lookup(path),dev=kind==DEV_NULL_NODE?DEV_NULL:kind==DEV_ZERO_NODE?DEV_ZERO:kind==DEV_CONSOLE_NODE?DEV_TTY:0;
+        if(dev){desc[fd]=dev+(unsigned)f->rsi;f->rax=fd;break;}
+        if(f->rsi){f->rax=(uint64_t)-30;break;}
+        while(id<FD_MAX+4 && busy(id)) ++id;
         if(fd==DESC_MAX || id==FD_MAX+4) {f->rax=(uint64_t)-24;break;}
         struct fsnode node;
-        if(!path_join(raw,path) || !fs_lookup(&rootfs,path,&node) || ((node.mode&FS_TYPE)!=FS_REG && (node.mode&FS_TYPE)!=FS_DIR)) {f->rax=(uint64_t)-2;break;}
-        files[id-4].node=node;files[id-4].offset=0;desc[fd]=id;f->rax=fd;break;
+        if(kind==DEV_DIR)node=(struct fsnode){.mode=FS_DIR|0555,.ino=UINT32_MAX};
+        else if(!fs_lookup(&rootfs,path,&node) || ((node.mode&FS_TYPE)!=FS_REG && (node.mode&FS_TYPE)!=FS_DIR)){f->rax=(uint64_t)-2;break;}
+        files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
     }
-    case P9_SYS_RUN: {
-        if(depth==RUN_DEPTH || current_pid==1) {f->rax=(uint64_t)-11;break;}
+    case P9_SYS_RUN: case P9_SYS_EXECVE: {
+        if(!scheduling || (f->rax==P9_SYS_RUN && empty_proc()==P9_PROC_MAX)) {f->rax=(uint64_t)-11;break;}
         char raw[256];if(!copystr(f->rdi,raw,sizeof(raw)) || !path_join(raw,request.path) || !copyvec(f->rsi,request.args,16,&request.argc) || !copyvec(f->rdx,request.env,8,&request.envc) || !request.argc) {f->rax=(uint64_t)-22;break;}
-        parents[depth].frame=*f;request.pending=1;return 1;
+        procs[current_slot].frame=*f;request.pending=f->rax==P9_SYS_RUN?REQ_RUN:REQ_EXEC;return 1;
     }
     case P9_SYS_CHDIR: {
         char raw[256],path[256];struct fsnode n;
@@ -165,8 +249,8 @@ int user_syscall(struct syscall_frame *f) {
         unsigned id=descriptor(f->rdi);
         if(!id) {f->rax=(uint64_t)-9;break;}
         if(f->rax==P9_SYS_CLOSE) {desc[f->rdi]=0;f->rax=0;break;}
-        if(id<4) {
-            if(f->rax==P9_SYS_FSTAT) {if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W)) {f->rax=(uint64_t)-14;break;} *(struct p9_stat *)(uintptr_t)f->rsi=(struct p9_stat){0,0020000|0600,0};f->rax=0;break;}
+        if(id<4 || id>=PIPE_BASE) {
+            if(f->rax==P9_SYS_FSTAT) {if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W)) {f->rax=(uint64_t)-14;break;} *(struct p9_stat *)(uintptr_t)f->rsi=(struct p9_stat){0,(id>=PIPE_BASE && id<DEV_BASE?0010000:0020000)|0600,0};f->rax=0;break;}
             f->rax=(uint64_t)-29;break;
         }
         unsigned fd=id-4;struct fsnode *n=&files[fd].node;
@@ -180,7 +264,9 @@ int user_syscall(struct syscall_frame *f) {
             *(struct p9_stat *)(uintptr_t)f->rsi=st;f->rax=0;break;
         }
         if(!user_access(f->rsi,sizeof(struct p9_dirent),PTE_W)) {f->rax=(uint64_t)-14;break;}
-        struct fsdent dent;int result=fs_next(&rootfs,n,&files[fd].offset,&dent);
+        struct fsdent dent;int result;
+        if(files[fd].devdir)result=devfs_next(&files[fd].offset,&dent);
+        else result=fs_next(&rootfs,n,&files[fd].offset,&dent);
         if(result==1) {
             struct p9_dirent *out=(struct p9_dirent *)(uintptr_t)f->rsi;out->ino=dent.ino;
             unsigned i=0;for(;dent.name[i];++i) out->name[i]=dent.name[i];for(;i<sizeof(out->name);++i) out->name[i]=0;
@@ -188,11 +274,22 @@ int user_syscall(struct syscall_frame *f) {
         f->rax=result<0?(uint64_t)-5:(uint64_t)result;break;
     }
     case P9_SYS_READ:
-        if(!descriptor(f->rdi) || (descriptor(f->rdi)>1 && descriptor(f->rdi)<4)) {f->rax=(uint64_t)-9;break;}
+        if(!descriptor(f->rdi) || (descriptor(f->rdi)>1 && descriptor(f->rdi)<4) || (descriptor(f->rdi)>=PIPE_BASE && descriptor(f->rdi)<DEV_BASE && (descriptor(f->rdi)-PIPE_BASE)%2)) {f->rax=(uint64_t)-9;break;}
         if(f->rdx>1024) {f->rax=(uint64_t)-22;break;}
         if(!user_access(f->rsi,f->rdx,PTE_W)) {f->rax=(uint64_t)-14;break;}
         if(!f->rdx) {f->rax=0;break;}
-        if(descriptor(f->rdi)==1) {*(volatile uint8_t *)(uintptr_t)f->rsi=(uint8_t)console_getchar();f->rax=1;break;}
+        unsigned id=descriptor(f->rdi);
+        if(id>=DEV_BASE && dev_mode(id)==1){f->rax=(uint64_t)-9;break;}
+        if(dev_kind(id)==DEV_NULL){f->rax=0;break;}
+        if(dev_kind(id)==DEV_ZERO){for(unsigned i=0;i<f->rdx;++i)((uint8_t *)(uintptr_t)f->rsi)[i]=0;f->rax=f->rdx;break;}
+        if(id>=PIPE_BASE && id<DEV_BASE){
+            struct pipebuf *b=&pipes[(id-PIPE_BASE)/2];unsigned n=b->count;
+            if(!n){if(!busy(id+1)){f->rax=0;break;}return defer(f,1);}
+            if(n>f->rdx)n=(unsigned)f->rdx;
+            for(unsigned i=0;i<n;++i)((uint8_t *)(uintptr_t)f->rsi)[i]=b->data[(b->head+i)%sizeof(b->data)];
+            b->head=(b->head+n)%sizeof(b->data);b->count-=n;f->rax=n;break;
+        }
+        if(id==1 || dev_kind(id)==DEV_TTY) {int c=scheduling?console_trygetchar():console_getchar();if(c<0)return defer(f,1);*(volatile uint8_t *)(uintptr_t)f->rsi=(uint8_t)c;f->rax=1;break;}
         {
             unsigned fd=descriptor(f->rdi)-4;struct fsnode *n=&files[fd].node;
             if((n->mode&FS_TYPE)!=FS_REG) {f->rax=(uint64_t)-21;break;}
@@ -207,7 +304,7 @@ int user_syscall(struct syscall_frame *f) {
         for(size_t i=0;i<sizeof(m);++i) ((uint8_t *)(uintptr_t)f->rdi)[i]=((const uint8_t *)&m)[i];
         f->rax=0;break;
     }
-    case P9_SYS_ISATTY: f->rax=descriptor(f->rdi)?(descriptor(f->rdi)<4):(uint64_t)-9;break;
+    case P9_SYS_ISATTY: f->rax=descriptor(f->rdi)?(descriptor(f->rdi)<4 || dev_kind(descriptor(f->rdi))==DEV_TTY):(uint64_t)-9;break;
     case P9_SYS_BOOTMODE: f->rax=boot_mode;break;
     default: f->rax=(uint64_t)-38;break;
     }
@@ -267,59 +364,111 @@ static uint64_t start_stack(void) {
     if(!vm_unmap(VM_BASE)) halt();
     return USER_TOP-4096+pos;
 }
-/* the dispatcher switches address spaces only on the kernel stack */
-static void suspend_parent(void) {
-    struct suspended *s=&parents[depth];
-    s->n=0;s->pid=current_pid;
-    for(unsigned i=0;i<512;++i) if(user_tables[3][i]) {
-        if(s->n==USER_PAGE_MAX) halt();
+/* private user pages are detached only after returning to the kernel cr3 */
+static void save_process(struct process *s) {
+    s->n=0;s->pid=current_pid;s->ppid=ppid;
+    for(unsigned i=0;i<512;++i)if(user_tables[3][i]){
+        if(s->n==USER_PAGE_MAX)halt();
         s->slot[s->n]=i;s->leaf[s->n++]=user_tables[3][i];
     }
-    if(s->n!=nowned) halt();
-    for(unsigned i=0;i<nowned;++i) s->owned[i]=owned[i];
-    for(unsigned i=0;i<DESC_MAX;++i) s->desc[i]=desc[i];
-    for(unsigned i=0;i<256;++i) s->cwd[i]=cwd[i];
-    nowned=0;++depth;
+    if(s->n!=nowned)halt();
+    for(unsigned i=0;i<s->n;++i)s->owned[i]=user_tables[3][s->slot[i]]&UINT64_C(0x000ffffffffff000);
+    for(unsigned i=0;i<DESC_MAX;++i)s->desc[i]=desc[i];
+    for(unsigned i=0;i<256;++i)s->cwd[i]=cwd[i];
+    nowned=0;clear_tables();
 }
-static void resume_parent(struct pmm *p,long result) {
-    if(!cleanup(p)) halt();
-    struct suspended *s=&parents[--depth];
+static void load_process(struct process *s) {
+    clear_tables();
     const uint64_t *root=(const uint64_t *)0x74000,*pdpt=(const uint64_t *)0x75000;
-    for(unsigned i=1;i<512;++i) user_tables[0][i]=root[i];
+    for(unsigned i=1;i<512;++i)user_tables[0][i]=root[i];
     user_tables[0][0]=(uintptr_t)user_tables[1]|7;
-    for(unsigned i=0;i<512;++i) user_tables[1][i]=pdpt[i]&~UINT64_C(4);
+    for(unsigned i=0;i<512;++i)user_tables[1][i]=pdpt[i]&~UINT64_C(4);
     user_tables[1][1]=(uintptr_t)user_tables[2]|7;user_tables[2][0]=(uintptr_t)user_tables[3]|7;
-    for(unsigned i=0;i<s->n;++i) {user_tables[3][s->slot[i]]=s->leaf[i];owned[i]=s->owned[i];}
-    nowned=s->n;
-    for(unsigned i=0;i<DESC_MAX;++i) desc[i]=s->desc[i];
-    for(unsigned i=0;i<256;++i) cwd[i]=s->cwd[i];
-    current_pid=s->pid;exited=0;status=255;fault_vector=255;
-    s->frame.rax=(uint64_t)result;
-    user_resume(&s->frame,(uintptr_t)user_tables[0]);
+    for(unsigned i=0;i<s->n;++i){user_tables[3][s->slot[i]]=s->leaf[i];owned[i]=s->owned[i];}
+    nowned=s->n;current_pid=s->pid;ppid=s->ppid;
+    for(unsigned i=0;i<DESC_MAX;++i)desc[i]=s->desc[i];
+    for(unsigned i=0;i<256;++i)cwd[i]=s->cwd[i];
+}
+static void release_saved(struct pmm *p,struct process *s) {while(s->n)if(!pmm_free(p,s->owned[--s->n]))halt();}
+static int clone_pages(struct pmm *p,struct process *dst,const struct process *src) {
+    dst->n=0;
+    for(unsigned i=0;i<src->n;++i){
+        uint64_t pa=pmm_alloc(p,0,UINT64_MAX);if(!pa)goto fail;
+        if(!vm_map(VM_BASE,src->owned[i],0)){pmm_free(p,pa);goto fail;}
+        if(!vm_map(VM_BASE+PAGE_SIZE,pa,VM_WRITE)){vm_unmap(VM_BASE);pmm_free(p,pa);goto fail;}
+        for(unsigned j=0;j<PAGE_SIZE;++j)((volatile uint8_t *)(uintptr_t)(VM_BASE+PAGE_SIZE))[j]=((const volatile uint8_t *)(uintptr_t)VM_BASE)[j];
+        if(!vm_unmap(VM_BASE+PAGE_SIZE)||!vm_unmap(VM_BASE))halt();
+        dst->slot[i]=src->slot[i];dst->owned[i]=pa;dst->leaf[i]=(src->leaf[i]&~UINT64_C(0x000ffffffffff000))|pa;++dst->n;
+    }
+    return 1;
+ fail:release_saved(p,dst);return 0;
+}
+static void new_frame(struct process *s,uint64_t entry,uint64_t sp) {
+    s->frame=(struct syscall_frame){0};s->frame.rip=entry;s->frame.rsp=sp;s->frame.cs=0x3b;s->frame.ss=0x33;s->frame.rflags=0x202;
+}
+static void wake_parents(void) {
+    for(unsigned i=1;i<P9_PROC_MAX;++i)if(procs[i].state!=FREE){
+        unsigned parent=0;for(unsigned j=0;j<P9_PROC_MAX;++j)if(procs[j].state!=FREE && procs[j].state!=ZOMBIE && procs[j].pid==procs[i].ppid){parent=1;break;}
+        if(!parent)procs[i].ppid=1;
+    }
+    for(unsigned i=0;i<P9_PROC_MAX;++i)if(procs[i].state==ZOMBIE){
+        unsigned parent=P9_PROC_MAX;
+        for(unsigned j=0;j<P9_PROC_MAX;++j)if(procs[j].state!=FREE && procs[j].state!=ZOMBIE && procs[j].pid==procs[i].ppid){parent=j;break;}
+        if(parent==P9_PROC_MAX){procs[i].state=FREE;continue;}
+        if(procs[parent].state==WAIT_RUN && procs[parent].wait_child==procs[i].pid){
+            unsigned r=procs[i].result;procs[parent].frame.rax=(r&255)?128+(r&255):r>>8;
+            procs[parent].state=READY;procs[i].state=FREE;
+        }
+    }
 }
 int user_shell(struct pmm *p,uint32_t flags,uint32_t mode) {
-    if(!(flags&P9_BOOT_NX)) {klog("user: NX required; shell skipped");return 1;}
-    struct user_image im;uint64_t before=p->available;int disk=disk_prepare(p,"/bin/sh",&im);
-    if(!disk) {if(!cleanup(p) || !elf_user_parse(shell_elf_start,(uintptr_t)shell_elf_end-(uintptr_t)shell_elf_start,&im) || !prepare(p,&im,shell_elf_start)) {cleanup(p);return 0;}}
-    request.argc=1;request.envc=0;request.args[0][0]='s';request.args[0][1]='h';request.args[0][2]=0;
-    uint64_t sp=start_stack();if(!sp) {cleanup(p);return 0;}
-    init_files();depth=0;next_pid=3;request.pending=0;current_pmm=p;current_pid=2;boot_mode=mode;active=1;exited=0;status=255;fault_vector=255;
+    if(!(flags&P9_BOOT_NX)){klog("user: NX required; shell skipped");return 1;}
+    struct user_image im;uint64_t before=p->available;int disk=disk_prepare(p,"/sbin/init",&im);
+    if(!disk){if(!cleanup(p)||!elf_user_parse(shell_elf_start,(uintptr_t)shell_elf_end-(uintptr_t)shell_elf_start,&im)||!prepare(p,&im,shell_elf_start)){cleanup(p);return 0;}}
+    request.argc=1;request.envc=0;request.args[0][0]='i';request.args[0][1]='n';request.args[0][2]='i';request.args[0][3]='t';request.args[0][4]=0;
+    uint64_t sp=start_stack();if(!sp){cleanup(p);return 0;}
+    init_files();current_slot=0;next_pid=2;request.pending=0;current_pmm=p;current_pid=1;ppid=0;boot_mode=mode;active=1;scheduling=1;
+    save_process(&procs[0]);new_frame(&procs[0],im.entry,sp);procs[0].state=READY;
     uint64_t cr0;__asm__ volatile("mov %%cr0,%0":"=r"(cr0));__asm__ volatile("mov %0,%%cr0"::"r"(cr0|8):"memory");
-    klog("user: starting %s shell (pid 2)",disk?"/bin/sh":"recovery");
-    user_enter(im.entry,sp,(uintptr_t)user_tables[0],0);
-    while(request.pending || depth) {
-        if(request.pending) {
-            request.pending=0;suspend_parent();
-            struct user_image child_image;
-            if(!disk_prepare(p,request.path,&child_image)) {resume_parent(p,-8);continue;}
-            uint64_t child_sp=start_stack();
-            if(!child_sp) {resume_parent(p,-12);continue;}
-            current_pid=next_pid++;exited=0;status=255;fault_vector=255;
-            user_enter(child_image.entry,child_sp,(uintptr_t)user_tables[0],0);
-        } else resume_parent(p,exited?(long)status:128+(long)fault_vector);
+    scheduler_timer_start();klog("user: starting %s (pid 1)",disk?"/sbin/init":"recovery shell");
+    int good=1;
+    for(;;){
+        unsigned chosen=P9_PROC_MAX;
+        for(unsigned i=1;i<=P9_PROC_MAX;++i){unsigned j=(current_slot+i)%P9_PROC_MAX;if(procs[j].state==READY){chosen=j;break;}}
+        if(chosen==P9_PROC_MAX)break;
+        current_slot=chosen;struct process *cur=&procs[chosen];load_process(cur);cur->state=RUNNING;exited=0;status=255;fault_vector=255;termination_signal=0;request.pending=REQ_NONE;
+        user_resume(&cur->frame,(uintptr_t)user_tables[0]);
+        unsigned op=request.pending;
+        if(!op){if(!cleanup(p))halt();close_files();cur->n=0;cur->result=exited?status<<8:termination_signal?termination_signal:fault_vector==6?4:fault_vector==0?8:11;cur->state=ZOMBIE;if(cur->pid==1 && cur->result)good=0;}
+        else {
+            save_process(cur);cur->state=READY;
+            if(op==REQ_FORK || op==REQ_RUN){
+                unsigned j=empty_proc();if(j==P9_PROC_MAX){cur->frame.rax=(uint64_t)-11;goto dispatch;}
+                struct process *child=&procs[j];*child=*cur;child->pid=next_pid++;child->ppid=cur->pid;child->n=0;child->state=READY;
+                if(op==REQ_FORK){
+                    if(!clone_pages(p,child,cur)){child->state=FREE;cur->frame.rax=(uint64_t)-12;goto dispatch;}
+                    child->frame.rax=0;cur->frame.rax=child->pid;
+                }else{
+                    struct user_image ci;uint64_t csp=0;
+                    if(disk_prepare(p,request.path,&ci))csp=start_stack();
+                    if(!csp){if(!cleanup(p))halt();child->state=FREE;cur->frame.rax=(uint64_t)-8;goto dispatch;}
+                    current_pid=child->pid;ppid=child->ppid;save_process(child);new_frame(child,ci.entry,csp);
+                    cur->state=WAIT_RUN;cur->wait_child=child->pid;
+                }
+            }else if(op==REQ_EXEC){
+                struct user_image ci;uint64_t csp=0;
+                if(disk_prepare(p,request.path,&ci))csp=start_stack();
+                if(!csp){if(!cleanup(p))halt();cur->frame.rax=(uint64_t)-8;}
+                else {release_saved(p,cur);save_process(cur);new_frame(cur,ci.entry,csp);}
+            }
+        }
+ dispatch:
+        wake_parents();
+        if(procs[0].state==ZOMBIE || procs[0].state==FREE)break;
     }
-    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");active=0;close_files();
-    if(!cleanup(p) || p->available!=before) return 0;
-    if(!exited || status || fault_vector!=255) {klog("user: shell failed (status %u, fault %u)",status,fault_vector);return 0;}
-    klog("user: shell exited; all physical pages released");return 1;
+    scheduler_timer_stop();scheduling=0;active=0;close_files();
+    for(unsigned i=0;i<P9_PROC_MAX;++i)if(procs[i].state!=FREE){release_saved(p,&procs[i]);procs[i].state=FREE;}
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+    if(p->available!=before)return 0;
+    klog("user: init exited; all physical pages released");return good;
 }

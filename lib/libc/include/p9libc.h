@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: ISC */
+#ifndef P9_LIBC_H
+#define P9_LIBC_H
+#include <stddef.h>
+#include <stdint.h>
+typedef int pid_t;
+typedef long ssize_t;
+typedef long off_t;
+extern int errno;
+#define EBADF 9
+#define ECHILD 10
+#define ENOEXEC 8
+struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
+#define O_RDONLY 0
+#define O_WRONLY 1
+#define O_RDWR 2
+#define SEEK_SET 0
+#define WNOHANG 1
+#define WIFEXITED(s) (((s)&255)==0)
+#define WEXITSTATUS(s) (((s)>>8)&255)
+#define WIFSIGNALED(s) (((s)&255)!=0)
+#define WTERMSIG(s) ((s)&255)
+#define SIGKILL 9
+#define SIGTERM 15
+pid_t fork(void);
+int execve(const char *,char *const [],char *const []);
+pid_t waitpid(pid_t,int *,int);
+pid_t getpid(void);
+pid_t getppid(void);
+_Noreturn void _exit(int);
+int pipe(int [2]);
+int kill(pid_t,int);
+int sched_yield(void);
+ssize_t read(int,void *,size_t);
+ssize_t write(int,const void *,size_t);
+int open(const char *,int,...);
+int close(int);
+int fstat(int,struct stat *);
+int dup(int);
+int dup2(int,int);
+off_t lseek(int,off_t,int);
+int chdir(const char *);
+char *getcwd(char *,size_t);
+int isatty(int);
+#endif

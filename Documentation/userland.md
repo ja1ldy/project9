@@ -1,38 +1,53 @@
 # userland
 
-make root-tree builds a unix directory tree in build/root
+make root-tree builds the directory tree in build/root
 
-make rootfs creates a ufs1 image from that tree
+make rootfs creates a ufs1 image
 
-normal boot loads /bin/sh from the root disk
+normal boot loads /sbin/init as pid 1
 
-commands are separate static elf64 files under /bin and are loaded by the kernel from disk
+init starts /bin/sh using fork execve and waitpid
 
-cd remains a shell builtin because it changes the shell working directory
+commands are static elf64 programs under /bin and /sbin
 
-ctrl d leaves the shell and there is no help or exit builtin
+ctrl d leaves the shell
 
-## implementation
+## process model
 
-- synchronous child execution with saved parent address spaces
-- initial stack with argc argv envp and a null auxiliary vector
-- shared file offsets for duplicated and inherited descriptors
-- working directory and relative paths
-- basic csi cursor positioning and erase operations
-- arrow keys home end and single line history
+- eight process slots with private copied user pages
+- round robin scheduling on the bootstrap processor
+- local apic timer preemption with legacy pit fallback
+- fork execve waitpid getppid and yield
+- shared open file offsets and inherited descriptors
+- four bounded pipes with 512 byte buffers
+- kill supports signal 0 sigkill and sigterm
+- devfs provides null zero console and tty
+- libc.a provides initial syscall wrappers in p9libc.h
+
+## tests
+
+make smoke-root tests ata
+
+make smoke-ahci tests sata
+
+both run p9-fdtest and p9-proctest
+
+procguest checks fork isolation exec rollback wait pipe eof timer preemption and device access
 
 ## limits
 
-this is not native pksh or a posix process model yet
+experimental kernel and libc not a complete posix implementation
 
-one process runs at a time with up to four suspended parents
+filesystems remain read only
 
-static elf64 executables up to 32 kib with at most 32 mapped pages
+secondary processors remain idle
 
-no fork execve waitpid pipes signals dynamic linker or file writes yet
+blocking syscalls yield and retry rather than sleep on wait queues
 
-no complete vt100 emulation or device nodes yet
+no user accounts signal handlers job control pipe syntax or native pksh yet
 
-/usr/libexec/p9-fdtest is a guest regression program used by make smoke-root and make smoke-ahci
+poweroff and reboot are limited to recognized qemu acpi platforms
 
-make smoke without a root disk tests the recovery shell only
+halt stops the processor and shutdown supports immediate shutdown only
+
+use disposable qemu images

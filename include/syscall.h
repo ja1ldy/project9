@@ -20,6 +20,18 @@
 #define P9_SYS_GETCWD 15
 #define P9_SYS_DUP 16
 #define P9_SYS_DUP2 17
+#define P9_SYS_FORK 18
+#define P9_SYS_EXECVE 19
+#define P9_SYS_WAITPID 20
+#define P9_SYS_GETPPID 21
+#define P9_SYS_YIELD 22
+#define P9_SYS_PS 23
+#define P9_SYS_KILL 24
+#define P9_SYS_PIPE 25
+#define P9_SYS_POWER 26
+#define P9_WNOHANG 1
+#define P9_PROC_MAX 8
+struct p9_procinfo {uint32_t pid,ppid,state;};
 struct p9_stat {uint64_t size;uint32_t mode,ino;};
 struct p9_dirent {uint32_t ino;char name[256];};
 struct p9_meminfo { uint64_t total, available; };

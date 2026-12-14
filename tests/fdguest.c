@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #include "../user/sh.h"
 int shell_main(int argc,char **argv,char **env) {
-    if(argc!=2 || !equal9(argv[1],"check") || !env[0] || !equal9(env[0],"PATH=/bin"))return 1;
+    if(argc!=2 || !equal9(argv[1],"check") || !env[0] || !equal9(env[0],"PATH=/bin:/sbin"))return 1;
     long f=p9_call(P9_SYS_OPEN,(long)(uintptr_t)"/hello",0,0);if(f<0)return 2;
     long d=p9_call(P9_SYS_DUP,f,0,0);if(d<0 || d==f)return 3;
     char c;struct p9_stat s;
