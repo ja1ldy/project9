@@ -1,12 +1,21 @@
 /* SPDX-License-Identifier: ISC */
 #include "../../../user/sh.h"
 static long open9(const char *path) {return p9_call(P9_SYS_OPEN,(long)(uintptr_t)path,0,0);}
+static void long_entry(const struct p9_stat *st){
+    char mode[11];mode[0]=(st->mode&0170000)==0040000?'d':(st->mode&0170000)==0020000?'c':'-';
+    for(unsigned i=0;i<9;++i)mode[i+1]=(st->mode&(1u<<(8-i)))?"rwx"[i%3]:'-';
+    mode[10]=0;puts9(mode);puts9(" ");number9(st->size);puts9(" ");
+}
 static int filecmd(const char *path,int list) {
     long fd=open9(path);if(fd<0) {puts9("cannot open ");puts9(path);puts9("\n");return 1;}
     long r;struct p9_stat st;
     if(p9_call(P9_SYS_FSTAT,fd,(long)(uintptr_t)&st,0)<0) r=-1;
-    else if(list && (st.mode&0170000)!=0040000) {puts9(path);puts9("\n");r=0;}
-    else if(list) {struct p9_dirent d;while((r=p9_call(P9_SYS_READDIR,fd,(long)(uintptr_t)&d,0))>0) {if(list==1 && d.name[0]=='.') continue;puts9(d.name);puts9("\n");}}
+    else if(list && (st.mode&0170000)!=0040000) {if(list&4)long_entry(&st);puts9(path);puts9("\n");r=0;}
+    else if(list) {struct p9_dirent d;while((r=p9_call(P9_SYS_READDIR,fd,(long)(uintptr_t)&d,0))>0) {if(!(list&2) && d.name[0]=='.') continue;
+        if(list&4){char full[256];size_t a=strlen9(path),b=strlen9(d.name);struct p9_stat item;
+            if(a+b+2>sizeof(full)){r=-1;break;}for(size_t i=0;i<a;++i)full[i]=path[i];full[a++]='/';for(size_t i=0;i<=b;++i)full[a+i]=d.name[i];
+            if(p9_call(P9_SYS_STAT,(long)(uintptr_t)full,(long)(uintptr_t)&item,0)<0)puts9("?????????? ? ");else long_entry(&item);
+        }puts9(d.name);puts9("\n");}}
     else {char b[512];while((r=p9_call(P9_SYS_READ,fd,(long)(uintptr_t)b,sizeof(b)))>0) if(p9_write(b,(size_t)r)!=r) {r=-1;break;}}
     p9_call(P9_SYS_CLOSE,fd,0,0);if(r<0) puts9("read failed\n");return r<0;
 }
@@ -14,10 +23,11 @@ static int parse_num(const char *s,unsigned base,uint64_t *n){*n=0;if(!*s)return
 static long ptr9(const void *p){return (long)(uintptr_t)p;}
 int shell_main(int argc,char **argv,char **envp) {
     const char *cmd=P9_COMMAND;
-    if(equal9(cmd,"ls")) {int e=0,list=1,i=1;if(argc>1 && equal9(argv[1],"-a")) {list=2;++i;}if(i==argc)return filecmd(".",list);for(;i<argc;++i)e|=filecmd(argv[i],list);return e;}
+    if(equal9(cmd,"stat")){if(argc<2)return 1;int e=0;for(int i=1;i<argc;++i){struct p9_stat st;if(p9_call(P9_SYS_STAT,ptr9(argv[i]),ptr9(&st),0)<0){puts9("stat: cannot stat ");puts9(argv[i]);puts9("\n");e=1;continue;}puts9(argv[i]);puts9(": size ");number9(st.size);puts9(" inode ");number9(st.ino);puts9(" mode ");for(int shift=15;shift>=0;shift-=3){char c=(char)('0'+((st.mode>>shift)&7));p9_write(&c,1);}puts9("\n");}return e;}
+    if(equal9(cmd,"ls")) {int e=0,list=1,i=1;while(i<argc && argv[i][0]=='-' && argv[i][1]){if(equal9(argv[i],"--")){++i;break;}for(const char *p=argv[i]+1;*p;++p){if(*p=='a')list|=2;else if(*p=='l')list|=4;else return 1;}++i;}if(i==argc)return filecmd(".",list);for(;i<argc;++i)e|=filecmd(argv[i],list);return e;}
     if(equal9(cmd,"cat")) {int e=0;for(int i=argc==1?0:1;i<argc;++i) {if(i && !equal9(argv[i],"-"))e|=filecmd(argv[i],0);else {char b[512];long n;int tty=p9_call(P9_SYS_ISATTY,0,0,0)==1;while((n=p9_read(b,sizeof(b)))>0) {if(tty && b[0]==4)break;if(p9_write(b,n)!=n)return 1;}if(n<0)e=1;}}return e;}
     if(equal9(cmd,"pwd")) {char b[256];if(p9_call(P9_SYS_GETCWD,(long)(uintptr_t)b,sizeof(b),0)<0)return 1;puts9(b);puts9("\n");return 0;}
-    if(equal9(cmd,"uname")) {puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":argc>1 && equal9(argv[1],"-r")?"0.10c\n":argc>1 && equal9(argv[1],"-a")?"Project9 0.10c amd64\n":"Project9\n");return 0;}
+    if(equal9(cmd,"uname")) {puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":argc>1 && equal9(argv[1],"-r")?"0.10d\n":argc>1 && equal9(argv[1],"-a")?"Project9 0.10d amd64\n":"Project9\n");return 0;}
     if(equal9(cmd,"echo")) {for(int i=1;i<argc;++i) {if(i>1 && p9_write(" ",1)!=1)return 1;size_t n=strlen9(argv[i]);if(p9_write(argv[i],n)!=(long)n)return 1;}return p9_write("\n",1)!=1;}
     if(equal9(cmd,"env")) {for(;*envp;++envp) {puts9(*envp);puts9("\n");}return 0;}
     if(equal9(cmd,"uptime")) {number9((uint64_t)p9_call(P9_SYS_UPTIME,0,0,0)/1000000000);puts9(" seconds\n");return 0;}

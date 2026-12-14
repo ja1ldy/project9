@@ -8,7 +8,7 @@
 #define ROWS 51u
 static struct fb_mode mode;
 static unsigned rows,cols,row,col;
-static unsigned pending_wrap;
+static unsigned pending_wrap,owner;
 static struct term term;
 static unsigned char cells[ROWS][COLS];
 static volatile uint8_t *pixels;
@@ -42,7 +42,7 @@ int fb_attach(const struct fb_mode *m) {
     pixels=(volatile uint8_t *)(uintptr_t)FB_VA;
 #endif
     rows=m->height/20;cols=m->width/10;
-    row=col=pending_wrap=0;term=(struct term){0};
+    row=col=pending_wrap=owner=0;term=(struct term){0};
     for(unsigned y=0;y<m->height;++y) for(unsigned x=0;x<m->width;++x) pixel(x,y,0);
     for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) cells[y][x]=' ';
     draw(0,0,1);return 1;
@@ -57,7 +57,7 @@ static void scroll(void) {
     for(unsigned x=0;x<cols;++x) if(cells[row][x]!=' ') {cells[row][x]=' ';draw(row,x,0);}
 }
 void fb_put(char c) {
-    if(!pixels) return;
+    if(!pixels || owner) return;
     int esc=term_byte(&term,(unsigned char)c);
     if(esc) {
         if(esc==2) {draw(row,col,0);term_move(&term,c,&row,&col,rows,cols);pending_wrap=0;
@@ -81,4 +81,30 @@ void fb_put(char c) {
     }
     if(row==rows) scroll();
     draw(row,col,1);
+}
+
+int fb_info(struct p9_fbinfo *out) {
+    if(!pixels)return 0;
+    *out=(struct p9_fbinfo){mode.width,mode.height,mode.pitch,mode.depth,mode.red,mode.green,mode.blue};return 1;
+}
+int fb_claim(unsigned pid) {if(!pixels || !pid || owner)return 0;owner=pid;return 1;}
+int fb_owned(unsigned pid) {return pid && owner==pid;}
+int fb_release(unsigned pid) {
+    if(!fb_owned(pid))return 0;
+    owner=0;
+    for(unsigned y=0;y<mode.height;++y)for(unsigned x=0;x<mode.width;++x)pixel(x,y,0);
+    for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<cols;++x)draw(y,x,y==row && x==col);
+    return 1;
+}
+int fb_span(unsigned pid,uint64_t start,const uint32_t *src,unsigned n) {
+    uint64_t total=(uint64_t)mode.width*mode.height;
+    if(!fb_owned(pid) || start>total || n>total-start || n>1024)return 0;
+    for(unsigned i=0;i<n;++i){
+        unsigned x=(unsigned)((start+i)%mode.width),y=(unsigned)((start+i)/mode.width);
+        volatile uint8_t *p=pixels+y*mode.pitch+x*(mode.depth/8);
+        uint32_t rgb=src[i];unsigned r=(rgb>>16)&255,g=(rgb>>8)&255,b=rgb&255;
+        if(mode.depth==32)*(volatile uint32_t *)(void *)p=(r<<mode.red)|(g<<mode.green)|(b<<mode.blue);
+        else {p[mode.red/8]=r;p[mode.green/8]=g;p[mode.blue/8]=b;}
+    }
+    return 1;
 }

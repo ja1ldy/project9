@@ -9,10 +9,10 @@ BUILD := build
 BUILD_DATE ?= $(shell date -u '+%a %b %d %H:%M:%S UTC %Y')
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-pic -fno-stack-protector -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Iinclude -DBUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
-OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/elf_user.o user/embed.o)
+OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
-$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h
+$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/display.h include/input.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/%.o: %.S
@@ -100,7 +100,7 @@ check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
 
-BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
+BASE_COMMANDS = stat cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
 ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
 $(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
@@ -140,7 +140,7 @@ $(BUILD)/root/sbin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-$*.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
 
 AR := $(TOOLPREFIX)ar
-$(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h include/syscall.h
+$(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/include/p9display.h lib/libc/include/sys/mman.h lib/libc/include/time.h include/display.h include/syscall.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Ilib/libc/include -c $< -o $@
 $(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h)
@@ -253,3 +253,28 @@ smoke-alloc smoke-alloc-ahci: all rootfs-alloc $(BUILD)/storage-test
 	$(PYTHON) tests/fsalloc-counts.py $(BUILD)/alloc-before.txt $(BUILD)/alloc-after.txt
 run-alloc: all rootfs-alloc
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-rw.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
+
+$(BUILD)/root/usr/include/display.h: include/display.h
+	@mkdir -p $(@D)
+	cp $< $@
+root-tree: $(BUILD)/root/usr/include/display.h
+$(BUILD)/input-test: tests/input.c drivers/input/decode.c include/input.h include/display.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/input.c drivers/input/decode.c -o $@
+.PHONY: check-input
+check-input: $(BUILD)/input-test
+	$(BUILD)/input-test
+check: check-input
+$(BUILD)/root/usr/libexec/p9-displaytest: tests/displayguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/displayguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/displayguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-displaytest
+.PHONY: smoke-display
+smoke-display: all rootfs
+	P9_REQUIRE_FB=1 P9_DISPLAY_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+$(BUILD)/root/bin/fbdemo: usr/bin/fbdemo/main.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/fbdemo.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/fbdemo.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/bin/fbdemo

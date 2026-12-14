@@ -53,6 +53,13 @@ int main(void) {
     assert(ink(0,0)==200 && ink(0,1)==0);
     seq="\033[2;3HX\033[1D\033[K";while(*seq)fb_put(*seq++);
     assert(ink(2,1)==200 && ink(3,1)==0);
+    struct p9_fbinfo info;assert(fb_info(&info) && info.width==640 && info.depth==24);
+    uint32_t rgb[]={0x123456,0xabcdef};assert(!fb_span(2,0,rgb,2));assert(fb_claim(2) && !fb_claim(3));
+    assert(fb_span(2,639,rgb,2) && !fb_span(3,0,rgb,2) && !fb_span(2,640*400,rgb,1));
+    assert(fb_test_pixels[639*3]==0x56 && fb_test_pixels[639*3+1]==0x34 && fb_test_pixels[639*3+2]==0x12);
+    assert(fb_test_pixels[PITCH]==0xef && fb_test_pixels[PITCH+1]==0xcd && fb_test_pixels[PITCH+2]==0xab);
+    fb_put('X');assert(fb_test_pixels[PITCH]==0xef);assert(!fb_release(3) && fb_release(2));
+    assert(ink(2,1)==200 && fb_test_pixels[1920]==0xa5);
     /* Synthetic VBE 3 mode: use linear rather than banked pitch/masks. */
     p[25]=32;word(p+16,2560);word(p+50,PITCH32);
     p[54]=p[56]=p[58]=8;p[55]=0;p[57]=8;p[59]=16;
@@ -79,5 +86,7 @@ int main(void) {
         assert(q[0]==0xe0 && q[1]==0xe0 && q[2]==0xe0 && q[3]==0);
     }
     for(unsigned i=PITCH32*400;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
+    assert(fb_claim(7) && fb_span(7,0,rgb,2));assert(fb_test_pixels[0]==0x12 && fb_test_pixels[1]==0x34 && fb_test_pixels[2]==0x56 && fb_test_pixels[3]==0);
+    assert(fb_release(7));
     puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling and pitch bounds PASS");
 }

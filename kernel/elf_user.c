@@ -13,7 +13,7 @@ int elf_user_parse(const void *image,size_t size,struct user_image *out) {
         if(type==2 || type==3 || type==7) return 0; /* no dynamic linking, interpreter or TLS */
         if(type!=1) continue;
         uint64_t f=readle(h+4,4),off=readle(h+8,8),va=readle(h+16,8),fs=readle(h+32,8),ms=readle(h+40,8),align=readle(h+48,8);
-        if(!ms || result.count==USER_SEG_MAX || (f&~7u) || !(f&4) || (f&3)==3 || fs>ms || off>size || fs>size-off || va<USER_BASE || va>=USER_LIMIT || ms>USER_LIMIT-va || (va&4095) || (off&4095) || align!=4096) return 0;
+        if(!ms || result.count==USER_SEG_MAX || (f&~7u) || !(f&4) || (f&3)==3 || fs>ms || off>size || fs>size-off || va<USER_BASE || va>=USER_MAP_BASE || ms>USER_MAP_BASE-va || (va&4095) || (off&4095) || align!=4096) return 0;
         uint64_t end=(va+ms+4095)&~UINT64_C(4095);
         for(unsigned j=0;j<result.count;++j) {
             struct user_segment *s=&result.seg[j];uint64_t other=(s->va+s->memsz+4095)&~UINT64_C(4095);

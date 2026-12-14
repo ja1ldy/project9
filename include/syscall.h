@@ -39,6 +39,13 @@
 #define P9_SYS_MKDIR 34
 #define P9_SYS_RMDIR 35
 #define P9_SYS_ALLOC_ENABLED 36
+#define P9_SYS_FB_INFO 37
+#define P9_SYS_FB_CLAIM 38
+#define P9_SYS_FB_SPAN 39
+#define P9_SYS_INPUT 40
+#define P9_SYS_MAP 41
+#define P9_SYS_UNMAP 42
+#define P9_SYS_STAT 43
 #define P9_O_APPEND 8
 #define P9_O_CREAT 16
 #define P9_O_TRUNC 32

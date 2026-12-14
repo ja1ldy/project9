@@ -4,6 +4,8 @@
 #include "syscall.h"
 #include "storage.h"
 #include "devfs.h"
+#include "fb.h"
+#include "input.h"
 #define NX (UINT64_C(1)<<63)
 #define PTE_U 4u
 #define PTE_P 1u
@@ -142,9 +144,68 @@ static int copyvec(uint64_t v,char a[][128],unsigned cap,unsigned *count) {
     *count=0;if(!v) return 1;
     for(unsigned i=0;i<=cap;++i) {if(!user_access(v+i*8,8,0)) return 0;uint64_t p=*(const uint64_t *)(uintptr_t)(v+i*8);if(!p) return 1;if(i==cap || !copystr(p,a[i],128)) return 0;++*count;}return 0;
 }
+static void display_drop(unsigned pid){if(fb_owned(pid)){ps2_graphics_stop();fb_release(pid);}}
+static void invalidate_user(uint64_t va){__asm__ volatile("invlpg (%0)"::"r"(va):"memory");}
+static void remove_page(unsigned i){
+    uint64_t pa=user_tables[3][i]&UINT64_C(0x000ffffffffff000);unsigned j=0;
+    while(j<nowned && owned[j]!=pa)++j;
+    if(j==nowned)halt();
+    user_tables[3][i]=0;invalidate_user(USER_BASE+(uint64_t)i*PAGE_SIZE);
+    owned[j]=owned[--nowned];if(!pmm_free(current_pmm,pa))halt();
+}
+/* Fixed anonymous arena: private, zero-filled, writable and NX. */
+static uint64_t map_user(uint64_t len){
+    if(!len || len>USER_LIMIT-USER_MAP_BASE)return (uint64_t)-22;
+    unsigned n=(unsigned)((len+PAGE_SIZE-1)/PAGE_SIZE),first=(USER_MAP_BASE-USER_BASE)/PAGE_SIZE,last=(USER_LIMIT-USER_BASE)/PAGE_SIZE;
+    if(n>USER_PAGE_MAX-nowned)return (uint64_t)-12;
+    for(unsigned i=first;i+n<=last;++i){unsigned j=0;while(j<n && !user_tables[3][i+j])++j;
+        if(j<n){i+=j;continue;}
+        for(j=0;j<n;++j){uint64_t va=USER_BASE+(uint64_t)(i+j)*PAGE_SIZE;
+            if(!load_page(current_pmm,va,0,0,6)){while(j)remove_page(i+--j);return (uint64_t)-12;}
+            invalidate_user(va);
+        }return USER_BASE+(uint64_t)i*PAGE_SIZE;
+    }return (uint64_t)-12;
+}
+static int unmap_user(uint64_t va,uint64_t len){
+    if(va<USER_MAP_BASE || va>=USER_LIMIT || va%PAGE_SIZE || !len || len>USER_LIMIT-va)return -22;
+    unsigned i=(unsigned)((va-USER_BASE)/PAGE_SIZE),n=(unsigned)((len+PAGE_SIZE-1)/PAGE_SIZE);
+    for(unsigned j=0;j<n;++j)if(!user_tables[3][i+j])return -22;
+    for(unsigned j=0;j<n;++j)remove_page(i+j);
+    return 0;
+}
 int user_syscall(struct syscall_frame *f) {
     if(!active || (f->cs&3)!=3) halt();
     switch(f->rax) {
+    case P9_SYS_FB_INFO: {
+        if(!user_access(f->rdi,sizeof(struct p9_fbinfo),PTE_W)){f->rax=(uint64_t)-14;break;}
+        struct p9_fbinfo info;if(!fb_info(&info)){f->rax=(uint64_t)-19;break;}
+        *(struct p9_fbinfo *)(uintptr_t)f->rdi=info;f->rax=0;break;
+    }
+    case P9_SYS_FB_CLAIM:
+        if(!scheduling || f->rdi>1){f->rax=(uint64_t)-22;break;}
+        if(f->rdi){if(!fb_active()){f->rax=(uint64_t)-19;break;}if(!fb_claim(current_pid)){f->rax=(uint64_t)-16;break;}f->rax=ps2_graphics_start();}
+        else {if(!fb_owned(current_pid)){f->rax=(uint64_t)-13;break;}display_drop(current_pid);f->rax=0;}break;
+    case P9_SYS_FB_SPAN:
+        if(!fb_owned(current_pid)){f->rax=(uint64_t)-13;break;}
+        if(f->rdx>1024 || (f->rsi&3)){f->rax=(uint64_t)-22;break;}
+        if(!user_access(f->rsi,f->rdx*4,0)){f->rax=(uint64_t)-14;break;}
+        f->rax=fb_span(current_pid,f->rdi,(const uint32_t *)(uintptr_t)f->rsi,(unsigned)f->rdx)?f->rdx:(uint64_t)-22;break;
+    case P9_SYS_INPUT:
+        if(!fb_owned(current_pid)){f->rax=(uint64_t)-13;break;}
+        if(!user_access(f->rdi,sizeof(struct p9_input),PTE_W)){f->rax=(uint64_t)-14;break;}
+        {struct p9_input e;int r=ps2_graphics_event(&e);if(r)*(struct p9_input *)(uintptr_t)f->rdi=e;f->rax=r;}break;
+    case P9_SYS_MAP: f->rax=map_user(f->rdi);break;
+    case P9_SYS_UNMAP: f->rax=(uint64_t)(int64_t)unmap_user(f->rdi,f->rsi);break;
+    case P9_SYS_STAT: {
+        char raw[256],path[256];struct fsnode n;
+        if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W) || !copystr(f->rdi,raw,sizeof(raw))){f->rax=(uint64_t)-14;break;}
+        if(!path_join(raw,path)){f->rax=(uint64_t)-2;break;}
+        unsigned kind=devfs_lookup(path);
+        if(kind==DEV_DIR)n=(struct fsnode){.mode=FS_DIR|0555,.ino=UINT32_MAX};
+        else if(kind)n=(struct fsnode){.mode=0020600};
+        else if(!fs_lookup(&rootfs,path,&n)){f->rax=(uint64_t)-2;break;}
+        *(struct p9_stat *)(uintptr_t)f->rsi=(struct p9_stat){n.size,n.mode,n.ino};f->rax=0;break;
+    }
     case P9_SYS_EXIT: status=(unsigned)(f->rdi&255);exited=1;return 1;
     case P9_SYS_GETPID: f->rax=current_pid;break;
     case P9_SYS_GETPPID: f->rax=ppid;break;
@@ -174,6 +235,7 @@ int user_syscall(struct syscall_frame *f) {
         if(!f->rsi){f->rax=0;break;}
         if((f->rsi!=9 && f->rsi!=15) || procs[i].pid==1){f->rax=(uint64_t)-22;break;}
         if(i==current_slot){exited=0;termination_signal=(unsigned)f->rsi;return 1;}
+        display_drop(procs[i].pid);
         for(unsigned j=0;j<procs[i].n;++j)if(!pmm_free(current_pmm,procs[i].owned[j]))halt();
         procs[i].n=0;procs[i].result=(unsigned)f->rsi;procs[i].state=ZOMBIE;f->rax=0;break;
     }
@@ -315,8 +377,12 @@ int user_syscall(struct syscall_frame *f) {
         unsigned fd=id-4;struct fsnode *n=&files[fd].node;
         if(!files[fd].devdir && !fs_inode(&rootfs,n->ino,n)){f->rax=(uint64_t)-5;break;}
         if(f->rax==P9_SYS_LSEEK) {
-            if(f->rdx || f->rsi>n->size || (n->mode&FS_TYPE)!=FS_REG) {f->rax=(uint64_t)-22;break;}
-            files[fd].offset=f->rsi;f->rax=f->rsi;break;
+            if(f->rdx>2 || (n->mode&FS_TYPE)!=FS_REG){f->rax=(uint64_t)-22;break;}
+            uint64_t base=f->rdx==1?files[fd].offset:f->rdx==2?n->size:0,at;
+            if((int64_t)f->rsi<0){uint64_t d=0-f->rsi;if(d>base){f->rax=(uint64_t)-22;break;}at=base-d;}
+            else {if(f->rsi>UINT64_MAX-base){f->rax=(uint64_t)-22;break;}at=base+f->rsi;}
+            if(at>n->size || at>INT64_MAX){f->rax=(uint64_t)-22;break;}
+            files[fd].offset=at;f->rax=at;break;
         }
         if(f->rax==P9_SYS_FSTAT) {
             if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W)) {f->rax=(uint64_t)-14;break;}
@@ -408,7 +474,7 @@ int user_test(struct pmm *p,uint32_t flags) {
 
 /* bounded staging mapping, never executable or visible to ring 3 */
 #define IMAGE_VA (VM_BASE+0x2000000)
-#define IMAGE_PAGES 8u
+#define IMAGE_PAGES 16u
 static int disk_prepare(struct pmm *p,const char *path,struct user_image *im) {
     struct fsnode n;if(!fs_lookup(&rootfs,path,&n) || (n.mode&FS_TYPE)!=FS_REG || !(n.mode&0111) || !n.size || n.size>IMAGE_PAGES*PAGE_SIZE) return 0;
     uint64_t pages[IMAGE_PAGES];unsigned count=0;int ok=0;
@@ -501,7 +567,7 @@ int user_shell(struct pmm *p,uint32_t flags,uint32_t mode) {
         current_slot=chosen;struct process *cur=&procs[chosen];load_process(cur);cur->state=RUNNING;exited=0;status=255;fault_vector=255;termination_signal=0;request.pending=REQ_NONE;
         user_resume(&cur->frame,(uintptr_t)user_tables[0]);
         unsigned op=request.pending;
-        if(!op){if(!cleanup(p))halt();close_files();cur->n=0;cur->result=exited?status<<8:termination_signal?termination_signal:fault_vector==6?4:fault_vector==0?8:11;cur->state=ZOMBIE;if(cur->pid==1 && cur->result)good=0;}
+        if(!op){display_drop(current_pid);if(!cleanup(p))halt();close_files();cur->n=0;cur->result=exited?status<<8:termination_signal?termination_signal:fault_vector==6?4:fault_vector==0?8:11;cur->state=ZOMBIE;if(cur->pid==1 && cur->result)good=0;}
         else {
             save_process(cur);cur->state=READY;
             if(op==REQ_FORK || op==REQ_RUN){
@@ -521,7 +587,7 @@ int user_shell(struct pmm *p,uint32_t flags,uint32_t mode) {
                 struct user_image ci;uint64_t csp=0;
                 if(disk_prepare(p,request.path,&ci))csp=start_stack();
                 if(!csp){if(!cleanup(p))halt();cur->frame.rax=(uint64_t)-8;}
-                else {release_saved(p,cur);save_process(cur);new_frame(cur,ci.entry,csp);}
+                else {display_drop(cur->pid);release_saved(p,cur);save_process(cur);new_frame(cur,ci.entry,csp);}
             }
         }
  dispatch:
@@ -529,7 +595,7 @@ int user_shell(struct pmm *p,uint32_t flags,uint32_t mode) {
         if(procs[0].state==ZOMBIE || procs[0].state==FREE)break;
     }
     scheduler_timer_stop();scheduling=0;active=0;close_files();
-    for(unsigned i=0;i<P9_PROC_MAX;++i)if(procs[i].state!=FREE){release_saved(p,&procs[i]);procs[i].state=FREE;}
+    for(unsigned i=0;i<P9_PROC_MAX;++i)if(procs[i].state!=FREE){display_drop(procs[i].pid);release_saved(p,&procs[i]);procs[i].state=FREE;}
     __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
     if(p->available!=before)return 0;
     klog("user: init exited; all physical pages released");return good;

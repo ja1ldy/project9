@@ -3,6 +3,7 @@
 #define P9_FB_H
 #include <stdint.h>
 #include <stddef.h>
+#include "display.h"
 struct fb_mode {
     uint64_t base, bytes;
     unsigned width, height, pitch, depth;
@@ -12,4 +13,9 @@ int fb_parse(const uint8_t *, struct fb_mode *);
 int fb_attach(const struct fb_mode *);
 void fb_put(char);
 int fb_active(void);
+int fb_info(struct p9_fbinfo *);
+int fb_claim(unsigned);
+int fb_owned(unsigned);
+int fb_release(unsigned);
+int fb_span(unsigned,uint64_t,const uint32_t *,unsigned);
 #endif

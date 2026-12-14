@@ -25,6 +25,8 @@ struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
 #define O_TRUNC 32
 #define O_EXCL 64
 #define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
 #define WNOHANG 1
 #define WIFEXITED(s) (((s)&255)==0)
 #define WEXITSTATUS(s) (((s)>>8)&255)
@@ -46,6 +48,7 @@ ssize_t write(int,const void *,size_t);
 int open(const char *,int,...);
 int close(int);
 int fstat(int,struct stat *);
+int stat(const char *,struct stat *);
 int ftruncate(int,off_t);
 int chmod(const char *,unsigned);
 int rename(const char *,const char *);
@@ -58,6 +61,7 @@ off_t lseek(int,off_t,int);
 int chdir(const char *);
 char *getcwd(char *,size_t);
 int isatty(int);
+int getpagesize(void);
 void sync(void);
 int fsync(int);
 #endif

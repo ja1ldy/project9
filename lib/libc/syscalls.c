@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9libc.h"
 #include "syscall.h"
+#include "p9display.h"
+#include "sys/mman.h"
+#include "time.h"
 #include <stdarg.h>
 int errno;
 static long call(long n,long a,long b,long c) {
@@ -39,3 +42,22 @@ int rename(const char *a,const char *b){return (int)call(P9_SYS_RENAME,PTR(a),PT
 int unlink(const char *p){return (int)call(P9_SYS_UNLINK,PTR(p),0,0);}
 int mkdir(const char *p,unsigned m){return (int)call(P9_SYS_MKDIR,PTR(p),m,0);}
 int rmdir(const char *p){return (int)call(P9_SYS_RMDIR,PTR(p),0,0);}
+
+int stat(const char *p,struct stat *s){return (int)call(P9_SYS_STAT,PTR(p),PTR(s),0);}
+int p9_fb_info(struct p9_fbinfo *p){return (int)call(P9_SYS_FB_INFO,PTR(p),0,0);}
+int p9_fb_claim(void){return (int)call(P9_SYS_FB_CLAIM,1,0,0);}
+int p9_fb_release(void){return (int)call(P9_SYS_FB_CLAIM,0,0,0);}
+ssize_t p9_fb_span(uint64_t first,const uint32_t *p,size_t n){if(first>INT64_MAX || n>1024){errno=EINVAL;return -1;}return call(P9_SYS_FB_SPAN,(long)first,PTR(p),(long)n);}
+int p9_input_poll(struct p9_input *e){return (int)call(P9_SYS_INPUT,PTR(e),0,0);}
+void *mmap(void *addr,size_t n,int prot,int flags,int fd,off_t off){
+    if(addr || prot!=(PROT_READ|PROT_WRITE) || flags!=(MAP_PRIVATE|MAP_ANON) || fd!=-1 || off){errno=EINVAL;return MAP_FAILED;}
+    return (void *)(uintptr_t)call(P9_SYS_MAP,(long)n,0,0);
+}
+int munmap(void *p,size_t n){return (int)call(P9_SYS_UNMAP,PTR(p),(long)n,0);}
+
+int clock_gettime(clockid_t id,struct timespec *ts){
+    if(id!=CLOCK_MONOTONIC || !ts){errno=EINVAL;return -1;}
+    long t=call(P9_SYS_UPTIME,0,0,0);if(t<0)return -1;
+    ts->tv_sec=t/1000000000L;ts->tv_nsec=t%1000000000L;return 0;
+}
+int getpagesize(void){return 4096;}
