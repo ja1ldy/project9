@@ -325,7 +325,7 @@ gdt_end:
 gdt_ptr:
     .word gdt_end-gdt-1
     .long gdt
-menu: .asciz "\r\n>> Project9/amd64 BIOS Boot, Revision 0.6.1\r\n\r\n1. Boot normally\r\n2. Boot single user\r\n3. Drop to boot prompt\r\n4. Boot with VGA text console\r\n\r\nChoose an option; RETURN for default; SPACE to stop countdown.\r\nOption 1 will be chosen after 5 seconds.\r\n"
+menu: .asciz "\r\n>> Project9/amd64 BIOS Boot, Revision 0.7\r\n\r\n1. Boot normally\r\n2. Boot single user\r\n3. Drop to boot prompt\r\n4. Boot with VGA text console\r\n\r\nChoose an option; RETURN for default; SPACE to stop countdown.\r\nOption 1 will be chosen after 5 seconds.\r\n"
 paused: .asciz "Countdown stopped.\r\n"
 prompt_text: .asciz "boot> "
 cmd_boot: .asciz "boot"

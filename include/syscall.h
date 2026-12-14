@@ -10,5 +10,12 @@
 #define P9_SYS_MEMINFO 5
 #define P9_SYS_ISATTY 6
 #define P9_SYS_BOOTMODE 7
+#define P9_SYS_OPEN 8
+#define P9_SYS_CLOSE 9
+#define P9_SYS_LSEEK 10
+#define P9_SYS_READDIR 11
+#define P9_SYS_FSTAT 12
+struct p9_stat {uint64_t size;uint32_t mode,ino;};
+struct p9_dirent {uint32_t ino;char name[256];};
 struct p9_meminfo { uint64_t total, available; };
 #endif

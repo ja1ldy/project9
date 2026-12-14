@@ -30,6 +30,7 @@ static const char *product(uint32_t id,unsigned c,unsigned s) {
     default: return class_name(c,s);
     }
 }
+extern int ata_compat;
 void pci_probe(void) {
     uint8_t seen[256]={0},queue[256];unsigned next=0,end=1,devices=0;
     queue[0]=0;seen[0]=1;
@@ -49,6 +50,7 @@ void pci_probe(void) {
                 uint32_t cls=readcfg(bus,slot,fn,8);unsigned c=cls>>24,s=(cls>>16)&255;
                 klog("pci%u dev %u function %u: %s (vendor 0x%x product 0x%x rev 0x%x)",bus,slot,fn,product(id,c,s),id&65535,id>>16,cls&255);
                 ++devices;
+                if(c==1 && s==1 && !(cls&0x100) && (readcfg(bus,slot,fn,4)&1)) ata_compat=1;
                 if(c==6 && s==4 && ((readcfg(bus,slot,fn,12)>>16)&0x7f)==1) {
                     uint32_t buses=readcfg(bus,slot,fn,0x18);unsigned sec=(buses>>8)&255,sub=(buses>>16)&255;
                     if(sec && sec<=sub && !seen[sec]) {seen[sec]=1;queue[end++]=(uint8_t)sec;}

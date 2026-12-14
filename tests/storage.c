@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: ISC */
+#include "storage.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#define SECTORS 256
+static uint8_t disk[SECTORS*512];
+static unsigned calls;
+static int read_sector(void *arg,uint64_t lba,uint8_t *out) {
+    (void)arg;assert(lba<SECTORS);++calls;memcpy(out,disk+lba*512,512);return 1;
+}
+static struct blockdev dev={SECTORS,read_sector,0};
+static void w16(uint8_t *p,unsigned n) {p[0]=n;p[1]=n>>8;}
+static void w32(uint8_t *p,uint32_t n) {w16(p,n);w16(p+2,n>>16);}
+static void dir(uint8_t *p,unsigned ino,unsigned rec,const char *name,int ufs) {
+    size_t len=strlen(name);w32(p,ino);w16(p+4,rec);p[ufs?7:6]=(uint8_t)len;memcpy(p+8,name,len);
+}
+static void ufs_node(uint8_t *p,unsigned mode,unsigned size,unsigned block) {
+    w16(p,mode);w16(p+2,1);w32(p+8,size);w32(p+40,block);
+}
+static void make_ufs(void) {
+    memset(disk,0,sizeof(disk));block_reset();
+    uint8_t *s=disk+8192;w32(s+1372,0x11954);w32(s+1324,2);w32(s+16,32);w32(s+28,~0u);w32(s+36,SECTORS);w32(s+44,1);w32(s+48,4096);w32(s+52,512);w32(s+56,8);w32(s+116,1024);w32(s+120,32);w32(s+184,32);w32(s+188,SECTORS);
+    uint8_t *in=disk+32*512;
+    ufs_node(in+2*128,FS_DIR|0755,512,40);
+    ufs_node(in+3*128,FS_REG|0644,6,41);
+    ufs_node(in+4*128,FS_REG|0644,13*4096,0);w32(in+4*128+88,48);w32(disk+48*512,56);memcpy(disk+56*512,"indirect",8);
+    uint8_t *d=disk+40*512;dir(d,2,12,".",1);dir(d+12,2,12,"..",1);dir(d+24,3,16,"hello",1);dir(d+40,4,472,"large",1);memcpy(disk+41*512,"hello\n",6);
+}
+static void ext_node(uint8_t *p,unsigned mode,unsigned size,unsigned block) {w16(p,mode);w32(p+4,size);w16(p+26,1);w32(p+40,block);}
+static void make_ext(void) {
+    memset(disk,0,sizeof(disk));block_reset();uint8_t *s=disk+1024;
+    w32(s,32);w32(s+4,128);w32(s+20,1);w32(s+32,127);w32(s+40,32);w16(s+56,0xef53);w32(s+76,1);w16(s+88,128);w32(s+96,2);w32(disk+2048+8,5);
+    uint8_t *in=disk+5120;ext_node(in+128,FS_DIR|0755,1024,12);ext_node(in+256,FS_REG|0644,6,13);
+    uint8_t *d=disk+12288;dir(d,2,12,".",0);dir(d+12,2,12,"..",0);dir(d+24,3,1000,"hello",0);memcpy(disk+13312,"hello\n",6);
+}
+static void common(unsigned type) {
+    struct volume v={&dev,0,SECTORS};struct filesystem f;struct fsnode n;char buf[16];
+    assert(fs_mount(&f,&v) && f.type==type);
+    assert(fs_lookup(&f,"/hello",&n) && n.size==6 && (n.mode&FS_TYPE)==FS_REG);
+    assert(fs_read(&f,&n,0,buf,6) && !memcmp(buf,"hello\n",6));
+    assert(!fs_read(&f,&n,5,buf,2));assert(!fs_lookup(&f,"/hello/",&n));assert(!fs_lookup(&f,"/absent",&n));
+    assert(fs_lookup(&f,"/",&n));uint64_t off=0;struct fsdent d;assert(fs_next(&f,&n,&off,&d)==1 && !strcmp(d.name,"."));assert(fs_next(&f,&n,&off,&d)==1 && !strcmp(d.name,".."));assert(fs_next(&f,&n,&off,&d)==1 && !strcmp(d.name,"hello"));
+    if(type==FS_UFS1) {assert(fs_lookup(&f,"/large",&n));assert(fs_read(&f,&n,0,buf,8) && !memcmp(buf,"\0\0\0\0\0\0\0\0",8));assert(fs_read(&f,&n,12*4096,buf,8) && !memcmp(buf,"indirect",8));n.ptr[12]=SECTORS;assert(!fs_read(&f,&n,12*4096,buf,8));}
+    assert(fs_lookup(&f,"/hello",&n));n.ptr[0]=SECTORS;assert(!fs_read(&f,&n,0,buf,1));
+    assert(fs_lookup(&f,"/",&n));w16(disk+(uint64_t)n.ptr[0]*f.frag+4,0);block_reset();off=0;assert(fs_next(&f,&n,&off,&d)==-1);
+}
+static int file_read(void *arg,uint64_t lba,uint8_t *out) {FILE *f=arg;return lba<=0x3fffff && !fseek(f,(long)(lba*512),SEEK_SET) && fread(out,1,512,f)==512;}
+int main(int argc,char **argv) {
+    if(argc==2) {
+        FILE *fp=fopen(argv[1],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
+        struct blockdev file={(uint64_t)size/512,file_read,fp};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char text[6];
+        assert(fs_mount(&f,&v));assert(fs_lookup(&f,"/hello",&n) && n.size==6 && fs_read(&f,&n,0,text,6) && !memcmp(text,"hello\n",6));
+        printf("external %s image: mount and /hello read PASS\n",f.type==FS_UFS1?"ufs1":"ext2");fclose(fp);return 0;
+    }
+    struct volume v={&dev,0,SECTORS};uint8_t out[16];
+    calls=0;assert(volume_read(&v,510,out,4) && calls==2);assert(volume_read(&v,512,out,2) && calls==2);assert(!volume_read(&v,sizeof(disk)-1,out,2));
+    disk[510]=0x55;disk[511]=0xaa;disk[450]=0xa5;w32(disk+454,32);w32(disk+458,100);block_reset();unsigned type;assert(mbr_volume(&dev,0,&v,&type) && type==0xa5 && v.first==32 && v.count==100);w32(disk+458,SECTORS);block_reset();assert(!mbr_volume(&dev,0,&v,&type));
+    make_ufs();common(FS_UFS1);make_ufs();w32(disk+8192+52,0);block_reset();v=(struct volume){&dev,0,SECTORS};struct filesystem f;assert(!fs_mount(&f,&v));
+    make_ext();common(FS_EXT2);make_ext();w32(disk+1024+96,0x40);block_reset();assert(!fs_mount(&f,&v));
+    puts("storage: sector cache, mbr bounds, ufs1/ext2 mount, lookup, direct/indirect, sparse read, malformed directory and invalid geometry PASS");
+}

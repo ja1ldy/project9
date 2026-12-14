@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
 #include "fb.h"
+#include "storage.h"
 _Noreturn void halt(void) {
     for (;;) __asm__ volatile("cli; hlt");
 }
@@ -56,7 +57,7 @@ void kernel_main(const struct boot_info *info) {
         if(safe) fb_ok=fb_attach(&fb);
     }
     clock_init(info->flags);
-    klog("Project9/amd64 0.6.2 (GENERIC) #7: " BUILD_DATE);
+    klog("Project9/amd64 0.7 (GENERIC) #8: " BUILD_DATE);
 
     klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
         info->count, info->incomplete ? ", incomplete" : "");
@@ -103,8 +104,8 @@ void kernel_main(const struct boot_info *info) {
     klog("boot device: BIOS drive 0x%x", info->drive);
     klog("boot mode: %s", info->mode ? "single user requested" : "normal");
     if(!user_test(&allocator,info->flags)) {klog("user: ring 3 self-test failed");halt();}
-    klog("root file system: not implemented");
+    storage_probe();
     if(!user_shell(&allocator,info->flags,info->mode)) {klog("user: shell failed");halt();}
-    klog("milestone 4a-console complete; kernel halted");
+    klog("kernel halted");
     halt();
 }
