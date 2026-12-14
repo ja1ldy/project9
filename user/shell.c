@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: ISC */
+#include "sh.h"
+/* a small native bootstrap command interpreter, not pksh or a POSIX shell */
+int shell_main(void) {
+    char line[128],*argv[16];
+    if(p9_call(P9_SYS_ISATTY,0,0,0)!=1 || p9_call(P9_SYS_READ,1,0,1)!=-9 ||
+       p9_call(P9_SYS_READ,0,0,1)!=-14 || p9_call(P9_SYS_READ,0,(long)(uintptr_t)"ro",1)!=-14 ||
+       p9_call(P9_SYS_MEMINFO,0,0,0)!=-14) return 1;
+    puts9("\n\nProject9/amd64 0.6.2 bootstrap shell\nType 'help' for commands.\n");
+    for(;;) {
+        puts9("# ");size_t n=0;int overflow=0;
+        for(;;) {
+            char c;long r=p9_read(&c,1);
+            if(r!=1) return r==0?0:1;
+            if(c=='\n') {puts9("\n");break;}
+            if(c==3) {puts9("^C\n");n=0;overflow=0;break;}
+            if(c==4 && !n) {puts9("\n");return 0;}
+            if(c==8 || c==127) {if(n) {--n;puts9("\b \b");}continue;}
+            if(c>=32 && c<127) {if(n<sizeof(line)-1 && !overflow) {line[n++]=c;p9_write(&c,1);} else overflow=1;}
+        }
+        if(overflow) {puts9("line too long\n");continue;}
+        line[n]=0;int argc=split9(line,argv,16);
+        if(argc<0) {puts9("too many arguments\n");continue;}
+        if(!argc) continue;
+        if(equal9(argv[0],"exit")) return 0;
+        if(equal9(argv[0],"help")) puts9("help uname echo uptime free pid bootmode exit\n");
+        else if(equal9(argv[0],"uname")) puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":"Project9/amd64 0.6.2\n");
+        else if(equal9(argv[0],"echo")) {for(int i=1;i<argc;++i) {if(i>1) puts9(" ");puts9(argv[i]);}puts9("\n");}
+        else if(equal9(argv[0],"uptime")) {number9((uint64_t)p9_call(P9_SYS_UPTIME,0,0,0)/1000000000);puts9(" seconds\n");}
+        else if(equal9(argv[0],"free")) {struct p9_meminfo m;if(p9_call(P9_SYS_MEMINFO,(long)(uintptr_t)&m,0,0)==0) {number9(m.available/1024);puts9(" KiB available / ");number9(m.total/1024);puts9(" KiB managed\n");}else puts9("memory query failed\n");}
+        else if(equal9(argv[0],"pid")) {number9((uint64_t)p9_call(P9_SYS_GETPID,0,0,0));puts9("\n");}
+        else if(equal9(argv[0],"bootmode")) puts9(p9_call(P9_SYS_BOOTMODE,0,0,0)?"single-user\n":"normal\n");
+        else puts9("unknown command\n");
+    }
+}

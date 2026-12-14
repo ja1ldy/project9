@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: ISC */
+#include "p9.h"
+#include "fb.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#define PITCH 1936u
+#define PITCH32 2576u
+_Alignas(4) uint8_t fb_test_pixels[PITCH32*400+16];
+static unsigned mapped,fail_at;
+int vm_map(uint64_t va,uint64_t pa,unsigned flags) {
+    assert(va==VM_BASE+0x1000000+(uint64_t)mapped*PAGE_SIZE);
+    assert(pa==0xe0000000+(uint64_t)mapped*PAGE_SIZE);
+    assert(flags==(VM_WRITE|VM_MMIO));
+    if(mapped==fail_at) return 0;
+    ++mapped;return 1;
+}
+int vm_unmap(uint64_t va) {assert(mapped && va==VM_BASE+0x1000000+(uint64_t)(mapped-1)*PAGE_SIZE);--mapped;return 1;}
+static void word(uint8_t *p,unsigned v){p[0]=v;p[1]=v>>8;}
+static unsigned pixel(unsigned x,unsigned y){return fb_test_pixels[y*PITCH+x*3];}
+static unsigned ink(unsigned col,unsigned row){unsigned n=0;for(unsigned y=row*20;y<(row+1)*20;++y)for(unsigned x=col*10;x<(col+1)*10;++x)n+=pixel(x,y)!=0;return n;}
+int main(void) {
+    uint8_t p[256]={0};struct fb_mode m;
+    word(p,0x91);word(p+16,PITCH);word(p+18,640);word(p+20,400);p[25]=24;p[27]=6;p[31]=p[33]=p[35]=8;p[32]=16;p[34]=8;p[36]=0;p[43]=0xe0;
+    assert(fb_parse(p,&m) && m.base==0xe0000000 && m.bytes==PITCH*400);
+    p[25]=16;assert(!fb_parse(p,&m));p[25]=24;p[34]=16;assert(!fb_parse(p,&m));p[34]=8;
+    word(p+16,1);assert(!fb_parse(p,&m));word(p+16,PITCH);assert(fb_parse(p,&m));
+    fail_at=3;assert(!fb_attach(&m) && !mapped && !fb_active());
+    fail_at=~0u;memset(fb_test_pixels,0xa5,sizeof fb_test_pixels);
+    assert(fb_attach(&m) && fb_active() && mapped==(m.bytes+4095)/4096);
+    assert(ink(0,0)==200);
+    fb_put('A');unsigned a=ink(0,0);assert(a>0 && a<200 && ink(1,0)==200);
+    fb_put('\b');assert(ink(0,0)==200-a && ink(1,0)==0);
+    fb_put('A');assert(ink(0,0)==a && ink(1,0)==200);
+    fb_put('\b');assert(ink(1,0)==0);fb_put(' ');assert(ink(0,0)==0);
+    fb_put('\r');fb_put('B');unsigned b=ink(0,0);assert(b>0);
+    fb_put('\n');fb_put('C');unsigned c=ink(0,1);assert(c>0);
+    for(unsigned i=0;i<19;++i)fb_put('\n');
+    assert(ink(0,0)==c && ink(0,19)==200);
+    for(unsigned y=0;y<400;++y)for(unsigned x=1920;x<PITCH;++x)assert(fb_test_pixels[y*PITCH+x]==0xa5);
+    for(unsigned i=PITCH*400;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
+    /* A full line followed by newline must advance exactly one row. */
+    for(unsigned i=0;i<20;++i)fb_put('\n');
+    for(unsigned i=0;i<64;++i)fb_put('A');
+    fb_put('\n');fb_put('B');
+    assert(ink(0,18)>20 && ink(63,18)>20 && ink(0,19)>20);
+    fb_put('\n');
+    for(unsigned i=0;i<64;++i)fb_put('A');
+    fb_put('B'); /* implicit wrap */
+    assert(ink(0,18)>20 && ink(63,18)>20 && ink(0,19)>20);
+    /* Synthetic VBE 3 mode: use linear rather than banked pitch/masks. */
+    p[25]=32;word(p+16,2560);word(p+50,PITCH32);
+    p[54]=p[56]=p[58]=8;p[55]=0;p[57]=8;p[59]=16;
+    assert(fb_parse(p,&m) && m.pitch==PITCH32 && m.depth==32 && m.red==0 && m.blue==16);
+    word(p+50,2559);assert(!fb_parse(p,&m));word(p+50,PITCH32);
+    p[58]=4;assert(!fb_parse(p,&m));p[58]=8;
+    assert(fb_parse(p,&m));
+    /* Reset the fake mapping counter to simulate a new boot. */
+    mapped=0;memset(fb_test_pixels,0xa5,sizeof fb_test_pixels);
+    assert(fb_attach(&m));fb_put('A');
+    unsigned colored=0;
+    for(unsigned y=0;y<400;++y) {
+        for(unsigned x=0;x<640;++x) {
+            const uint8_t *q=fb_test_pixels+y*PITCH32+x*4;
+            assert(q[0]==q[1] && q[1]==q[2] && q[3]==0);
+            if(q[0]) {assert(q[0]==0xe0);++colored;}
+        }
+        for(unsigned x=2560;x<PITCH32;++x)assert(fb_test_pixels[y*PITCH32+x]==0xa5);
+    }
+    assert(colored==a+200);
+    /* check every pixel of the full 32-bit cursor cell */
+    for(unsigned y=0;y<20;++y) for(unsigned x=10;x<20;++x) {
+        const uint8_t *q=fb_test_pixels+y*PITCH32+x*4;
+        assert(q[0]==0xe0 && q[1]==0xe0 && q[2]==0xe0 && q[3]==0);
+    }
+    for(unsigned i=PITCH32*400;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
+    puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling and pitch bounds PASS");
+}

@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: ISC */
+#include "p9.h"
+static uint32_t readcfg(unsigned bus,unsigned slot,unsigned fn,unsigned off) {
+    out32(0xcf8,0x80000000u|(bus<<16)|(slot<<11)|(fn<<8)|(off&0xfcu));return in32(0xcfc);
+}
+static const char *class_name(unsigned c,unsigned s) {
+    if(c==1 && s==1) return "IDE controller";
+    if(c==1 && s==6) return "SATA controller";
+    if(c==1 && s==8) return "NVM controller";
+    if(c==2 && s==0) return "Ethernet controller";
+    if(c==3) return "display controller";
+    if(c==6 && s==0) return "host bridge";
+    if(c==6 && s==1) return "ISA bridge";
+    if(c==6 && s==4) return "PCI bridge";
+    if(c==12 && s==3) return "USB controller";
+    if(c==6 && s==0x80) return "other bridge";
+    if(c==0x0c && s==5) return "SMBus controller";
+    return "unattached device";
+}
+static const char *product(uint32_t id,unsigned c,unsigned s) {
+    switch(id) {
+    case 0x12378086: return "Intel 82441FX host bridge";
+    case 0x70008086: return "Intel 82371SB PIIX3 ISA bridge";
+    case 0x70108086: return "Intel 82371SB PIIX3 IDE controller";
+    case 0x71138086: return "Intel 82371AB PIIX4 ACPI controller";
+    case 0x100e8086: return "Intel 82540EM Gigabit Ethernet";
+    case 0x29228086: return "Intel ICH9 AHCI controller";
+    case 0x11111234: return "QEMU standard VGA";
+    case 0x813910ec: return "Realtek RTL8139 Ethernet";
+    default: return class_name(c,s);
+    }
+}
+void pci_probe(void) {
+    uint8_t seen[256]={0},queue[256];unsigned next=0,end=1,devices=0;
+    queue[0]=0;seen[0]=1;
+    uint32_t old=in32(0xcf8);
+    out32(0xcf8,0x80000000u);
+    if(in32(0xcf8)!=0x80000000u) {out32(0xcf8,old);klog("pci0: configuration mechanism unavailable");return;}
+    while(next<end) {
+        unsigned bus=queue[next++];
+        if(!bus) klog("pci0 at mainbus0 bus 0: configuration mode 1");
+        else klog("pci%u: secondary bus %u",bus,bus);
+        for(unsigned slot=0;slot<32;++slot) {
+            if((readcfg(bus,slot,0,0)&65535u)==65535u) continue;
+            unsigned count=readcfg(bus,slot,0,12)&0x00800000u?8:1;
+            for(unsigned fn=0;fn<count;++fn) {
+                uint32_t id=readcfg(bus,slot,fn,0);
+                if((id&65535u)==65535u) continue;
+                uint32_t cls=readcfg(bus,slot,fn,8);unsigned c=cls>>24,s=(cls>>16)&255;
+                klog("pci%u dev %u function %u: %s (vendor 0x%x product 0x%x rev 0x%x)",bus,slot,fn,product(id,c,s),id&65535,id>>16,cls&255);
+                ++devices;
+                if(c==6 && s==4 && ((readcfg(bus,slot,fn,12)>>16)&0x7f)==1) {
+                    uint32_t buses=readcfg(bus,slot,fn,0x18);unsigned sec=(buses>>8)&255,sub=(buses>>16)&255;
+                    if(sec && sec<=sub && !seen[sec]) {seen[sec]=1;queue[end++]=(uint8_t)sec;}
+                }
+            }
+        }
+    }
+    out32(0xcf8,old);
+    klog("pci: %u functions on %u buses (discovery only)",devices,end);
+}

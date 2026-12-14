@@ -1,199 +1,110 @@
-/* Project9 contributions are under ISC. See LICENSE for scope and upstream terms. */
-
-#include "types.h"
-#include "boothw.h"
-#include "install.h"
-#include "defs.h"
-#include "param.h"
-#include "pci.h"
-#include "memlayout.h"
-#include "mmu.h"
-#include "proc.h"
-#include "x86.h"
-#define P9_RANDOM_KERNEL
-#include "random.h"
-
-// conservative fallback for an invalid boot handoff
-uint physlimit = BOOT_MAP_LIMIT;
-_Static_assert(BOOT_MAP_LIMIT <= INSTALL_RAM_BASE, "bootstrap overlaps ram root");
-static void startothers(void);
-static void mpmain(void)  __attribute__((noreturn));
-extern pde_t *kpgdir;
-extern const char *mp_source;
-extern char end[]; // first address after kernel loaded from elf file
-
-static void
-bootmark(const struct boothw *hw, const char *s)
-{
-  volatile ushort *vga = P2V(0xb8f04);
-
-  if(hw->magic != BOOTHW_MAGIC || hw->text_boot != BOOTHW_TEXT_MAGIC)
-    return;
-  for(int i = 0; i < 78; i++)
-    vga[i] = 0x0f00 | (*s ? (uchar)*s++ : ' ');
+/* SPDX-License-Identifier: ISC */
+#include "p9.h"
+#include "fb.h"
+_Noreturn void halt(void) {
+    for (;;) __asm__ volatile("cli; hlt");
 }
-
-// bootstrap processor starts running c code here
-// allocate a real stack and switch to it first
-// doing some setup required for memory allocator to work
-int
-main(void)
-{
-  const struct boothw *hw = P2V(BOOTHW_ADDR);
-
-  if(hw->magic == BOOTHW_MAGIC && hw->memend >= 8 * 1024 * 1024)
-    physlimit = (hw->memend < PHYSTOP ? hw->memend : PHYSTOP) & ~(PGSIZE-1);
-  bootmark(hw, " allocator");
-  kinit1(end, P2V(BOOT_MAP_LIMIT)); // phys page allocator
-  bootmark(hw, " framebuffer");
-  fbinit();
-  bootmark(hw, " page tables");
-  kvmalloc();      // kernel page table
-  bootmark(hw, " cpu discovery");
-  mpinit();        // detect other processors
-  bootmark(hw, " local apic");
-  lapicinit();     // interrupt controller
-  bootmark(hw, " segments and pic");
-  seginit();       // segment descriptors
-  picinit();       // disable pic
-  bootmark(hw, " ioapic");
-  ioapicinit();    // another interrupt controller
-  bootmark(hw, " console");
-  consoleinit();   // console hardware
-  bootmark(hw, " serial");
-  uartinit();      // serial port
-  bootmark(hw, " console ready");
-  cprintf("Project9 i386 kernel\n");
-  cprintf("mem: kernel end pa 0x%x, physical allocation limit 0x%x (%d MiB)\n", V2P(end), physlimit, physlimit / (1024*1024));
-  cprintf("mem: kernel page directory pa 0x%x, page size %d bytes\n", V2P(kpgdir), PGSIZE);
-  if(hw->magic == BOOTHW_MAGIC){
-    cprintf("boot: BIOS drive 0x%x, root LBA %d, sectors %d\n", hw->bios_drive, hw->root_lba, hw->root_sectors);
-    if(hw->ram_root_bytes)
-      cprintf("boot: RAM root pa 0x%x, %d bytes reserved\n", INSTALL_RAM_BASE, hw->ram_root_bytes);
-    else if(hw->root_sectors)
-      cprintf("boot: direct media root no RAM image reserved\n");
-  }
-  if(hw->magic == BOOTHW_MAGIC)
-    cprintf("mem: BIOS contiguous RAM end 0x%x, direct-map ceiling %d MiB\n",
-            hw->memend, PHYSTOP / (1024*1024));
-  fblog();
-  ioapiclog();
-  cprintf("cpu: %s reports %d processor%s\n", mp_source, ncpu, ncpu == 1 ? "" : "s");
-  acpiinit();
-  cprintf("cpu: %s floating point context\n", fpumode());
-  pinit();         // process table
-  ps2init();
-  memorydevinit();
-  rtcinit();
-  fbdevinit();
-  tvinit();        // trap vectors
-  fileinit();
-  accountinit();      // file table
-  randominit();
-  startothers();   // start other processors
-  if(hw->magic == BOOTHW_MAGIC && hw->ram_root_bytes){
-    // never expose a ram disk as storage if its pages were given to kalloc
-    if(hw->ram_root_bytes > INSTALL_RAM_MAX || hw->ram_root_bytes % 512 ||
-       hw->ram_root_bytes / 512 != hw->root_sectors ||
-       physlimit <= INSTALL_RAM_BASE ||
-       hw->ram_root_bytes >= physlimit - INSTALL_RAM_BASE)
-      panic("invalid RAM root memory bounds");
-    kinit2(P2V(BOOT_MAP_LIMIT), P2V(INSTALL_RAM_BASE));
-    freerange(P2V(INSTALL_RAM_BASE + hw->ram_root_bytes), P2V(physlimit));
-  } else
-    kinit2(P2V(BOOT_MAP_LIMIT), P2V(physlimit));
-  cprintf("mem: physical page allocator ready, %d KiB free\n", freemem() / 1024);
-  pciinit();
-  cprintf("init: creating first user process\n");
-  userinit();      // first user process
-  mpmain();        // finish this processors setup
+unsigned cpu_phys_bits(void) {
+    uint32_t r[4];cpuid(0x80000000u,0,r);
+    if(r[0]>=0x80000008u) {cpuid(0x80000008u,0,r);unsigned bits=r[0]&255;if(bits>=32 && bits<=52) return bits;}
+    return 36;
 }
-
-// Other CPUs jump here from entryother.S.
-static void
-mpenter(void)
-{
-  switchkvm();
-  seginit();
-  lapicinit();
-  mpmain();
-}
-
-// common cpu setup code
-static void
-mpmain(void)
-{
-  idtinit();
-  cprintf("cpu%d: APIC id %d, interrupt descriptor table loaded\n", cpuid(), lapicid());       // load idt register
-  xchg(&(mycpu()->started), 1); // tell startothers() we're up
-  scheduler();     // start running processes
-}
-
-extern pde_t entrypgdir[];  // For entry.S
-
-// Start the non-boot (AP) processors.
-static void
-startothers(void)
-{
-  extern uchar _binary_entryother_start[], _binary_entryother_size[];
-  uchar *code;
-  struct cpu *c;
-  char *stack;
-
-  // Write entry code to unused memory at 0x7000.
-  // The linker has placed the image of entryother.S in
-  // _binary_entryother_start.
-  code = P2V(0x7000);
-  memmove(code, _binary_entryother_start, (uptr)_binary_entryother_size);
-
-  for(c = cpus; c < cpus+ncpu; c++){
-    if(c == mycpu())  // We've started already.
-      continue;
-
-    // Tell entryother.S what stack to use, where to enter, and what
-    // pgdir to use we cannot use kpgdir yet because the ap processor
-    // is running in low memory so we use entrypgdir for the aps too
-    stack = kalloc();
-    if(!stack){
-      cprintf("cpu: no stack for apic %d\n", c->apicid);
-      break;
+static struct pmm allocator;
+static void cpu_probe(void) {
+    uint32_t r[4]; char vendor[13], brand[49];
+    cpuid(0, 0, r);
+    uint32_t words[3] = {r[1], r[3], r[2]};
+    for (unsigned i = 0; i < 12; ++i) vendor[i] = (char)(words[i/4]>>(8*(i%4)));
+    vendor[12] = 0;
+    cpuid(0x80000000u, 0, r);
+    uint32_t max = r[0];
+    brand[0] = 0;
+    if (max >= 0x80000004u) {
+        for (unsigned i = 0; i < 3; ++i) {
+            cpuid(0x80000002u+i, 0, r);
+            for (unsigned j = 0; j < 16; ++j) brand[i*16+j] = (char)(r[j/4]>>(8*(j%4)));
+        }
+        brand[48] = 0;
     }
-    *(void**)(code-4) = stack + KSTACKSIZE;
-    *(void(**)(void))(code-8) = mpenter;
-    *(int**)(code-12) = (void *) V2P(entrypgdir);
-
-    lapicstartap(c->apicid, V2P(code));
-
-    // wait for cpu to finish mpmain()
-    for(uint tries = 0; tries < 500 && !__atomic_load_n(&c->started, __ATOMIC_ACQUIRE); tries++)
-      lapicdelay(1000);
-    if(!__atomic_load_n(&c->started, __ATOMIC_ACQUIRE)){
-      // leave the trampoline and its stack reserved for a late processor
-      cprintf("cpu: startup timed out at apic %d\n", c->apicid);
-      break;
-    }
-  }
+    cpuid(1, 0, r);
+    klog("cpu0 at mainbus0 apid %u", r[1]>>24);
+    unsigned edx=r[3],ecx=r[2];
+    const char *name = brand;
+    while (*name == ' ') ++name;
+    klog("cpu0: %s, %s, id 0x%x", vendor, *name ? name : "amd64", r[0]);
+    klog("cpu0: %u-bit physical addressing; APIC %s, SSE2 %s, x2APIC %s",cpu_phys_bits(),edx&(1u<<9)?"supported":"absent",edx&(1u<<26)?"supported":"absent",ecx&(1u<<21)?"supported":"absent");
 }
+void kernel_main(const struct boot_info *info) {
+    console_init();
+    idt_init();
+    if (info->magic != P9_BOOT_MAGIC || info->count > P9_MAP_MAX) {
+        kprintf("boot: invalid boot information\n"); halt();
+    }
+    unsigned bits=cpu_phys_bits();
+    vm_init(info->flags,bits);
+    tss_init();
+    idt_enable_ist();
+    struct fb_mode fb;
+    int fb_ok=0;
+    if(info->reserved[0] && fb_parse((const uint8_t *)0x6000,&fb)) {
+        int safe=1;
+        for(unsigned i=0;i<info->count;++i) {
+            const struct memory_range *r=&info->map[i];
+            if(r->type==1 && r->length && r->base<fb.base+fb.bytes &&
+                (r->length>UINT64_MAX-r->base || r->base+r->length>fb.base)) safe=0;
+        }
+        if(safe) fb_ok=fb_attach(&fb);
+    }
+    clock_init(info->flags);
+    klog("Project9/amd64 0.6.2 (GENERIC) #7: " BUILD_DATE);
 
-// the boot page table used in entry s and entryother s
-// page directories and page tables must start on page boundaries
-// hence the aligned attribute
-// pte ps in a page directory entry enables 4mbyte pages
-
-__attribute__((__aligned__(PGSIZE)))
-pde_t entrypgdir[NPDENTRIES] = {
-  // map the first eight mib at low and high addresses
-  [0] = (0) | PTE_P | PTE_W | PTE_PS,
-  [1] = 0x400000 | PTE_P | PTE_W | PTE_PS,
-  [KERNBASE>>PDXSHIFT] = (0) | PTE_P | PTE_W | PTE_PS,
-  [(KERNBASE>>PDXSHIFT)+1] = 0x400000 | PTE_P | PTE_W | PTE_PS,
-};
-
-
-//PAGEBREAK!
-// blank page
-//PAGEBREAK!
-// blank page
-//PAGEBREAK!
-// blank page
-
+    klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
+        info->count, info->incomplete ? ", incomplete" : "");
+    klog("mainbus0 (root)");
+    if(fb_ok) klog("fb0 at mainbus0: VBE %ux%u, %u bpp, 10x20 bitmap font (%ux%u cells), pitch %u bytes",fb.width,fb.height,fb.depth,fb.width/10,fb.height/20,fb.pitch);
+    else klog("console: %s",info->reserved[0]?"VBE unusable; serial console":"VGA text fallback");
+    cpu_probe();
+    klog("cpu0: supervisor write protection, null page and boot stack guard enabled");
+    klog("cpu0: execute disable %s", info->flags&P9_BOOT_NX ? "enabled" : "not supported");
+    klog("cpu0: TSS, guarded double-fault and NMI stacks configured");
+    if(info->incomplete || !pmm_init(&allocator,info->map,info->count,UINT64_C(1)<<bits)) {
+        klog("pmm: invalid or incomplete BIOS map; refusing allocation");halt();
+    }
+    klog("available memory = %q MiB (%q pages)",allocator.available/1048576u,allocator.available/PAGE_SIZE);
+    klog("pmm: %u free extents, physical memory below 2 MiB reserved",(unsigned)allocator.nfree);
+    uint64_t before=allocator.available;
+    uint64_t page=pmm_alloc(&allocator,UINT64_C(0x100000000),UINT64_MAX);
+    if(!page) page=pmm_alloc(&allocator,0,UINT64_MAX);
+    if(!page || !vm_page_test(page) || !pmm_free(&allocator,page) || allocator.available!=before) {
+        klog("pmm: allocator/mapping self-test failed");halt();
+    }
+    klog("pmm: allocation, mapped read/write, zeroing and release passed at %p",page);
+    klog("vmm: temporary physical mapping window initialized");
+    page=pmm_alloc(&allocator,0,UINT64_MAX);
+    if(!page || !vm_dynamic_test(page) || !pmm_free(&allocator,page)) {klog("vmm: dynamic map self-test failed");halt();}
+    klog("vmm: dynamic map, protect, lookup and unmap passed (%u tables)",vm_tables_used());
+    acpi_probe();
+    pci_probe();
+    irq_init();
+    klog("pic0 at mainbus0: legacy IRQ vectors 32-47");
+    klog("pit0 at mainbus0: approximately 100 Hz");
+    if(!timer_test()) {klog("pit0: interrupt self-test failed");halt();}
+    klog("pit0: interrupt delivery passed (%q ticks)",timer_ticks());
+    if(!thread_test()) {klog("sched: cooperative context test failed");halt();}
+    klog("sched: two guarded kernel contexts yielded and exited (cooperative test passed)");
+    unsigned online=1;
+    if(lapic_init(topology.lapic)) {
+        ioapic_probe();
+        if(lapic_timer_test()) klog("lapic0: one-shot timer interrupt passed");
+        else klog("lapic0: timer interrupt test failed");
+        online=smp_start(&allocator,info->flags);
+    } else klog("lapic0: unavailable; legacy PIC/PIT fallback");
+    klog("cpu: %u processors online (APs idle; scheduler not implemented)",online);
+    klog("boot device: BIOS drive 0x%x", info->drive);
+    klog("boot mode: %s", info->mode ? "single user requested" : "normal");
+    if(!user_test(&allocator,info->flags)) {klog("user: ring 3 self-test failed");halt();}
+    klog("root file system: not implemented");
+    if(!user_shell(&allocator,info->flags,info->mode)) {klog("user: shell failed");halt();}
+    klog("milestone 4a-console complete; kernel halted");
+    halt();
+}

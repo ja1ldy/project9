@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: ISC */
+#ifndef P9_FB_H
+#define P9_FB_H
+#include <stdint.h>
+#include <stddef.h>
+struct fb_mode {
+    uint64_t base, bytes;
+    unsigned width, height, pitch, depth;
+    unsigned red, green, blue;
+};
+int fb_parse(const uint8_t *, struct fb_mode *);
+int fb_attach(const struct fb_mode *);
+void fb_put(char);
+int fb_active(void);
+#endif
