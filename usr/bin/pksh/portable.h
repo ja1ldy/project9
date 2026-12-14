@@ -38,6 +38,9 @@
 #include <time.h>
 
 #include "pconfig.h"
+#ifdef __project9__
+#include <signal.h>
+#endif
 
 /*
  * Defines
@@ -250,10 +253,12 @@ int	oksh_issetugid(void);
  */
 
 #if !defined(HAVE_SIGLIST) || !defined(HAVE_SIGNAME)
+#ifndef __project9__
 #ifdef NSIG
 #undef NSIG
 #endif /* NSIG */
 #define NSIG 33
+#endif /* !__project9__ */
 #ifndef HAVE_SIGLIST
 extern const char *const sys_siglist[NSIG];
 #endif /* !HAVE_SIGLIST */

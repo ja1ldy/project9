@@ -14,6 +14,6 @@ int main(void){struct ttyline t;uint8_t buf[1024],e[3];unsigned n;
     for(unsigned i=0;i<TTY_CAP;++i)put(&t,(uint8_t)i);
     assert(!tty_input(&t,5,e,&n));assert(tty_read(&t,buf,17)==17);for(unsigned i=0;i<17;++i)put(&t,(uint8_t)(i+1));
     assert(tty_read(&t,buf,sizeof(buf))==TTY_CAP);for(unsigned i=0;i<TTY_CAP-17;++i)assert(buf[i]==(uint8_t)(i+17));for(unsigned i=0;i<17;++i)assert(buf[TTY_CAP-17+i]==i+1);
-    a.c_lflag=ISIG;assert(!tty_set(&t,&a,1));a.c_lflag=0;a.c_cc[VTIME]=1;assert(!tty_set(&t,&a,1));
+    a.c_lflag=ISIG;assert(tty_set(&t,&a,1));a.c_lflag=0x80000000u;assert(!tty_set(&t,&a,1));a.c_lflag=0;a.c_cc[VTIME]=1;assert(!tty_set(&t,&a,1));
     puts("ttyline: canonical editing, EOF, line boundaries, echo, raw bytes, ring wrap, flush and unsupported flags PASS");return 0;
 }

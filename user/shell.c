@@ -53,7 +53,7 @@ static int compound(int argc,char **argv,char **env) {
 int shell_main(void) {
     char line[128],history[128]={0},*argv[17];
     char *env[]={"PATH=/bin:/sbin","HOME=/root","TERM=vt100",0};
-    puts9("\n\nProject9/amd64 0.11b\n");
+    puts9("\n\nProject9/amd64 0.11c\n");
     for(;;) {
         puts9("# ");size_t n=0,cursor=0;int overflow=0;unsigned esc=0;
         for(;;) {

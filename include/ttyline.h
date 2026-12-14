@@ -7,7 +7,7 @@
 #define TTY_LINE 256u
 struct ttyline {
     struct termios attr;struct winsize win;
-    unsigned head,count,used,eof;
+    unsigned head,count,used,eof,sid,fg;
     uint8_t data[TTY_CAP],ends[TTY_CAP],line[TTY_LINE];
 };
 void tty_init(struct ttyline *,int);

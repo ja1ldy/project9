@@ -74,7 +74,7 @@ int listen(int fd,int n){return (int)call(P9_SYS_LISTEN,fd,n,0);}
 int accept(int fd,struct sockaddr *a,socklen_t *n){
     if(a && !n){errno=EINVAL;return -1;}int r=(int)call(P9_SYS_ACCEPT,fd,0,0);if(r>=0 && n)*n=0;return r;
 }
-int fcntl(int fd,int cmd,...){int arg=0;if(cmd==F_SETFL){va_list ap;va_start(ap,cmd);arg=va_arg(ap,int);va_end(ap);}return (int)call(P9_SYS_FCNTL,fd,cmd,arg);}
+int fcntl(int fd,int cmd,...){int arg=0;if(cmd==F_SETFL||cmd==F_SETFD||cmd==F_DUPFD||cmd==F_DUPFD_CLOEXEC){va_list ap;va_start(ap,cmd);arg=va_arg(ap,int);va_end(ap);}return (int)call(P9_SYS_FCNTL,fd,cmd,arg);}
 _Static_assert(sizeof(struct pollfd)==sizeof(struct p9_pollfd),"poll ABI");
 int poll(struct pollfd *p,nfds_t n,int t){return (int)call(P9_SYS_POLL,PTR(p),(long)n,t);}
 int select(int n,fd_set *r,fd_set *w,fd_set *e,struct timeval *t){
@@ -109,7 +109,7 @@ speed_t cfgetispeed(const struct termios *a){return a->c_ispeed;}
 speed_t cfgetospeed(const struct termios *a){return a->c_ospeed;}
 int cfsetispeed(struct termios *a,speed_t s){a->c_ispeed=s;return 0;}
 int cfsetospeed(struct termios *a,speed_t s){a->c_ospeed=s;return 0;}
-int ioctl(int fd,unsigned long op,...){if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
+int ioctl(int fd,unsigned long op,...){if(op==TIOCSCTTY)return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_CTTY,0);if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
     va_list ap;va_start(ap,op);struct winsize *p=va_arg(ap,struct winsize *);va_end(ap);return (int)call(P9_SYS_TTYCTL,fd,op==TIOCGWINSZ?P9_TTY_GETWIN:P9_TTY_SETWIN,PTR(p));}
 int openpty(int *master,int *slave,char *name,const struct termios *a,const struct winsize *w){
     if(!master||!slave||name){errno=EINVAL;return -1;}int f[2];if(call(P9_SYS_OPENPTY,PTR(f),0,0)<0)return -1;
@@ -128,3 +128,34 @@ int nanosleep(const struct timespec *t,struct timespec *rem){
     if(rem)*rem=(struct timespec){0,0};
     return 0;
 }
+
+#include "signal.h"
+/* handler return uses an executable libc trampoline, not an executable stack */
+__attribute__((naked,noreturn)) static void signal_return(void){__asm__ volatile("mov $62,%eax; int $0x80; ud2");}
+int sigaction(int sig,const struct sigaction *a,struct sigaction *old){
+    struct p9_sigaction in,out;if(a)in=(struct p9_sigaction){(uintptr_t)a->sa_handler,(uintptr_t)signal_return,a->sa_mask,(unsigned)a->sa_flags};
+    int r=(int)call(P9_SYS_SIGACTION,sig,a?PTR(&in):0,old?PTR(&out):0);
+    if(!r&&old)*old=(struct sigaction){(sighandler_t)(uintptr_t)out.handler,out.mask,(int)out.flags};
+    return r;
+}
+int sigprocmask(int how,const sigset_t *s,sigset_t *old){return (int)call(P9_SYS_SIGMASK,how,PTR(s),PTR(old));}
+int sigpending(sigset_t *s){return (int)call(P9_SYS_SIGPENDING,PTR(s),0,0);}
+int sigemptyset(sigset_t *s){*s=0;return 0;}
+int sigfillset(sigset_t *s){*s=UINT32_C(0x7fffffff);return 0;}
+int sigaddset(sigset_t *s,int n){if(n<=0||n>=NSIG){errno=EINVAL;return -1;}*s|=P9_SIGBIT(n);return 0;}
+int sigdelset(sigset_t *s,int n){if(n<=0||n>=NSIG){errno=EINVAL;return -1;}*s&=~P9_SIGBIT(n);return 0;}
+int sigismember(const sigset_t *s,int n){if(n<=0||n>=NSIG){errno=EINVAL;return -1;}return !!(*s&P9_SIGBIT(n));}
+sighandler_t signal(int n,sighandler_t f){struct sigaction a={f,0,SA_RESTART},old={0};return sigaction(n,&a,&old)<0?SIG_ERR:old.sa_handler;}
+int raise(int n){return kill(getpid(),n);}
+pid_t tcgetpgrp(int fd){return (pid_t)call(P9_SYS_TTYCTL,fd,P9_TTY_GETPGRP,0);}
+int tcsetpgrp(int fd,pid_t g){return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_SETPGRP,g);}
+
+int sigsuspend(const sigset_t *s){return (int)call(P9_SYS_SIGSUSPEND,PTR(s),0,0);}
+/* internal helpers for sigsetjmp/siglongjmp */
+void p9_sigjmp_save(uint64_t *b,int save){b[8]=0;b[9]=0;if(save){sigset_t mask;if(!sigprocmask(SIG_SETMASK,0,&mask)){b[8]=1;b[9]=mask;}}}
+void p9_sigjmp_restore(const uint64_t *b){(void)call(P9_SYS_SIGJUMP,(long)b[6],(long)b[8],(long)b[9]);}
+char *strsignal(int s){switch(s){case SIGHUP:return "hangup";case SIGINT:return "interrupt";case SIGQUIT:return "quit";case SIGILL:return "illegal instruction";case SIGABRT:return "abort";case SIGFPE:return "floating point exception";case SIGKILL:return "killed";case SIGSEGV:return "segmentation fault";case SIGPIPE:return "broken pipe";case SIGTERM:return "terminated";case SIGUSR1:return "user signal 1";case SIGUSR2:return "user signal 2";case SIGCHLD:return "child status changed";case SIGCONT:return "continued";case SIGSTOP:case SIGTSTP:return "stopped";case SIGTTIN:return "background terminal read";case SIGTTOU:return "background terminal write";case SIGWINCH:return "window size changed";case SIGALRM:return "alarm";default:return "unknown signal";}}
+
+int killpg(pid_t p,int sig){if(p<0||p==1){errno=EINVAL;return -1;}return kill(-p,sig);}
+unsigned alarm(unsigned n){long r=call(P9_SYS_ALARM,n,0,0);return r<0?0:(unsigned)r;}
+int access(const char *s,int mode){return (int)call(P9_SYS_ACCESS,PTR(s),mode,0);}

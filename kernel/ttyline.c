@@ -2,11 +2,11 @@
 #include "ttyline.h"
 void tty_flush(struct ttyline *t){t->head=t->count=t->used=t->eof=0;}
 void tty_init(struct ttyline *t,int canonical){
-    tty_flush(t);t->attr=(struct termios){.c_iflag=ICRNL,.c_oflag=canonical?OPOST|ONLCR:0,.c_cflag=CREAD|CS8,.c_lflag=canonical?ICANON|ECHO|ECHOE:0,.c_cc={4,127,21,1,0,3,28,26},.c_ispeed=B38400,.c_ospeed=B38400};
+    tty_flush(t);t->sid=t->fg=0;t->attr=(struct termios){.c_iflag=ICRNL,.c_oflag=canonical?OPOST|ONLCR:0,.c_cflag=CREAD|CS8,.c_lflag=canonical?ICANON|ECHO|ECHOE:0,.c_cc={4,127,21,1,0,3,28,26},.c_ispeed=B38400,.c_ospeed=B38400};
     t->win=(struct winsize){25,80,0,0};
 }
 int tty_set(struct ttyline *t,const struct termios *a,int flush){
-    if((a->c_iflag&~ICRNL)||(a->c_oflag&~(OPOST|ONLCR))||(a->c_cflag&~(CREAD|CS8))||(a->c_lflag&~(ICANON|ECHO|ECHOE))||a->c_cc[VMIN]>1||a->c_cc[VTIME])return 0;
+    if((a->c_iflag&~ICRNL)||(a->c_oflag&~(OPOST|ONLCR))||(a->c_cflag&~(CREAD|CS8))||(a->c_lflag&~(ICANON|ECHO|ECHOE|ISIG))||a->c_cc[VMIN]>1||a->c_cc[VTIME])return 0;
     if(!flush && ((a->c_lflag^t->attr.c_lflag)&ICANON) && (t->used||t->count||t->eof))return 0;
     if(flush)tty_flush(t);
     t->attr=*a;return 1;

@@ -62,6 +62,21 @@
 #define P9_SYS_SETPGID 57
 #define P9_SYS_GETSID 58
 #define P9_SYS_SETSID 59
+#define P9_SYS_SIGACTION 60
+#define P9_SYS_SIGMASK 61
+#define P9_SYS_SIGRETURN 62
+#define P9_SYS_SIGPENDING 63
+#define P9_SYS_SIGSUSPEND 64
+#define P9_SYS_SIGJUMP 65
+#define P9_SYS_ALARM 66
+#define P9_SYS_ACCESS 67
+#define P9_F_DUPFD 0
+#define P9_F_GETFD 1
+#define P9_F_SETFD 2
+#define P9_F_GETFL 3
+#define P9_F_SETFL 4
+#define P9_F_DUPFD_CLOEXEC 5
+#define P9_FD_CLOEXEC 1
 #define P9_O_NONBLOCK 128
 #define P9_O_APPEND 8
 #define P9_POLLIN 1
@@ -75,6 +90,8 @@ struct p9_pollfd {int32_t fd;int16_t events,revents;};
 #define P9_O_EXCL 64
 struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_block,first_inode;};
 #define P9_WNOHANG 1
+#define P9_WUNTRACED 2
+#define P9_WCONTINUED 4
 #define P9_PROC_MAX 8
 struct p9_procinfo {uint32_t pid,ppid,state;};
 struct p9_stat {uint64_t size;uint32_t mode,ino;};

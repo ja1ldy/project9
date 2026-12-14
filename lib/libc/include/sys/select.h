@@ -2,7 +2,7 @@
 #ifndef P9_SELECT_H
 #define P9_SELECT_H
 #include <p9libc.h>
-#define FD_SETSIZE 16
+#define FD_SETSIZE 32
 typedef struct {unsigned bits;} fd_set;
 struct timeval {long tv_sec,tv_usec;};
 static inline void FD_ZERO(fd_set *s){s->bits=0;}

@@ -12,7 +12,7 @@ ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
 OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
-$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/display.h include/input.h include/p9tty.h include/ttyline.h
+$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/display.h include/input.h include/p9tty.h include/ttyline.h include/p9signal.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/%.o: %.S
@@ -67,7 +67,7 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(BUILD)/root/usr/libexec/p9-platformtest $(BUILD)/root/usr/libexec/p9-terminaltest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(BUILD)/root/usr/libexec/p9-platformtest $(BUILD)/root/usr/libexec/p9-terminaltest $(BUILD)/root/usr/libexec/p9-signaltest $(BUILD)/root/usr/libexec/p9-compattest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
 run: all rootfs
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
@@ -140,13 +140,13 @@ $(BUILD)/root/sbin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-$*.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
 
 AR := $(TOOLPREFIX)ar
-$(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/include/p9display.h lib/libc/include/sys/mman.h lib/libc/include/time.h lib/libc/include/sys/socket.h lib/libc/include/poll.h lib/libc/include/sys/select.h include/display.h include/syscall.h include/p9tty.h lib/libc/include/termios.h lib/libc/include/pty.h lib/libc/include/sys/ioctl.h
+$(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/include/p9display.h lib/libc/include/sys/mman.h lib/libc/include/time.h lib/libc/include/sys/socket.h lib/libc/include/poll.h lib/libc/include/sys/select.h include/display.h include/syscall.h include/p9tty.h lib/libc/include/termios.h lib/libc/include/pty.h lib/libc/include/sys/ioctl.h include/p9signal.h lib/libc/include/signal.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Ilib/libc/include -c $< -o $@
 $(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h lib/libc/include/sys/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $@
-$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o)
+$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o ctype.o convert.o env.o dirent.o getopt.o setjmp.o format.o misc.o path.o)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $^
 $(BUILD)/root/usr/libexec/p9-proctest: tests/procguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
@@ -312,3 +312,57 @@ smoke-terminal: all rootfs
 	P9_TERMINAL_TEST=1 P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
 smoke-terminal-ahci: all rootfs
 	P9_TERMINAL_TEST=1 P9_PLATFORM_TEST=1 P9_AHCI=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+
+$(BUILD)/root/usr/include/p9signal.h: include/p9signal.h
+	@mkdir -p $(@D)
+	cp $< $@
+root-tree: $(BUILD)/root/usr/include/p9signal.h
+
+$(BUILD)/root/usr/libexec/p9-signaltest: tests/signalguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/signalguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/signalguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-signaltest
+.PHONY: smoke-signal smoke-signal-ahci
+smoke-signal: all rootfs
+	P9_SIGNAL_TEST=1 P9_PLATFORM_TEST=1 P9_TERMINAL_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+smoke-signal-ahci: all rootfs
+	P9_SIGNAL_TEST=1 P9_PLATFORM_TEST=1 P9_TERMINAL_TEST=1 P9_AHCI=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+
+$(BUILD)/lib/setjmp.o: lib/libc/setjmp.S
+	@mkdir -p $(@D)
+	$(CC) $(ASFLAGS) -c $< -o $@
+$(BUILD)/root/usr/lib/crt0.o: lib/libc/crt0.S
+	@mkdir -p $(@D)
+	$(CC) $(ASFLAGS) -c $< -o $@
+$(BUILD)/lib/math.o: lib/libm/math.c lib/libc/include/math.h
+	@mkdir -p $(@D)
+	$(CC) $(filter-out -mgeneral-regs-only,$(CFLAGS)) -fno-builtin -msse2 -Ilib/libc/include -c $< -o $@
+$(BUILD)/root/usr/lib/libm.a: $(BUILD)/lib/math.o
+	@mkdir -p $(@D)
+	$(AR) rcs $@ $^
+root-tree: $(BUILD)/root/usr/lib/libm.a $(BUILD)/root/usr/lib/crt0.o
+
+$(BUILD)/root/usr/libexec/p9-compattest: tests/compatguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/root/usr/lib/libm.a $(BUILD)/root/usr/lib/crt0.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(filter-out -mgeneral-regs-only,$(CFLAGS)) -fno-builtin -msse2 -Ilib/libc/include -c $< -o $(BUILD)/user/compatguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/root/usr/lib/crt0.o $(BUILD)/user/compatguest.o $(BUILD)/root/usr/lib/libc.a $(BUILD)/root/usr/lib/libm.a
+root-tree: $(BUILD)/root/usr/libexec/p9-compattest
+
+# these pure functions can run on an amd64 host; guest tests cover other hosts
+.PHONY: check-compat
+check-compat: $(BUILD)/convert-test $(BUILD)/format-test
+	$(BUILD)/convert-test
+	$(BUILD)/format-test
+	@if [ "$$(uname -m)" = x86_64 ]; then $(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -Ilib/libc/include tests/math.c lib/libm/math.c -o $(BUILD)/math-test && $(BUILD)/math-test; else echo 'libm: native amd64 host required; covered by guest test'; fi
+$(BUILD)/convert-test: tests/convert.c lib/libc/convert.c lib/libc/ctype.c
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -Derrno=p9_errno -Ilib/libc/include $^ -o $@
+check: check-compat
+
+.PHONY: check-pksh-native
+check-pksh-native: root-tree
+	$(PYTHON) tools/pksh-native-check.py $(CC) $(BUILD)
+$(BUILD)/format-test: tests/format.c lib/libc/format.c lib/libc/string.c
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -Derrno=p9_errno -Dsnprintf=p9_snprintf -Dvsnprintf=p9_vsnprintf -Dprintf=p9_printf -Dvprintf=p9_vprintf -Ilib/libc/include $^ -o $@

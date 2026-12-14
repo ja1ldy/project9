@@ -4,9 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 typedef int pid_t;
+typedef uint32_t uid_t,gid_t,mode_t,ino_t;
 typedef long ssize_t;
 typedef long off_t;
 extern int errno;
+#define ENOENT 2
+#define EFAULT 14
+#define ENOTDIR 20
+#define EISDIR 21
+#define ERANGE 34
+#define EINTR 4
 #define EAGAIN 11
 #define EWOULDBLOCK EAGAIN
 #define EPIPE 32
@@ -25,6 +32,7 @@ extern int errno;
 #define ECHILD 10
 #define ENOEXEC 8
 struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
+#define O_ACCMODE 3
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_RDWR 2
@@ -33,6 +41,11 @@ struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
 #define O_TRUNC 32
 #define O_EXCL 64
 #define O_NONBLOCK 128
+#define F_DUPFD 0
+#define F_GETFD 1
+#define F_SETFD 2
+#define F_DUPFD_CLOEXEC 5
+#define FD_CLOEXEC 1
 #define F_GETFL 3
 #define F_SETFL 4
 int fcntl(int,int,...);
@@ -42,7 +55,12 @@ int fcntl(int,int,...);
 #define WNOHANG 1
 #define WIFEXITED(s) (((s)&255)==0)
 #define WEXITSTATUS(s) (((s)>>8)&255)
-#define WIFSIGNALED(s) (((s)&255)!=0)
+#define WUNTRACED 2
+#define WCONTINUED 4
+#define WIFSTOPPED(s) (((s)&255)==127)
+#define WSTOPSIG(s) (((s)>>8)&255)
+#define WIFCONTINUED(s) ((s)==0xffff)
+#define WIFSIGNALED(s) (((s)&127)!=0 && !WIFSTOPPED(s) && !WIFCONTINUED(s))
 #define WTERMSIG(s) ((s)&255)
 #define SIGKILL 9
 #define SIGTERM 15
@@ -79,6 +97,8 @@ int chdir(const char *);
 char *getcwd(char *,size_t);
 int isatty(int);
 int getpagesize(void);
+pid_t tcgetpgrp(int);
+int tcsetpgrp(int,pid_t);
 int brk(void *);
 void *sbrk(intptr_t);
 void sync(void);

@@ -35,6 +35,10 @@
 #define P9_TTY_GETWIN 4u
 #define P9_TTY_SETWIN 5u
 #define P9_TTY_FLUSHIN 6u
+#define P9_TTY_CTTY 7u
+#define P9_TTY_GETPGRP 8u
+#define P9_TTY_SETPGRP 9u
+#define TIOCSCTTY 0x540eu
 typedef uint32_t tcflag_t;
 typedef uint32_t speed_t;
 typedef unsigned char cc_t;
