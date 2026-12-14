@@ -8,7 +8,8 @@ args=[qemu, '-m','512','-smp','2','-display','none','-monitor','none','-serial',
 root=os.environ.get('P9_ROOT_IMAGE')
 write_test=os.environ.get("P9_WRITE_TEST")=="1"
 meta_test=os.environ.get("P9_META_TEST")=="1"
-if meta_test and not write_test:sys.exit("metadata test requires disposable write test mode")
+alloc_test=os.environ.get("P9_FSALLOC_TEST")=="1"
+if (meta_test or alloc_test) and not write_test:sys.exit("metadata test requires disposable write test mode")
 snapshot="off" if write_test else "on"
 if write_test and (not root or os.path.basename(root)!="rootfs-rw.img"):sys.exit("write test requires disposable rootfs-rw.img")
 if root and os.environ.get("P9_AHCI")=="1":
@@ -34,7 +35,7 @@ def send(line):
     return start
 try:
     await_marker(b'# ')
-    assert b'Project9/amd64 0.10b\r\n# ' in output
+    assert b'Project9/amd64 0.10c\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
@@ -47,18 +48,22 @@ try:
         for line,marker in ((b'ls /dev\r',b'\r\ntty\r\n'),(b'ps\r',b'pid ppid state\r\n'),(b'/usr/libexec/p9-proctest\r',b'procguest: fork exec wait pipe isolation preemption signal and devfs PASS\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'/usr/libexec/p9-libctest\r');await_marker(b'libcguest: allocation coalescing overflow strings and stdio PASS\r\n',start);await_marker(b'# ',start)
-        for line,marker in ((b'echo pipeline | cat\r',b'\r\npipeline\r\n'),(b'cat < /hello\r',b'\r\nhello\r\n'),(b'echo hidden > /dev/null\r',b'\r\n# '),(b'echo bad > /hello\r',b'regular file truncation not supported\r\n')):
+        for line,marker in ((b'echo pipeline | cat\r',b'\r\npipeline\r\n'),(b'cat < /hello\r',b'\r\nhello\r\n'),(b'echo hidden > /dev/null\r',b'\r\n# '),(b'echo bad > /hello\r',b'redirection: cannot open\r\n' if alloc_test else b'regular file truncation not supported\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         if write_test:
             assert b'experimental overwrite' in output
-            start=send(b'/usr/libexec/p9-writetest\r');await_marker(b'writeguest: overwrite permissions bounds and flush PASS\r\n',start);await_marker(b'# ',start)
+            if not alloc_test:start=send(b'/usr/libexec/p9-writetest\r');await_marker(b'writeguest: overwrite permissions bounds and flush PASS\r\n',start);await_marker(b'# ',start)
             if meta_test:
                 assert b'ufs1: metadata audit passed' in output
                 for line,marker in ((b'df\r',b'ufs1 free blocks '),(b'/usr/libexec/p9-metatest\r',b'metaguest: append resize permissions rename descriptor refresh PASS'),(b'echo >> /tmp/meta-new\r',b'\r\n# '),(b'cat /tmp/meta-new\r',b'\r\nhelloXYZ\r\n')):
                     start=send(line);await_marker(marker,start);await_marker(b'# ',start)
+            if alloc_test:
+                assert b'ufs1: allocation experiment enabled' in output
+                for line,marker in ((b'/usr/libexec/p9-fsalloctest\r',b'fsallocguest: create truncate mkdir unlink rmdir and open flags PASS'),(b'mkdir /tmp/demo\r',b'\r\n# '),(b'echo project9 > /tmp/demo/hello.txt\r',b'\r\n# '),(b'cat /tmp/demo/hello.txt\r',b'\r\nproject9\r\n'),(b'cp /tmp/demo/hello.txt /tmp/demo/copy.txt\r',b'\r\n# '),(b'cat /tmp/demo/copy.txt\r',b'\r\nproject9\r\n'),(b'rm /tmp/demo/copy.txt\r',b'\r\n# '),(b'touch /tmp/demo/empty\r',b'\r\n# '),(b'sync\r',b'\r\n# ')):
+                    start=send(line);await_marker(marker,start,timeout=120);await_marker(b'# ',start)
         else: assert b'read-only)' in output
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.10b\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.10b\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.10c\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.10c\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

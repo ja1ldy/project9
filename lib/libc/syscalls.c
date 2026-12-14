@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9libc.h"
 #include "syscall.h"
+#include <stdarg.h>
 int errno;
 static long call(long n,long a,long b,long c) {
     __asm__ volatile("int $0x80":"+a"(n):"D"(a),"S"(b),"d"(c):"memory","cc");
@@ -18,7 +19,7 @@ int kill(pid_t p,int s){return (int)call(P9_SYS_KILL,p,s,0);}
 int sched_yield(void){return (int)call(P9_SYS_YIELD,0,0,0);}
 ssize_t read(int fd,void *b,size_t n){if(n>1024)n=1024;return call(P9_SYS_READ,fd,PTR(b),(long)n);}
 ssize_t write(int fd,const void *b,size_t n){if(n>1024)n=1024;return call(P9_SYS_WRITE,fd,PTR(b),(long)n);}
-int open(const char *p,int f,...){return (int)call(P9_SYS_OPEN,PTR(p),f,0);}
+int open(const char *p,int f,...){unsigned mode=0;if(f&O_CREAT){va_list ap;va_start(ap,f);mode=va_arg(ap,unsigned);va_end(ap);}return (int)call(P9_SYS_OPEN,PTR(p),f,mode);}
 int close(int fd){return (int)call(P9_SYS_CLOSE,fd,0,0);}
 _Static_assert(sizeof(struct stat)==sizeof(struct p9_stat),"stat ABI");
 int fstat(int fd,struct stat *s){return (int)call(P9_SYS_FSTAT,fd,PTR(s),0);}
@@ -34,3 +35,7 @@ int fsync(int fd){return (int)call(P9_SYS_FSYNC,fd,0,0);}
 int ftruncate(int fd,off_t n){return (int)call(P9_SYS_FTRUNCATE,fd,n,0);}
 int chmod(const char *p,unsigned m){return (int)call(P9_SYS_CHMOD,PTR(p),m,0);}
 int rename(const char *a,const char *b){return (int)call(P9_SYS_RENAME,PTR(a),PTR(b),0);}
+
+int unlink(const char *p){return (int)call(P9_SYS_UNLINK,PTR(p),0,0);}
+int mkdir(const char *p,unsigned m){return (int)call(P9_SYS_MKDIR,PTR(p),m,0);}
+int rmdir(const char *p){return (int)call(P9_SYS_RMDIR,PTR(p),0,0);}

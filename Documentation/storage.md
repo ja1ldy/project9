@@ -84,3 +84,19 @@ format references
 
 - https://www.tuhs.org/cgi-bin/utree.pl?file=NetBSD-5.0.2/sys/ufs/ffs/fs.h
 - https://sources.debian.org/src/ufsutils/8.2-3/sys/ufs/ufs/dinode.h
+
+## experimental allocation
+
+make rootfs-alloc creates a disposable qemu image with .p9-alloc in addition to the existing write and metadata markers
+
+allocation requires one little endian ufs1 cylinder group with eight fragments per block, a clean updated superblock, no journal, quota or snapshot flags, and matching legacy and wide summaries and fragment run counts
+
+regular files and directories can be created and removed below /tmp; data files are limited to one fragment (1024 bytes in the supplied image), and directory entries must fit existing directory space
+
+only already split blocks are used; a full block is never split or freed, so the allocator may report no space despite free full blocks
+
+open supports create, exclusive create, truncation and append in the experiment; cp creates a new small file, mv moves a small regular file to a nonexistent name, touch creates an empty file without updating timestamps, and mkdir, rmdir and rm have basic operand support
+
+allocation operations stage bounded sector changes and restore original sectors on reported io failure; a dirty primary superblock disables allocation on the next boot if a transaction was interrupted. this is not journaling or crash recovery. do not use real disks
+
+make smoke-alloc and make smoke-alloc-ahci exercise allocation and inspect the persisted directory entries, data and allocation deltas on the host. the audit is not a complete fsck

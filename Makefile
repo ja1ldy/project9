@@ -67,7 +67,7 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
 run: all rootfs
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
@@ -100,7 +100,7 @@ check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
 
-BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate
+BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
 ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
 $(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
@@ -228,4 +228,28 @@ smoke-meta smoke-meta-ahci: all rootfs-meta $(BUILD)/storage-test
 	cmp $(BUILD)/meta-before.txt $(BUILD)/meta-after.txt
 	@echo 'persistent allocation counts unchanged PASS'
 run-meta: all rootfs-meta
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-rw.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
+
+$(BUILD)/root/usr/libexec/p9-fsalloctest: tests/fsallocguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/fsallocguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/fsallocguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-fsalloctest
+.PHONY: rootfs-alloc smoke-alloc smoke-alloc-ahci run-alloc
+rootfs-alloc: root-tree
+	rm -rf $(BUILD)/root-rw
+	cp -a $(BUILD)/root $(BUILD)/root-rw
+	printf 'p9-rw\n' > $(BUILD)/root-rw/.p9-rw
+	printf 'meta1\n' > $(BUILD)/root-rw/.p9-meta
+	printf 'alloc\n' > $(BUILD)/root-rw/.p9-alloc
+	printf 'hello\n' > $(BUILD)/root-rw/tmp/write-test
+	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-rw.img $(BUILD)/root-rw
+smoke-alloc smoke-alloc-ahci: all rootfs-alloc $(BUILD)/storage-test
+	$(BUILD)/storage-test --audit $(BUILD)/rootfs-rw.img > $(BUILD)/alloc-before.txt
+	cat $(BUILD)/alloc-before.txt
+	P9_AHCI=$(if $(filter smoke-alloc-ahci,$@),1,0) P9_ROOT_IMAGE=$(BUILD)/rootfs-rw.img P9_WRITE_TEST=1 P9_FSALLOC_TEST=1 $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+	$(BUILD)/storage-test --fsalloc $(BUILD)/rootfs-rw.img
+	$(BUILD)/storage-test --audit $(BUILD)/rootfs-rw.img > $(BUILD)/alloc-after.txt
+	$(PYTHON) tests/fsalloc-counts.py $(BUILD)/alloc-before.txt $(BUILD)/alloc-after.txt
+run-alloc: all rootfs-alloc
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-rw.img,format=raw,if=ide,index=1,snapshot=on -serial stdio

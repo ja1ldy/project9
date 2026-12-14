@@ -12,6 +12,7 @@ void puts9(const char *s) {p9_write(s,strlen9(s));}
 void number9(uint64_t n) {char b[32];snprintf(b,sizeof(b),"%llu",(unsigned long long)n);puts9(b);}
 long p9_call(long n,long a,long b,long c) {
     if(n==P9_SYS_CHDIR) {assert(!strcmp((const char *)(uintptr_t)a,"/etc"));++changed;return 0;}
+    if(n==P9_SYS_ALLOC_ENABLED)return 0;
     assert(n==P9_SYS_RUN);++commands;char **v=(char **)(uintptr_t)b,**e=(char **)(uintptr_t)c;
     assert(!strcmp(e[0],"PATH=/bin:/sbin") && !strcmp(e[1],"HOME=/root") && !e[3]);
     const char *path=(const char *)(uintptr_t)a;

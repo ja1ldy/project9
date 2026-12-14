@@ -17,7 +17,7 @@ int shell_main(int argc,char **argv,char **envp) {
     if(equal9(cmd,"ls")) {int e=0,list=1,i=1;if(argc>1 && equal9(argv[1],"-a")) {list=2;++i;}if(i==argc)return filecmd(".",list);for(;i<argc;++i)e|=filecmd(argv[i],list);return e;}
     if(equal9(cmd,"cat")) {int e=0;for(int i=argc==1?0:1;i<argc;++i) {if(i && !equal9(argv[i],"-"))e|=filecmd(argv[i],0);else {char b[512];long n;int tty=p9_call(P9_SYS_ISATTY,0,0,0)==1;while((n=p9_read(b,sizeof(b)))>0) {if(tty && b[0]==4)break;if(p9_write(b,n)!=n)return 1;}if(n<0)e=1;}}return e;}
     if(equal9(cmd,"pwd")) {char b[256];if(p9_call(P9_SYS_GETCWD,(long)(uintptr_t)b,sizeof(b),0)<0)return 1;puts9(b);puts9("\n");return 0;}
-    if(equal9(cmd,"uname")) {puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":argc>1 && equal9(argv[1],"-r")?"0.10b\n":argc>1 && equal9(argv[1],"-a")?"Project9 0.10b amd64\n":"Project9\n");return 0;}
+    if(equal9(cmd,"uname")) {puts9(argc>1 && equal9(argv[1],"-m")?"amd64\n":argc>1 && equal9(argv[1],"-r")?"0.10c\n":argc>1 && equal9(argv[1],"-a")?"Project9 0.10c amd64\n":"Project9\n");return 0;}
     if(equal9(cmd,"echo")) {for(int i=1;i<argc;++i) {if(i>1 && p9_write(" ",1)!=1)return 1;size_t n=strlen9(argv[i]);if(p9_write(argv[i],n)!=(long)n)return 1;}return p9_write("\n",1)!=1;}
     if(equal9(cmd,"env")) {for(;*envp;++envp) {puts9(*envp);puts9("\n");}return 0;}
     if(equal9(cmd,"uptime")) {number9((uint64_t)p9_call(P9_SYS_UPTIME,0,0,0)/1000000000);puts9(" seconds\n");return 0;}
@@ -33,7 +33,25 @@ int shell_main(int argc,char **argv,char **envp) {
     if(equal9(cmd,"df")){struct p9_fsinfo a;if(p9_call(P9_SYS_FSINFO,ptr9(&a),0,0)<0){puts9("df: ufs1 audit failed or unsupported\n");return 1;}puts9("ufs1 free blocks ");number9(a.free_blocks);puts9(" fragments ");number9(a.free_frags);puts9(" inodes ");number9(a.free_inodes);puts9("\n");return 0;}
     if(equal9(cmd,"chmod")){uint64_t m;if(argc!=3 || !parse_num(argv[1],8,&m) || m>0777){puts9("usage: chmod mode file\n");return 1;}if(p9_call(P9_SYS_CHMOD,ptr9(argv[2]),m,0)<0){puts9("chmod: metadata operation rejected\n");return 1;}return 0;}
     if(equal9(cmd,"mv")){if(argc!=3){puts9("usage: mv source destination\n");return 1;}if(p9_call(P9_SYS_RENAME,ptr9(argv[1]),ptr9(argv[2]),0)<0){puts9("mv: rename rejected\n");return 1;}return 0;}
-    if(equal9(cmd,"truncate")){uint64_t n;if(argc!=4 || !equal9(argv[1],"-s") || !parse_num(argv[2],10,&n) || n>65536){puts9("usage: truncate -s size file\n");return 1;}long fd=p9_call(P9_SYS_OPEN,ptr9(argv[3]),1,0);if(fd<0){puts9("truncate: cannot open\n");return 1;}long r=p9_call(P9_SYS_FTRUNCATE,fd,n,0);p9_call(P9_SYS_CLOSE,fd,0,0);if(r<0)puts9("truncate: allocation change not supported\n");return r<0;}
+    if(equal9(cmd,"truncate")){uint64_t n;if(argc!=4 || !equal9(argv[1],"-s") || !parse_num(argv[2],10,&n) || n>65536){puts9("usage: truncate -s size file\n");return 1;}long fd=p9_call(P9_SYS_OPEN,ptr9(argv[3]),1,0);if(fd<0){puts9("truncate: cannot open\n");return 1;}long r=p9_call(P9_SYS_FTRUNCATE,fd,n,0);p9_call(P9_SYS_CLOSE,fd,0,0);if(r<0)puts9("truncate: resize rejected\n");return r<0;}
+    if(equal9(cmd,"mkdir") || equal9(cmd,"rmdir") || equal9(cmd,"rm")){
+        if(argc<2){puts9("missing operand\n");return 1;}int e=0;long op=equal9(cmd,"mkdir")?P9_SYS_MKDIR:equal9(cmd,"rmdir")?P9_SYS_RMDIR:P9_SYS_UNLINK;
+        for(int i=1;i<argc;++i)if(p9_call(op,ptr9(argv[i]),0755,0)<0){puts9(cmd);puts9(": rejected: ");puts9(argv[i]);puts9("\n");e=1;}
+        return e;
+    }
+    if(equal9(cmd,"touch")){
+        if(argc<2)return 1;
+        int e=0;for(int i=1;i<argc;++i){long fd=p9_call(P9_SYS_OPEN,ptr9(argv[i]),1|P9_O_CREAT|P9_O_EXCL,0644);if(fd<0){puts9("touch: creation failed (timestamp updates unsupported)\n");e=1;}else p9_call(P9_SYS_CLOSE,fd,0,0);}return e;
+    }
+    if(equal9(cmd,"cp")){
+        if(argc!=3){puts9("usage: cp source new-file\n");return 1;}long in=open9(argv[1]);struct p9_stat st;char b[512];int e=0;
+        if(in<0)return 1;
+        if(p9_call(P9_SYS_FSTAT,in,ptr9(&st),0)<0 || (st.mode&0170000)!=0100000 || st.size>1024){p9_call(P9_SYS_CLOSE,in,0,0);puts9("cp: only small regular files supported\n");return 1;}
+        long out=p9_call(P9_SYS_OPEN,ptr9(argv[2]),1|P9_O_CREAT|P9_O_EXCL,0644);if(out<0){p9_call(P9_SYS_CLOSE,in,0,0);puts9("cp: destination creation failed\n");return 1;}
+        long r;while((r=p9_call(P9_SYS_READ,in,ptr9(b),sizeof(b)))>0)if(p9_call(P9_SYS_WRITE,out,ptr9(b),r)!=r){e=1;break;}if(r<0)e=1;
+        if(p9_call(P9_SYS_FSYNC,out,0,0)<0)e=1;
+        p9_call(P9_SYS_CLOSE,in,0,0);p9_call(P9_SYS_CLOSE,out,0,0);if(e){p9_call(P9_SYS_UNLINK,ptr9(argv[2]),0,0);puts9("cp: copy failed\n");}return e;
+    }
     if(equal9(cmd,"true"))return 0;
     if(equal9(cmd,"false"))return 1;
     return 1;

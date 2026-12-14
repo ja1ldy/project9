@@ -21,6 +21,9 @@ struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
 #define O_WRONLY 1
 #define O_RDWR 2
 #define O_APPEND 8
+#define O_CREAT 16
+#define O_TRUNC 32
+#define O_EXCL 64
 #define SEEK_SET 0
 #define WNOHANG 1
 #define WIFEXITED(s) (((s)&255)==0)
@@ -46,6 +49,9 @@ int fstat(int,struct stat *);
 int ftruncate(int,off_t);
 int chmod(const char *,unsigned);
 int rename(const char *,const char *);
+int unlink(const char *);
+int mkdir(const char *,unsigned);
+int rmdir(const char *);
 int dup(int);
 int dup2(int,int);
 off_t lseek(int,off_t,int);

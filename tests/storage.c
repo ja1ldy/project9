@@ -10,9 +10,9 @@ static unsigned calls;
 static int read_sector(void *arg,uint64_t lba,uint8_t *out) {
     (void)arg;assert(lba<SECTORS);++calls;memcpy(out,disk+lba*512,512);return 1;
 }
-static unsigned writes,flushes,fail_write;
+static unsigned writes,flushes,fail_write,fail_at;
 static int write_sector(void *arg,uint64_t lba,const uint8_t *in) {
-    (void)arg;assert(lba<SECTORS);++writes;if(fail_write)return 0;memcpy(disk+lba*512,in,512);return 1;
+    (void)arg;assert(lba<SECTORS);++writes;if(fail_write || (fail_at && writes==fail_at))return 0;memcpy(disk+lba*512,in,512);return 1;
 }
 static int flush_sector(void *arg){(void)arg;++flushes;return 1;}
 static struct blockdev dev={SECTORS,read_sector,0,write_sector,flush_sector};
@@ -106,17 +106,45 @@ static void metadata(void) {
     assert(ufs_rename(&f,"/tmp/meta-file","/tmp/meta-new") && !fs_lookup(&f,"/tmp/meta-file",&n) && fs_lookup(&f,"/tmp/meta-new",&n) && n.mode==(FS_REG|0600));
     assert(!ufs_rename(&f,"/tmp/meta-new","/hello") && !ufs_chmod(&f,"/tmp/meta-new",0755));
     assert(ufs_audit(&f,&a) && a.free_blocks==24 && a.free_frags==4 && a.free_inodes==26);
+    /* modern superblock and fragment run counts for allocation experiment */
+    s[209]=1;s[211]=128;w64(s+1080,SECTORS);w64(s+1096,42);for(unsigned i=0;i<4;++i)w64(s+1008+8*i,cs[i]);w32(cg+52+4*4,1);w16(in+5*128+2,2);block_reset();
+    assert(ufs_alloc_ready(&f));f.allocation=1;
+    static uint8_t before[sizeof(disk)];memcpy(before,disk,sizeof(disk));
+    for(unsigned i=1;i<=7;++i){writes=0;fail_at=i;int ok=ufs_create(&f,"/tmp/rollback",0644,&n);fail_at=0;
+        if(ok){assert(ufs_remove(&f,"/tmp/rollback"));memcpy(disk,before,sizeof(disk));block_reset();}
+        else assert(!memcmp(disk,before,sizeof(disk)) && f.allocation && ufs_alloc_ready(&f));}
+    assert(ufs_create(&f,"/tmp/new",0644,&n) && !n.size && !n.ptr[0]);assert(!ufs_create(&f,"/tmp/new",0644,&n));
+    assert(ufs_small_resize(&f,&n,5) && n.size==5 && fs_read(&f,&n,0,buf,5) && !memcmp(buf,"\0\0\0\0\0",5));
+    assert(fs_write(&f,&n,0,"hello",5) && fs_read(&f,&n,0,buf,5) && !memcmp(buf,"hello",5));
+    assert(ufs_audit(&f,&a) && a.free_inodes==25 && a.free_frags==3 && a.free_blocks==24);
+    assert(ufs_small_resize(&f,&n,0) && !n.size && !n.ptr[0]);assert(ufs_remove(&f,"/tmp/new"));
+    assert(ufs_mkdir(&f,"/tmp/demo",0755));assert(ufs_create(&f,"/tmp/demo/file",0600,&n) && ufs_small_resize(&f,&n,4));
+    assert(!ufs_rmdir(&f,"/tmp/demo") && ufs_move(&f,"/tmp/demo/file","/tmp/moved") && !fs_lookup(&f,"/tmp/demo/file",&n) && fs_lookup(&f,"/tmp/moved",&n));
+    assert(ufs_move(&f,"/tmp/moved","/tmp/moved2") && !fs_lookup(&f,"/tmp/moved",&n) && ufs_remove(&f,"/tmp/moved2") && ufs_rmdir(&f,"/tmp/demo"));
+    assert(!ufs_create(&f,"/etc/no",0644,&n) && !ufs_create(&f,"/tmp/../no",0644,&n));
+    assert(ufs_audit(&f,&a) && a.free_inodes==26 && a.free_frags==4 && a.free_blocks==24 && ufs_alloc_ready(&f));
+    assert(ufs_create(&f,"/tmp/fault",0644,&n));memcpy(before,disk,sizeof(disk));
+    for(unsigned i=1;i<=8;++i){writes=0;fail_at=i;int ok=ufs_small_resize(&f,&n,5);fail_at=0;
+        if(ok){memcpy(disk,before,sizeof(disk));block_reset();assert(fs_lookup(&f,"/tmp/fault",&n));}
+        else assert(!memcmp(disk,before,sizeof(disk)) && f.allocation && ufs_alloc_ready(&f));}
+    assert(ufs_remove(&f,"/tmp/fault"));
+    for(unsigned i=0;i<5;++i){char path[]="/tmp/f0";path[6]+=(char)i;assert(ufs_create(&f,path,0644,&n));assert(ufs_small_resize(&f,&n,1)==(i<4));}
+    assert(ufs_audit(&f,&a) && !a.free_frags && a.free_blocks==24);
+    for(unsigned i=0;i<5;++i){char path[]="/tmp/f0";path[6]+=(char)i;assert(ufs_remove(&f,path));}
+    assert(ufs_audit(&f,&a) && a.free_inodes==26 && a.free_frags==4 && a.free_blocks==24 && ufs_alloc_ready(&f));
+    puts("ufs1 allocation: inode and fragment accounting, rollback, nested creation, rename and exhaustion PASS");
     cg[132+64/8]^=1;block_reset();assert(!ufs_audit(&f,&a));cg[132+64/8]^=1;block_reset();
     w32(cg+96,510);block_reset();assert(!ufs_audit(&f,&a));
     puts("ufs1 metadata: bitmap accounting, allocation candidates, append, resize, chmod, rename and corruption rejection PASS");
 }
 static int file_read(void *arg,uint64_t lba,uint8_t *out) {FILE *f=arg;return lba<=0x3fffff && !fseek(f,(long)(lba*512),SEEK_SET) && fread(out,1,512,f)==512;}
 int main(int argc,char **argv) {
-    if(argc==3 && (!strcmp(argv[1],"--audit") || !strcmp(argv[1],"--meta"))) {
+    if(argc==3 && (!strcmp(argv[1],"--audit") || !strcmp(argv[1],"--meta") || !strcmp(argv[1],"--fsalloc"))) {
         FILE *fp=fopen(argv[2],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
         struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct ufs_space a;
         assert(ufs_mount(&f,&v) && ufs_audit(&f,&a));printf("ufs1 audit: %llu free blocks, %llu free fragments, %llu free inodes PASS\n",(unsigned long long)a.free_blocks,(unsigned long long)a.free_frags,(unsigned long long)a.free_inodes);
         if(!strcmp(argv[1],"--meta")){struct fsnode n;char b[9];assert(!fs_lookup(&f,"/tmp/meta-file",&n) && fs_lookup(&f,"/tmp/meta-new",&n) && n.size==9 && n.mode==(FS_REG|0600) && fs_read(&f,&n,0,b,9) && !memcmp(b,"helloXYZ\n",9));puts("persistent metadata and data PASS");}
+        if(!strcmp(argv[1],"--fsalloc")){struct fsnode n;char b[9];f.writable=f.metadata=1;assert(ufs_alloc_ready(&f) && fs_lookup(&f,"/tmp/demo/hello.txt",&n) && n.size==9 && fs_read(&f,&n,0,b,9) && !memcmp(b,"project9\n",9));assert(fs_lookup(&f,"/tmp/demo/empty",&n) && !n.size && !n.ptr[0] && !fs_lookup(&f,"/tmp/demo/copy.txt",&n) && !fs_lookup(&f,"/tmp/alloc-dir",&n) && !fs_lookup(&f,"/tmp/alloc-file",&n));puts("persistent allocation, directory entries and file data PASS");}
         fclose(fp);return 0;
     }
     if(argc==2 || argc==4) {

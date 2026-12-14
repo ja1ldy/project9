@@ -35,6 +35,11 @@ void storage_probe(struct pmm *p) {
             rootfs.metadata=ufs_audit(&rootfs,&space);
             klog("ufs1: metadata audit %s",rootfs.metadata?"passed":"failed; metadata writes disabled");
         }
+        if(rootfs.writable && fs_lookup(&rootfs,"/.p9-alloc",&marker) && marker.size==6 && fs_read(&rootfs,&marker,0,magic,6) && magic[0]=='a' && magic[1]=='l' && magic[2]=='l' && magic[3]=='o' && magic[4]=='c' && magic[5]=='\n') {
+            rootfs.allocation=ufs_alloc_ready(&rootfs);
+            if(!rootfs.allocation)rootfs.metadata=rootfs.writable=0;
+            klog("ufs1: allocation %s",rootfs.allocation?"experiment enabled":"validation failed; read-only");
+        }
         klog("root on %s%u (sector %q, %s)",i<2?"wd":"sd",i<2?(unsigned)i:(unsigned)i-2,rootfs.vol.first,rootfs.writable?"experimental overwrite":"read-only");
         klog("root file system type: %s",rootfs.type==FS_UFS1?"ufs1":"ext2");return;
     }

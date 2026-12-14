@@ -35,7 +35,14 @@
 #define P9_SYS_CHMOD 30
 #define P9_SYS_RENAME 31
 #define P9_SYS_FTRUNCATE 32
+#define P9_SYS_UNLINK 33
+#define P9_SYS_MKDIR 34
+#define P9_SYS_RMDIR 35
+#define P9_SYS_ALLOC_ENABLED 36
 #define P9_O_APPEND 8
+#define P9_O_CREAT 16
+#define P9_O_TRUNC 32
+#define P9_O_EXCL 64
 struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_block,first_inode;};
 #define P9_WNOHANG 1
 #define P9_PROC_MAX 8

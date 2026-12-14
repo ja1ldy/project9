@@ -197,13 +197,26 @@ int user_syscall(struct syscall_frame *f) {
         if(!copystr(f->rdi,raw,sizeof(raw)) || !path_join(raw,path)){f->rax=(uint64_t)-22;break;}
         if(f->rax==P9_SYS_CHMOD){f->rax=f->rsi<=0777 && ufs_chmod(&rootfs,path,(unsigned)f->rsi)?0:(uint64_t)-22;break;}
         if(!copystr(f->rsi,raw,sizeof(raw)) || !path_join(raw,to)){f->rax=(uint64_t)-22;break;}
-        f->rax=ufs_rename(&rootfs,path,to)?0:(uint64_t)-22;break;
+        f->rax=(rootfs.allocation?ufs_move(&rootfs,path,to):ufs_rename(&rootfs,path,to))?0:(uint64_t)-22;break;
+    }
+    case P9_SYS_ALLOC_ENABLED: f->rax=rootfs.allocation;break;
+    case P9_SYS_UNLINK: case P9_SYS_MKDIR: case P9_SYS_RMDIR: {
+        char raw[256],path[256];struct fsnode n;
+        if(!rootfs.allocation){f->rax=(uint64_t)-30;break;}
+        if(!copystr(f->rdi,raw,sizeof(raw)) || !path_join(raw,path) || !ufs_alloc_path(path)){f->rax=(uint64_t)-22;break;}
+        if(f->rax==P9_SYS_MKDIR){f->rax=f->rsi<=0777 && ufs_mkdir(&rootfs,path,(unsigned)f->rsi)?0:(uint64_t)-28;break;}
+        if(!fs_lookup(&rootfs,path,&n)){f->rax=(uint64_t)-2;break;}
+        int inuse=0;for(unsigned j=0;j<FD_MAX;++j)if(busy(j+4) && files[j].node.ino==n.ino)inuse=1;
+        if(f->rax==P9_SYS_RMDIR){for(unsigned j=0;j<P9_PROC_MAX;++j){if(procs[j].state==FREE || procs[j].state==ZOMBIE)continue;
+                const char *p=j==current_slot?cwd:procs[j].cwd;unsigned k=0;while(path[k] && path[k]==p[k])++k;if(!path[k] && (!p[k] || p[k]=='/'))inuse=1;}}
+        if(inuse){f->rax=(uint64_t)-16;break;}
+        f->rax=(f->rax==P9_SYS_UNLINK?ufs_remove(&rootfs,path):ufs_rmdir(&rootfs,path))?0:(uint64_t)-22;break;
     }
     case P9_SYS_FTRUNCATE: {
         unsigned id=descriptor(f->rdi);
         if(id<4 || id>=PIPE_BASE || !files[id-4].access || !files[id-4].tmp){f->rax=(uint64_t)-9;break;}
         if(!rootfs.metadata){f->rax=(uint64_t)-30;break;}
-        f->rax=ufs_resize(&rootfs,&files[id-4].node,f->rsi)?0:(uint64_t)-28;break;
+        f->rax=(rootfs.allocation?ufs_small_resize(&rootfs,&files[id-4].node,f->rsi):ufs_resize(&rootfs,&files[id-4].node,f->rsi))?0:(uint64_t)-28;break;
     }
     case P9_SYS_SYNC: case P9_SYS_FSYNC: {
         if(f->rax==P9_SYS_FSYNC){unsigned id=descriptor(f->rdi);if(id<4 || id>=PIPE_BASE || files[id-4].devdir){f->rax=(uint64_t)-9;break;}}
@@ -219,7 +232,11 @@ int user_syscall(struct syscall_frame *f) {
             struct openfile *of=&files[id-4];
             if(!rootfs.writable){f->rax=(uint64_t)-30;break;}
             if(!fs_inode(&rootfs,of->node.ino,&of->node)){f->rax=(uint64_t)-5;break;}
-            if(of->append){if(!of->tmp || !ufs_append(&rootfs,&of->node,(const void *)(uintptr_t)f->rsi,(size_t)f->rdx)){f->rax=(uint64_t)-28;break;}of->offset=of->node.size;f->rax=f->rdx;break;}
+            if(rootfs.allocation && of->tmp){
+                if(of->append)of->offset=of->node.size;
+                if(of->offset>of->node.size || f->rdx>UINT64_MAX-of->offset){f->rax=(uint64_t)-28;break;}
+                if(f->rdx>of->node.size-of->offset && !ufs_small_resize(&rootfs,&of->node,of->offset+f->rdx)){f->rax=(uint64_t)-28;break;}
+            } else if(of->append){if(!of->tmp || !ufs_append(&rootfs,&of->node,(const void *)(uintptr_t)f->rsi,(size_t)f->rdx)){f->rax=(uint64_t)-28;break;}of->offset=of->node.size;f->rax=f->rdx;break;}
             if(of->offset>of->node.size || f->rdx>of->node.size-of->offset){f->rax=(uint64_t)-28;break;}
             if(!fs_write(&rootfs,&of->node,of->offset,(const void *)(uintptr_t)f->rsi,(size_t)f->rdx)){f->rax=(uint64_t)-5;break;}
             of->offset+=f->rdx;f->rax=f->rdx;break;
@@ -237,23 +254,30 @@ int user_syscall(struct syscall_frame *f) {
     }
     case P9_SYS_OPEN: {
         unsigned flags=(unsigned)f->rsi,access=flags&3;
-        if(f->rsi>11 || access>2 || (flags&~(3u|P9_O_APPEND)) || ((flags&P9_O_APPEND) && !access)) {f->rax=(uint64_t)-22;break;}
+        if(f->rsi>127 || access>2 || (flags&~(3u|P9_O_APPEND|P9_O_CREAT|P9_O_TRUNC|P9_O_EXCL)) || ((flags&(P9_O_APPEND|P9_O_TRUNC)) && !access) || ((flags&P9_O_EXCL) && !(flags&P9_O_CREAT))) {f->rax=(uint64_t)-22;break;}
         if(!rootfs.type) {f->rax=(uint64_t)-2;break;}
         char raw[256],path[256];if(!copystr(f->rdi,raw,sizeof(raw))) {f->rax=(uint64_t)-14;break;}
         if(!path_join(raw,path)){f->rax=(uint64_t)-2;break;}
         unsigned fd=slot(),id=4;
         if(fd==DESC_MAX){f->rax=(uint64_t)-24;break;}
         unsigned kind=devfs_lookup(path),dev=kind==DEV_NULL_NODE?DEV_NULL:kind==DEV_ZERO_NODE?DEV_ZERO:kind==DEV_CONSOLE_NODE?DEV_TTY:0;
-        if(dev){desc[fd]=dev+access;f->rax=fd;break;}
+        if(dev){if(flags&P9_O_EXCL){f->rax=(uint64_t)-17;break;}desc[fd]=dev+access;f->rax=fd;break;}
         if(access && !rootfs.writable){f->rax=(uint64_t)-30;break;}
         while(id<FD_MAX+4 && busy(id)) ++id;
         if(fd==DESC_MAX || id==FD_MAX+4) {f->rax=(uint64_t)-24;break;}
         struct fsnode node;
         if(kind==DEV_DIR)node=(struct fsnode){.mode=FS_DIR|0555,.ino=UINT32_MAX};
-        else if(!fs_lookup(&rootfs,path,&node) || ((node.mode&FS_TYPE)!=FS_REG && (node.mode&FS_TYPE)!=FS_DIR)){f->rax=(uint64_t)-2;break;}
+        else if(!fs_lookup(&rootfs,path,&node)) {
+            if(!(flags&P9_O_CREAT)){f->rax=(uint64_t)-2;break;}
+            if(!rootfs.allocation || !ufs_alloc_path(path)){f->rax=(uint64_t)-30;break;}
+            if(f->rdx>0666 || !ufs_create(&rootfs,path,(unsigned)f->rdx,&node)){f->rax=(uint64_t)-28;break;}
+        } else if((flags&P9_O_EXCL) && (flags&P9_O_CREAT)){f->rax=(uint64_t)-17;break;}
+        if((node.mode&FS_TYPE)!=FS_REG && (node.mode&FS_TYPE)!=FS_DIR){f->rax=(uint64_t)-2;break;}
         if(access && ((node.mode&FS_TYPE)!=FS_REG || !(node.mode&0222) || (node.mode&0111))){f->rax=(uint64_t)-13;break;}
-        if((flags&P9_O_APPEND) && (!rootfs.metadata || !ufs_tmp_path(path))){f->rax=(uint64_t)-30;break;}
-        files[id-4].append=!!(flags&P9_O_APPEND);files[id-4].tmp=ufs_tmp_path(path);files[id-4].access=access;files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
+        unsigned tmp=rootfs.allocation?ufs_alloc_path(path):ufs_tmp_path(path);
+        if((flags&P9_O_TRUNC) && (!rootfs.allocation || !tmp || !ufs_small_resize(&rootfs,&node,0))){f->rax=(uint64_t)-30;break;}
+        if((flags&P9_O_APPEND) && (!rootfs.metadata || !tmp)){f->rax=(uint64_t)-30;break;}
+        files[id-4].append=!!(flags&P9_O_APPEND);files[id-4].tmp=tmp;files[id-4].access=access;files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
     }
     case P9_SYS_RUN: case P9_SYS_EXECVE: {
         if(!scheduling || (f->rax==P9_SYS_RUN && empty_proc()==P9_PROC_MAX)) {f->rax=(uint64_t)-11;break;}
