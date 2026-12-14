@@ -28,7 +28,7 @@ unsigned bsd_partitions(const struct volume *,struct volume *,unsigned);
 #define FS_TYPE 0170000u
 struct filesystem {
     struct volume vol;
-    unsigned type,writable;
+    unsigned type,writable,metadata;
     uint32_t block,frag,frags,groups,ipg,fpg,iblk,cgo,mask,root;
     uint32_t inode_size,first_data;
     uint64_t blocks;
@@ -36,6 +36,14 @@ struct filesystem {
 struct fsnode {uint64_t size;uint32_t mode,ino,ptr[15];};
 struct fsdent {uint32_t ino;char name[256];};
 int ufs_mount(struct filesystem *,const struct volume *);
+struct ufs_space {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_block,first_inode;};
+int ufs_audit(const struct filesystem *,struct ufs_space *);
+int ufs_inode_offset(const struct filesystem *,uint32_t,uint64_t *);
+int ufs_tmp_path(const char *);
+int ufs_chmod(const struct filesystem *,const char *,unsigned);
+int ufs_rename(const struct filesystem *,const char *,const char *);
+int ufs_resize(const struct filesystem *,struct fsnode *,uint64_t);
+int ufs_append(const struct filesystem *,struct fsnode *,const void *,size_t);
 int ufs_inode(const struct filesystem *,uint32_t,struct fsnode *);
 int ext2_mount(struct filesystem *,const struct volume *);
 int ext2_inode(const struct filesystem *,uint32_t,struct fsnode *);

@@ -20,6 +20,7 @@ struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_RDWR 2
+#define O_APPEND 8
 #define SEEK_SET 0
 #define WNOHANG 1
 #define WIFEXITED(s) (((s)&255)==0)
@@ -42,6 +43,9 @@ ssize_t write(int,const void *,size_t);
 int open(const char *,int,...);
 int close(int);
 int fstat(int,struct stat *);
+int ftruncate(int,off_t);
+int chmod(const char *,unsigned);
+int rename(const char *,const char *);
 int dup(int);
 int dup2(int,int);
 off_t lseek(int,off_t,int);

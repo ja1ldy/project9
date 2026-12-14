@@ -35,7 +35,29 @@ sync and fsync issue a hardware flush and power commands flush before shutdown
 
 only allocated data in existing non executable writable regular files may be overwritten within their current length
 
-no allocation truncation creation unlink rename chmod or timestamp updates yet
+## experimental metadata
+
+make smoke-meta and make smoke-meta-ahci create a disposable image with a second opt in marker
+
+before enabling metadata writes the kernel checks cylinder group geometry and free maps against the group and superblock summaries
+
+the audit also identifies candidate free inodes and blocks but does not allocate or free them
+
+metadata changes are restricted to existing non executable regular files immediately under /tmp with one link and no inode flags
+
+append and resize are limited to a nonempty file occupying one already allocated fragment
+
+rename is limited to a new name fitting the existing directory record in /tmp and does not replace files
+
+chmod supports only ordinary non executable permissions
+
+make run-meta boots a disposable snapshot for manual testing
+
+normal images remain read only and regular file truncation redirection is not supported
+
+this is not a complete fsck or a crash safe filesystem implementation
+
+no allocation creation unlink directory creation cross directory rename or timestamp updates yet
 
 an io error during a multi sector write can leave a partial overwrite
 
@@ -59,3 +81,6 @@ format references
 
 - https://github.com/openbsd/src/blob/master/sys/sys/disklabel.h
 - https://github.com/openbsd/src/blob/master/sys/ufs/ffs/fs.h
+
+- https://www.tuhs.org/cgi-bin/utree.pl?file=NetBSD-5.0.2/sys/ufs/ffs/fs.h
+- https://sources.debian.org/src/ufsutils/8.2-3/sys/ufs/ufs/dinode.h

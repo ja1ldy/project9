@@ -2,14 +2,14 @@
 #include "sh.h"
 /* temporary shell until the native pksh port */
 /* one pipeline with whitespace separated operators until pksh is native */
-struct command {char *argv[17];const char *input,*output;unsigned argc;};
+struct command {char *argv[17];const char *input,*output;unsigned argc,append;};
 static long ptr(const void *p){return (long)(uintptr_t)p;}
 static int output_device(const char *s){return equal9(s,"/dev/null")||equal9(s,"/dev/tty")||equal9(s,"/dev/console");}
 static void child_exit(int status){p9_call(P9_SYS_EXIT,status,0,0);for(;;){} }
 static void execute_child(struct command *cmd,char **env,int *pipefd,unsigned side) {
     if(pipefd){if(p9_call(P9_SYS_DUP2,pipefd[side?0:1],side?0:1,0)<0)child_exit(126);p9_call(P9_SYS_CLOSE,pipefd[0],0,0);p9_call(P9_SYS_CLOSE,pipefd[1],0,0);}
     for(unsigned i=0;i<2;++i){const char *path=i?cmd->output:cmd->input;if(!path)continue;
-        long fd=p9_call(P9_SYS_OPEN,ptr(path),i?1:0,0);if(fd<0)child_exit(126);
+        long fd=p9_call(P9_SYS_OPEN,ptr(path),i?(1|(cmd->append?P9_O_APPEND:0)):0,0);if(fd<0){const char *msg="redirection: cannot open\n";p9_call(P9_SYS_WRITE,2,ptr(msg),strlen9(msg));child_exit(126);}
         if(fd!=(long)i){if(p9_call(P9_SYS_DUP2,fd,i,0)<0)child_exit(126);p9_call(P9_SYS_CLOSE,fd,0,0);}
     }
     char path[256];unsigned slash=0;for(unsigned i=0;cmd->argv[0][i];++i)if(cmd->argv[0][i]=='/')slash=1;
@@ -25,11 +25,11 @@ static int compound(int argc,char **argv,char **env) {
     struct command cmd[2]={0};unsigned side=0,special=0;
     for(int i=0;i<argc;++i){char *a=argv[i];
         if(equal9(a,"|")){special=1;if(side || !cmd[0].argc)goto syntax;side=1;continue;}
-        if(equal9(a,"<")||equal9(a,">")){special=1;unsigned out=a[0]=='>';if(++i==argc || equal9(argv[i],"|") || equal9(argv[i],"<") || equal9(argv[i],">"))goto syntax;
+        if(equal9(a,"<")||equal9(a,">")||equal9(a,">>")){special=1;unsigned out=a[0]=='>';if(++i==argc || equal9(argv[i],"|") || equal9(argv[i],"<") || equal9(argv[i],">") || equal9(argv[i],">>"))goto syntax;
             const char **target=out?&cmd[side].output:&cmd[side].input;
             if(*target)goto syntax;
-            if(out && !output_device(argv[i])){puts9("redirection: regular file truncation not supported\n");return 1;}
-            *target=argv[i];continue;
+            if(out && !equal9(a,">>") && !output_device(argv[i])){puts9("redirection: regular file truncation not supported\n");return 1;}
+            *target=argv[i];if(out)cmd[side].append=equal9(a,">>") && !output_device(argv[i]);continue;
         }
         cmd[side].argv[cmd[side].argc++]=a;
     }
@@ -51,7 +51,7 @@ static int compound(int argc,char **argv,char **env) {
 int shell_main(void) {
     char line[128],history[128]={0},*argv[17];
     char *env[]={"PATH=/bin:/sbin","HOME=/root","TERM=vt100",0};
-    puts9("\n\nProject9/amd64 0.10a\n");
+    puts9("\n\nProject9/amd64 0.10b\n");
     for(;;) {
         puts9("# ");size_t n=0,cursor=0;int overflow=0;unsigned esc=0;
         for(;;) {

@@ -30,3 +30,7 @@ char *getcwd(char *b,size_t n){return call(P9_SYS_GETCWD,PTR(b),(long)n,0)<0?0:b
 int isatty(int f){long r=call(P9_SYS_ISATTY,f,0,0);if(r==0)errno=25;return r>0;}
 void sync(void){(void)call(P9_SYS_SYNC,0,0,0);}
 int fsync(int fd){return (int)call(P9_SYS_FSYNC,fd,0,0);}
+
+int ftruncate(int fd,off_t n){return (int)call(P9_SYS_FTRUNCATE,fd,n,0);}
+int chmod(const char *p,unsigned m){return (int)call(P9_SYS_CHMOD,PTR(p),m,0);}
+int rename(const char *a,const char *b){return (int)call(P9_SYS_RENAME,PTR(a),PTR(b),0);}

@@ -7,6 +7,8 @@ if not qemu:
 args=[qemu, '-m','512','-smp','2','-display','none','-monitor','none','-serial','stdio','-no-reboot','-no-shutdown','-drive',f'file={sys.argv[1]},format=raw,if=ide,index=0,snapshot=on']
 root=os.environ.get('P9_ROOT_IMAGE')
 write_test=os.environ.get("P9_WRITE_TEST")=="1"
+meta_test=os.environ.get("P9_META_TEST")=="1"
+if meta_test and not write_test:sys.exit("metadata test requires disposable write test mode")
 snapshot="off" if write_test else "on"
 if write_test and (not root or os.path.basename(root)!="rootfs-rw.img"):sys.exit("write test requires disposable rootfs-rw.img")
 if root and os.environ.get("P9_AHCI")=="1":
@@ -32,7 +34,7 @@ def send(line):
     return start
 try:
     await_marker(b'# ')
-    assert b'Project9/amd64 0.10a\r\n# ' in output
+    assert b'Project9/amd64 0.10b\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
@@ -50,9 +52,13 @@ try:
         if write_test:
             assert b'experimental overwrite' in output
             start=send(b'/usr/libexec/p9-writetest\r');await_marker(b'writeguest: overwrite permissions bounds and flush PASS\r\n',start);await_marker(b'# ',start)
+            if meta_test:
+                assert b'ufs1: metadata audit passed' in output
+                for line,marker in ((b'df\r',b'ufs1 free blocks '),(b'/usr/libexec/p9-metatest\r',b'metaguest: append resize permissions rename descriptor refresh PASS'),(b'echo >> /tmp/meta-new\r',b'\r\n# '),(b'cat /tmp/meta-new\r',b'\r\nhelloXYZ\r\n')):
+                    start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         else: assert b'read-only)' in output
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.10a\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.10a\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.10b\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.10b\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

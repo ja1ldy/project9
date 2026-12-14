@@ -13,12 +13,17 @@ int ufs_mount(struct filesystem *f,const struct volume *v) {
     struct fsnode root;if(!ufs_inode(&t,2,&root) || (root.mode&FS_TYPE)!=FS_DIR) return 0;
     *f=t;return 1;
 }
-int ufs_inode(const struct filesystem *f,uint32_t ino,struct fsnode *n) {
+int ufs_inode_offset(const struct filesystem *f,uint32_t ino,uint64_t *result) {
     if(ino<2 || (uint64_t)ino>=(uint64_t)f->groups*f->ipg) return 0;
     uint64_t cg=ino/f->ipg,base=cg*f->fpg,skew=(uint64_t)f->cgo*(cg&~f->mask),local=(uint64_t)(ino%f->ipg)*128;
     if(skew>=f->fpg || f->iblk>=f->fpg-skew || local/ f->frag>=f->fpg-skew-f->iblk) return 0;
     uint64_t off=(base+skew+f->iblk)*f->frag+local;
-    uint8_t b[128];if(off>f->blocks*f->frag || sizeof(b)>f->blocks*f->frag-off || !volume_read(&f->vol,off,b,sizeof(b))) return 0;
+    if(off>f->blocks*f->frag || 128>f->blocks*f->frag-off) return 0;
+    *result=off;return 1;
+}
+int ufs_inode(const struct filesystem *f,uint32_t ino,struct fsnode *n) {
+    uint64_t off;uint8_t b[128];
+    if(!ufs_inode_offset(f,ino,&off) || !volume_read(&f->vol,off,b,sizeof(b)))return 0;
     n->mode=disk16(b);n->size=disk64(b+8);n->ino=ino;
     if(!disk16(b+2) || !(n->mode&FS_TYPE)) return 0;
     for(unsigned i=0;i<15;++i) n->ptr[i]=disk32(b+40+4*i);

@@ -80,8 +80,45 @@ static void overwrite(void) {
     make_ext();assert(ext2_mount(&f,&v) && fs_lookup(&f,"/hello",&n));f.writable=1;assert(!fs_write(&f,&n,0,"X",1));
     puts("storage: opt-in ufs1 overwrite, cache invalidation, flush, bounds, sparse and read-only rejection PASS");
 }
+static void metadata(void) {
+    make_ufs();
+    uint8_t *s=disk+8192,*cg=disk+24*512,*in=disk+32*512;
+    /* one group, 32 inodes, metadata at fragments 0..41, summary at 42 */
+    w32(s+12,24);w32(s+20,40);w32(s+152,42);w32(s+156,512);w32(s+160,512);
+    w32(cg+4,0x90255);w32(cg+20,SECTORS);w32(cg+92,128);w32(cg+96,132);w32(cg+100,164);
+    /* inode 0..5 used; fragments 0..43 and 48..63 used */
+    cg[128]=0x3f;for(unsigned i=44;i<SECTORS;++i)if(i<48 || i>=64)cg[132+i/8]|=1u<<(i%8);
+    unsigned cs[]={2,24,26,4};for(unsigned i=0;i<4;++i){w32(cg+24+4*i,cs[i]);w32(s+192+4*i,cs[i]);w32(disk+42*512+4*i,cs[i]);}
+    /* add /tmp as an independent directory and a one-fragment file */
+    uint8_t *d=disk+40*512;dir(d+40,4,16,"large",1);dir(d+56,5,456,"tmp",1);
+    ufs_node(in+5*128,FS_DIR|0777,512,43);w32(in+5*128+104,1);
+    /* hello inode is referenced only from /tmp; root entry is removed */
+    w32(d+24,0);w32(in+3*128+104,1);
+    d=disk+43*512;dir(d,5,12,".",1);dir(d+12,2,12,"..",1);dir(d+24,3,488,"meta-file",1);
+    block_reset();struct volume v={&dev,0,SECTORS};struct filesystem f;struct fsnode n;struct ufs_space a;char buf[16];
+    assert(ufs_mount(&f,&v) && ufs_audit(&f,&a));assert(a.free_blocks==24 && a.free_frags==4 && a.free_inodes==26 && a.first_block==64 && a.first_inode==6);
+    assert(fs_lookup(&f,"/tmp/meta-file",&n));writes=0;assert(!ufs_append(&f,&n,"X",1) && !writes);
+    f.writable=f.metadata=1;assert(ufs_append(&f,&n,"XY",2) && n.size==8);
+    assert(ufs_resize(&f,&n,5) && n.size==5);assert(ufs_resize(&f,&n,8) && n.size==8);
+    assert(fs_read(&f,&n,0,buf,8) && !memcmp(buf,"hello\0\0\0",8));
+    writes=0;assert(!ufs_resize(&f,&n,0) && !ufs_resize(&f,&n,513) && !writes);
+    assert(ufs_chmod(&f,"/tmp/meta-file",0444));assert(!ufs_append(&f,&n,"X",1));assert(ufs_chmod(&f,"/tmp/meta-file",0600));
+    assert(ufs_rename(&f,"/tmp/meta-file","/tmp/meta-new") && !fs_lookup(&f,"/tmp/meta-file",&n) && fs_lookup(&f,"/tmp/meta-new",&n) && n.mode==(FS_REG|0600));
+    assert(!ufs_rename(&f,"/tmp/meta-new","/hello") && !ufs_chmod(&f,"/tmp/meta-new",0755));
+    assert(ufs_audit(&f,&a) && a.free_blocks==24 && a.free_frags==4 && a.free_inodes==26);
+    cg[132+64/8]^=1;block_reset();assert(!ufs_audit(&f,&a));cg[132+64/8]^=1;block_reset();
+    w32(cg+96,510);block_reset();assert(!ufs_audit(&f,&a));
+    puts("ufs1 metadata: bitmap accounting, allocation candidates, append, resize, chmod, rename and corruption rejection PASS");
+}
 static int file_read(void *arg,uint64_t lba,uint8_t *out) {FILE *f=arg;return lba<=0x3fffff && !fseek(f,(long)(lba*512),SEEK_SET) && fread(out,1,512,f)==512;}
 int main(int argc,char **argv) {
+    if(argc==3 && (!strcmp(argv[1],"--audit") || !strcmp(argv[1],"--meta"))) {
+        FILE *fp=fopen(argv[2],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
+        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct ufs_space a;
+        assert(ufs_mount(&f,&v) && ufs_audit(&f,&a));printf("ufs1 audit: %llu free blocks, %llu free fragments, %llu free inodes PASS\n",(unsigned long long)a.free_blocks,(unsigned long long)a.free_frags,(unsigned long long)a.free_inodes);
+        if(!strcmp(argv[1],"--meta")){struct fsnode n;char b[9];assert(!fs_lookup(&f,"/tmp/meta-file",&n) && fs_lookup(&f,"/tmp/meta-new",&n) && n.size==9 && n.mode==(FS_REG|0600) && fs_read(&f,&n,0,b,9) && !memcmp(b,"helloXYZ\n",9));puts("persistent metadata and data PASS");}
+        fclose(fp);return 0;
+    }
     if(argc==2 || argc==4) {
         FILE *fp=fopen(argv[1],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
         struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char text[6];
@@ -89,7 +126,7 @@ int main(int argc,char **argv) {
         if(argc==4){assert(strlen(argv[3])==5 && !memcmp(text,argv[3],5) && text[5]=='\n');puts("persistent disk contents PASS");}else assert(!memcmp(text,"hello\n",6));
         printf("external %s image: mount and /hello read PASS\n",f.type==FS_UFS1?"ufs1":"ext2");fclose(fp);return 0;
     }
-    partitions();overwrite();memset(disk,0,sizeof(disk));block_reset();
+    partitions();overwrite();metadata();memset(disk,0,sizeof(disk));block_reset();
     struct volume v={&dev,0,SECTORS};uint8_t out[16];
     calls=0;assert(volume_read(&v,510,out,4) && calls==2);assert(volume_read(&v,512,out,2) && calls==2);assert(!volume_read(&v,sizeof(disk)-1,out,2));
     disk[510]=0x55;disk[511]=0xaa;disk[450]=0xa5;w32(disk+454,32);w32(disk+458,100);block_reset();unsigned type;assert(mbr_volume(&dev,0,&v,&type) && type==0xa5 && v.first==32 && v.count==100);w32(disk+458,SECTORS);block_reset();assert(!mbr_volume(&dev,0,&v,&type));

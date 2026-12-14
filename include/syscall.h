@@ -31,6 +31,12 @@
 #define P9_SYS_POWER 26
 #define P9_SYS_SYNC 27
 #define P9_SYS_FSYNC 28
+#define P9_SYS_FSINFO 29
+#define P9_SYS_CHMOD 30
+#define P9_SYS_RENAME 31
+#define P9_SYS_FTRUNCATE 32
+#define P9_O_APPEND 8
+struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_block,first_inode;};
 #define P9_WNOHANG 1
 #define P9_PROC_MAX 8
 struct p9_procinfo {uint32_t pid,ppid,state;};

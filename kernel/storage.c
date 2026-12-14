@@ -30,6 +30,11 @@ void storage_probe(struct pmm *p) {
         /* only explicitly prepared, disposable qemu images may be written */
         struct fsnode marker;char magic[6];
         if(power_is_qemu() && type==FS_UFS1 && rootfs.vol.dev->write && rootfs.vol.dev->flush && fs_lookup(&rootfs,"/.p9-rw",&marker) && marker.size==6 && fs_read(&rootfs,&marker,0,magic,6) && magic[0]=='p' && magic[1]=='9' && magic[2]=='-' && magic[3]=='r' && magic[4]=='w' && magic[5]=='\n')rootfs.writable=1;
+        if(rootfs.writable && fs_lookup(&rootfs,"/.p9-meta",&marker) && marker.size==6 && fs_read(&rootfs,&marker,0,magic,6) && magic[0]=='m' && magic[1]=='e' && magic[2]=='t' && magic[3]=='a' && magic[4]=='1' && magic[5]=='\n') {
+            struct ufs_space space;
+            rootfs.metadata=ufs_audit(&rootfs,&space);
+            klog("ufs1: metadata audit %s",rootfs.metadata?"passed":"failed; metadata writes disabled");
+        }
         klog("root on %s%u (sector %q, %s)",i<2?"wd":"sd",i<2?(unsigned)i:(unsigned)i-2,rootfs.vol.first,rootfs.writable?"experimental overwrite":"read-only");
         klog("root file system type: %s",rootfs.type==FS_UFS1?"ufs1":"ext2");return;
     }

@@ -9,7 +9,7 @@ BUILD := build
 BUILD_DATE ?= $(shell date -u '+%a %b %d %H:%M:%S UTC %Y')
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-pic -fno-stack-protector -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Iinclude -DBUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
-OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/elf_user.o user/embed.o)
+OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
 $(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h
@@ -67,7 +67,7 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
 run: all rootfs
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
@@ -91,7 +91,7 @@ $(BUILD)/fb-test: tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c dr
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -DP9_FB_TEST -Iinclude tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c -o $@
 check: $(BUILD)/fb-test
 
-STORAGE_SRC = drivers/block/block.c drivers/block/partition.c fs/ufs/ufs1.c fs/ext2/ext2.c fs/vfs.c
+STORAGE_SRC = drivers/block/block.c drivers/block/partition.c fs/ufs/ufs1.c fs/ufs/meta.c fs/ext2/ext2.c fs/vfs.c
 $(BUILD)/storage-test: tests/storage.c $(STORAGE_SRC) include/storage.h include/term.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/storage.c $(STORAGE_SRC) -o $@
@@ -100,7 +100,7 @@ check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
 
-BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync
+BASE_COMMANDS = cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate
 ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
 $(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
@@ -115,7 +115,7 @@ root-tree: $(ROOT_COMMANDS) $(BUILD)/user/shell.elf $(BUILD)/root/sbin/init $(ad
 	printf 'hello\n' > $(BUILD)/root/hello
 	printf 'project9\n' > $(BUILD)/root/etc/hostname
 rootfs: root-tree
-	makefs -t ffs -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs.img $(BUILD)/root
+	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs.img $(BUILD)/root
 check: root-tree
 
 .PHONY: smoke-root smoke-ahci
@@ -186,7 +186,7 @@ rootfs-rw: root-tree
 	cp -a $(BUILD)/root $(BUILD)/root-rw
 	printf 'p9-rw\n' > $(BUILD)/root-rw/.p9-rw
 	printf 'hello\n' > $(BUILD)/root-rw/tmp/write-test
-	makefs -t ffs -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-rw.img $(BUILD)/root-rw
+	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-rw.img $(BUILD)/root-rw
 smoke-write: all rootfs-rw $(BUILD)/storage-test
 	P9_ROOT_IMAGE=$(BUILD)/rootfs-rw.img P9_WRITE_TEST=1 $(PYTHON) tests/smoke.py $(BUILD)/project9.img
 	$(BUILD)/storage-test $(BUILD)/rootfs-rw.img /tmp/write-test hXYZo
@@ -203,3 +203,29 @@ $(BUILD)/alloc-test: tests/alloc.c $(BUILD)/alloc-host.o
 check-alloc: $(BUILD)/alloc-test
 	$(BUILD)/alloc-test
 check: check-alloc
+
+$(BUILD)/root/usr/libexec/p9-metatest: tests/metaguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/metaguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/metaguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-metatest
+
+.PHONY: rootfs-meta smoke-meta smoke-meta-ahci run-meta
+rootfs-meta: root-tree
+	rm -rf $(BUILD)/root-rw
+	cp -a $(BUILD)/root $(BUILD)/root-rw
+	printf 'p9-rw\n' > $(BUILD)/root-rw/.p9-rw
+	printf 'meta1\n' > $(BUILD)/root-rw/.p9-meta
+	printf 'hello\n' > $(BUILD)/root-rw/tmp/write-test
+	printf 'hello\n' > $(BUILD)/root-rw/tmp/meta-file
+	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-rw.img $(BUILD)/root-rw
+smoke-meta smoke-meta-ahci: all rootfs-meta $(BUILD)/storage-test
+	$(BUILD)/storage-test --audit $(BUILD)/rootfs-rw.img > $(BUILD)/meta-before.txt
+	cat $(BUILD)/meta-before.txt
+	P9_AHCI=$(if $(filter smoke-meta-ahci,$@),1,0) P9_ROOT_IMAGE=$(BUILD)/rootfs-rw.img P9_WRITE_TEST=1 P9_META_TEST=1 $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+	$(BUILD)/storage-test --meta $(BUILD)/rootfs-rw.img
+	$(BUILD)/storage-test --audit $(BUILD)/rootfs-rw.img > $(BUILD)/meta-after.txt
+	cmp $(BUILD)/meta-before.txt $(BUILD)/meta-after.txt
+	@echo 'persistent allocation counts unchanged PASS'
+run-meta: all rootfs-meta
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-rw.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
