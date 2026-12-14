@@ -67,7 +67,7 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(BUILD)/root/usr/libexec/p9-platformtest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
 run: all rootfs
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
@@ -140,10 +140,10 @@ $(BUILD)/root/sbin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-$*.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
 
 AR := $(TOOLPREFIX)ar
-$(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/include/p9display.h lib/libc/include/sys/mman.h lib/libc/include/time.h include/display.h include/syscall.h
+$(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/include/p9display.h lib/libc/include/sys/mman.h lib/libc/include/time.h lib/libc/include/sys/socket.h lib/libc/include/poll.h lib/libc/include/sys/select.h include/display.h include/syscall.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Ilib/libc/include -c $< -o $@
-$(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h)
+$(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h lib/libc/include/sys/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $@
 $(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o)
@@ -278,3 +278,14 @@ $(BUILD)/root/bin/fbdemo: usr/bin/fbdemo/main.c $(BUILD)/root/usr/lib/libc.a $(B
 	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/fbdemo.o
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/fbdemo.o $(BUILD)/root/usr/lib/libc.a
 root-tree: $(BUILD)/root/bin/fbdemo
+
+$(BUILD)/root/usr/libexec/p9-platformtest: tests/platformguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/platformguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/platformguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-platformtest
+.PHONY: smoke-platform smoke-platform-ahci
+smoke-platform: all rootfs
+	P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img python3 tests/smoke.py $(BUILD)/project9.img
+smoke-platform-ahci: all rootfs
+	P9_PLATFORM_TEST=1 P9_AHCI=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img python3 tests/smoke.py $(BUILD)/project9.img

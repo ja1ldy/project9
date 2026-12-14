@@ -5,6 +5,9 @@
 #include "sys/mman.h"
 #include "time.h"
 #include <stdarg.h>
+#include "sys/socket.h"
+#include "poll.h"
+#include "sys/select.h"
 int errno;
 static long call(long n,long a,long b,long c) {
     __asm__ volatile("int $0x80":"+a"(n):"D"(a),"S"(b),"d"(c):"memory","cc");
@@ -61,3 +64,30 @@ int clock_gettime(clockid_t id,struct timespec *ts){
     ts->tv_sec=t/1000000000L;ts->tv_nsec=t%1000000000L;return 0;
 }
 int getpagesize(void){return 4096;}
+
+int mprotect(void *p,size_t n,int prot){return (int)call(P9_SYS_MPROTECT,PTR(p),(long)n,prot);}
+int socket(int d,int t,int p){return (int)call(P9_SYS_SOCKET,d,t,p);}
+int socketpair(int d,int t,int p,int f[2]){if(d!=AF_UNIX || t!=SOCK_STREAM || p){errno=EINVAL;return -1;}return (int)call(P9_SYS_SOCKETPAIR,PTR(f),0,0);}
+int bind(int fd,const struct sockaddr *a,socklen_t n){return (int)call(P9_SYS_BIND,fd,PTR(a),n);}
+int connect(int fd,const struct sockaddr *a,socklen_t n){return (int)call(P9_SYS_CONNECT,fd,PTR(a),n);}
+int listen(int fd,int n){return (int)call(P9_SYS_LISTEN,fd,n,0);}
+int accept(int fd,struct sockaddr *a,socklen_t *n){
+    if(a && !n){errno=EINVAL;return -1;}int r=(int)call(P9_SYS_ACCEPT,fd,0,0);if(r>=0 && n)*n=0;return r;
+}
+int fcntl(int fd,int cmd,...){int arg=0;if(cmd==F_SETFL){va_list ap;va_start(ap,cmd);arg=va_arg(ap,int);va_end(ap);}return (int)call(P9_SYS_FCNTL,fd,cmd,arg);}
+_Static_assert(sizeof(struct pollfd)==sizeof(struct p9_pollfd),"poll ABI");
+int poll(struct pollfd *p,nfds_t n,int t){return (int)call(P9_SYS_POLL,PTR(p),(long)n,t);}
+int select(int n,fd_set *r,fd_set *w,fd_set *e,struct timeval *t){
+    if(n<0 || n>FD_SETSIZE || (t && (t->tv_sec<0 || t->tv_sec>2147482 || t->tv_usec<0 || t->tv_usec>=1000000))){errno=EINVAL;return -1;}
+    struct pollfd f[FD_SETSIZE];unsigned nr=0;for(int i=0;i<n;++i){short events=(r && FD_ISSET(i,r)?POLLIN:0)|(w && FD_ISSET(i,w)?POLLOUT:0);if(events || (e && FD_ISSET(i,e)))f[nr++]=(struct pollfd){i,events,0};}
+    int ms=t?(int)(t->tv_sec*1000+(t->tv_usec+999)/1000):-1;
+    if(poll(f,nr,ms)<0)return -1;
+    for(unsigned i=0;i<nr;++i)if(f[i].revents&POLLNVAL){errno=EBADF;return -1;}
+    unsigned rb=0,wb=0;int count=0;for(unsigned i=0;i<nr;++i){unsigned bit=1u<<f[i].fd;
+        if((f[i].events&POLLIN) && (f[i].revents&(POLLIN|POLLHUP|POLLERR))){rb|=bit;++count;}
+        if((f[i].events&POLLOUT) && (f[i].revents&(POLLOUT|POLLERR))){wb|=bit;++count;}}
+    if(r)r->bits=rb;
+    if(w)w->bits=wb;
+    if(e)e->bits=0;
+    return count;
+}

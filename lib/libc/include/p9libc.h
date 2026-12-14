@@ -7,6 +7,11 @@ typedef int pid_t;
 typedef long ssize_t;
 typedef long off_t;
 extern int errno;
+#define EAGAIN 11
+#define EWOULDBLOCK EAGAIN
+#define EPIPE 32
+#define EADDRINUSE 98
+#define ECONNREFUSED 111
 #define EIO 5
 #define ENOMEM 12
 #define EACCES 13
@@ -24,6 +29,10 @@ struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
 #define O_CREAT 16
 #define O_TRUNC 32
 #define O_EXCL 64
+#define O_NONBLOCK 128
+#define F_GETFL 3
+#define F_SETFL 4
+int fcntl(int,int,...);
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2

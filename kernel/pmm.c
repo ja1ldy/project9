@@ -22,6 +22,7 @@ int pmm_init(struct pmm *p, const struct memory_range *map, size_t n, uint64_t l
     size_t m=0;
     int active=0;
     p->nfree=p->nallocated=0; p->total=p->available=0;
+    p->allocated=p->bootstrap; p->capacity=PMM_BOOT_ALLOCS;
     /* Reserve the entire bootstrap identity region, including mapping window. */
     if (n > P9_MAP_MAX || limit <= 0x200000 || (limit & (PAGE_SIZE-1))) return 0;
     edges[m++]=0x200000; edges[m++]=limit;
@@ -53,8 +54,13 @@ int pmm_init(struct pmm *p, const struct memory_range *map, size_t n, uint64_t l
     if (active && !add_run(p,run,limit)) return 0;
     return 1;
 }
+int pmm_expand(struct pmm *p,uint64_t *tracking,size_t cap) {
+    if(!tracking || p->allocated!=p->bootstrap || cap<=p->capacity || cap>PMM_MAX_ALLOCS) return 0;
+    for(size_t i=0;i<p->nallocated;++i)tracking[i]=p->allocated[i];
+    p->allocated=tracking;p->capacity=cap;return 1;
+}
 uint64_t pmm_alloc(struct pmm *p, uint64_t min, uint64_t limit) {
-    if (p->nallocated==PMM_MAX_ALLOCS || min>UINT64_MAX-(PAGE_SIZE-1)) return 0;
+    if (p->nallocated==p->capacity || min>UINT64_MAX-(PAGE_SIZE-1)) return 0;
     min=(min+PAGE_SIZE-1)&~(PAGE_SIZE-1);
     for (size_t i=0;i<p->nfree;++i) {
         struct phys_extent e=p->free[i];

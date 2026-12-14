@@ -9,5 +9,6 @@
 #define MAP_ANONYMOUS MAP_ANON
 #define MAP_FAILED ((void *)-1)
 void *mmap(void *,size_t,int,int,int,off_t);
+int mprotect(void *,size_t,int);
 int munmap(void *,size_t);
 #endif

@@ -20,10 +20,28 @@ static void pmm_tests(void) {
     a=pmm_alloc(&p,0x210000,0x211000);assert(a==0x210000);assert(pmm_free(&p,a));assert(p.nfree==3);
     assert(!pmm_alloc(&p,0x280000,0x282000));assert(!pmm_alloc(&p,0x500000,0x501000));
     assert(pmm_init(&p,map,6,UINT64_C(1)<<32));assert(p.available==total-0x10000);
-    uint64_t slots[PMM_MAX_ALLOCS];for(unsigned i=0;i<PMM_MAX_ALLOCS;++i) {slots[i]=pmm_alloc(&p,0,UINT64_MAX);assert(slots[i]);}
-    assert(!pmm_alloc(&p,0,UINT64_MAX));for(unsigned i=PMM_MAX_ALLOCS;i>0;--i)assert(pmm_free(&p,slots[i-1]));assert(p.available==total-0x10000);
+    uint64_t slots[PMM_BOOT_ALLOCS];for(unsigned i=0;i<PMM_BOOT_ALLOCS;++i) {slots[i]=pmm_alloc(&p,0,UINT64_MAX);assert(slots[i]);}
+    assert(!pmm_alloc(&p,0,UINT64_MAX));for(unsigned i=PMM_BOOT_ALLOCS;i>0;--i)assert(pmm_free(&p,slots[i-1]));assert(p.available==total-0x10000);
     map[0]=(struct memory_range){UINT64_MAX-1,3,1,1};assert(!pmm_init(&p,map,6,UINT64_C(1)<<40));
     puts("pmm: reservations, adjacent fragments, >4GiB, split/coalesce, double free, capacity, overflow PASS");
+}
+static void expanded_tracking(void) {
+    struct pmm p;struct memory_range m={0x200000,(PMM_MAX_ALLOCS+1ULL)*PAGE_SIZE,1,1};
+    static uint64_t tracking[PMM_MAX_ALLOCS];
+    assert(pmm_init(&p,&m,1,UINT64_C(1)<<36));
+    for(unsigned i=0;i<PMM_BOOT_ALLOCS;++i)assert(pmm_alloc(&p,0,UINT64_MAX)==m.base+i*PAGE_SIZE);
+    assert(!pmm_alloc(&p,0,UINT64_MAX));
+    assert(!pmm_expand(&p,0,PMM_MAX_ALLOCS));
+    assert(!pmm_expand(&p,tracking,PMM_BOOT_ALLOCS));
+    assert(pmm_expand(&p,tracking,PMM_MAX_ALLOCS));
+    assert(!pmm_expand(&p,tracking,PMM_MAX_ALLOCS));
+    for(unsigned i=PMM_BOOT_ALLOCS;i<PMM_MAX_ALLOCS;++i)assert(pmm_alloc(&p,0,UINT64_MAX)==m.base+i*PAGE_SIZE);
+    assert(!pmm_alloc(&p,0,UINT64_MAX));
+    assert(p.available==PAGE_SIZE);
+    for(unsigned i=PMM_MAX_ALLOCS;i>0;--i)assert(pmm_free(&p,m.base+(i-1)*PAGE_SIZE));
+    assert(p.available==m.length && p.nallocated==0 && p.nfree==1);
+    assert(!pmm_free(&p,m.base));
+    puts("pmm: tracking expansion, 16384 allocations and full release PASS");
 }
 static uint32_t rng=0x12345678;
 static uint32_t random32(void) {rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}
@@ -58,4 +76,4 @@ static void acpi_tests(void) {
     b[45]=7;checksum(b,sizeof(b));assert(!madt_parse(b,sizeof(b),&r));
     assert(!madt_parse(b,20,&r));puts("acpi: MADT checksum, xAPIC/x2APIC, I/O APIC, override, malformed record bounds PASS");
 }
-int main(void) {pmm_tests();allocator_stress();acpi_tests();return 0;}
+int main(void) {pmm_tests();expanded_tracking();allocator_stress();acpi_tests();return 0;}

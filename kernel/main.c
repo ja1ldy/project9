@@ -11,6 +11,23 @@ unsigned cpu_phys_bits(void) {
     return 36;
 }
 static struct pmm allocator;
+/* permanent supervisor-only tracking storage, adjacent to the user workspace */
+#define TRACK_VA (VM_BASE+UINT64_C(0x4100000))
+#define TRACK_PAGES (PMM_MAX_ALLOCS*sizeof(uint64_t)/PAGE_SIZE)
+_Static_assert(PMM_MAX_ALLOCS*sizeof(uint64_t)%PAGE_SIZE==0,"tracking alignment");
+static int expand_allocator(void) {
+    unsigned n=0;
+    for(;n<TRACK_PAGES;++n){
+        uint64_t pa=pmm_alloc(&allocator,0,UINT64_MAX);
+        if(!pa)break;
+        if(!vm_map(TRACK_VA+n*PAGE_SIZE,pa,VM_WRITE)){pmm_free(&allocator,pa);break;}
+    }
+    if(n==TRACK_PAGES && pmm_expand(&allocator,(void *)(uintptr_t)TRACK_VA,PMM_MAX_ALLOCS))return 1;
+    while(n){uint64_t va=TRACK_VA+--n*PAGE_SIZE,pa;
+        if(!vm_lookup(va,&pa,0)||!vm_unmap(va)||!pmm_free(&allocator,pa))halt();
+    }
+    return 0;
+}
 static void cpu_probe(void) {
     uint32_t r[4]; char vendor[13], brand[49];
     cpuid(0, 0, r);
@@ -57,7 +74,7 @@ void kernel_main(const struct boot_info *info) {
         if(safe) fb_ok=fb_attach(&fb);
     }
     clock_init(info->flags);
-    klog("Project9/amd64 0.10d (GENERIC) #15: " BUILD_DATE);
+    klog("Project9/amd64 0.11a.1 (GENERIC) #17: " BUILD_DATE);
 
     klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
         info->count, info->incomplete ? ", incomplete" : "");
@@ -84,6 +101,8 @@ void kernel_main(const struct boot_info *info) {
     page=pmm_alloc(&allocator,0,UINT64_MAX);
     if(!page || !vm_dynamic_test(page) || !pmm_free(&allocator,page)) {klog("vmm: dynamic map self-test failed");halt();}
     klog("vmm: dynamic map, protect, lookup and unmap passed (%u tables)",vm_tables_used());
+    if(!expand_allocator()){klog("pmm: tracking expansion failed");halt();}
+    klog("pmm: tracking expanded to %u pages",(unsigned)allocator.capacity);
     acpi_probe();
     pci_probe();
     irq_init();
@@ -103,9 +122,11 @@ void kernel_main(const struct boot_info *info) {
     klog("cpu: %u processors online (APs idle; BSP scheduler)",online);
     klog("boot device: BIOS drive 0x%x", info->drive);
     klog("boot mode: %s", info->mode ? "single user requested" : "normal");
+    if(!user_workspace_init(&allocator)){klog("user: workspace allocation failed");halt();}
     if(!user_test(&allocator,info->flags)) {klog("user: ring 3 self-test failed");halt();}
     storage_probe(&allocator);
     if(!user_shell(&allocator,info->flags,info->mode)) {klog("user: shell failed");halt();}
+    user_workspace_free(&allocator);
     klog("kernel halted");
     halt();
 }

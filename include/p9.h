@@ -43,15 +43,19 @@ uint64_t memory_usable(const struct memory_range *, size_t);
 _Noreturn void halt(void);
 #define PAGE_SIZE UINT64_C(4096)
 #define PMM_MAX_EXTENTS (P9_MAP_MAX*2+2)
-#define PMM_MAX_ALLOCS 256
+#define PMM_BOOT_ALLOCS 256u
+#define PMM_MAX_ALLOCS 16384u
 struct phys_extent { uint64_t start, end; };
 struct pmm {
     struct phys_extent free[PMM_MAX_EXTENTS];
-    uint64_t allocated[PMM_MAX_ALLOCS];
+    uint64_t bootstrap[PMM_BOOT_ALLOCS];
+    uint64_t *allocated;
+    size_t capacity;
     size_t nfree, nallocated;
     uint64_t total, available;
 };
 int pmm_init(struct pmm *, const struct memory_range *, size_t, uint64_t);
+int pmm_expand(struct pmm *, uint64_t *, size_t);
 uint64_t pmm_alloc(struct pmm *, uint64_t, uint64_t);
 int pmm_free(struct pmm *, uint64_t);
 void vm_init(uint32_t, unsigned);
@@ -106,6 +110,8 @@ void tss_ap_init(unsigned, uint64_t, uint64_t, uint64_t);
 int thread_test(void);
 void tss_set_rsp0(uint64_t);
 void console_write(const char *, size_t);
+int user_workspace_init(struct pmm *);
+void user_workspace_free(struct pmm *);
 int user_test(struct pmm *, uint32_t);
 int user_shell(struct pmm *,uint32_t,uint32_t);
 int console_getchar(void);

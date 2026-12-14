@@ -46,7 +46,23 @@
 #define P9_SYS_MAP 41
 #define P9_SYS_UNMAP 42
 #define P9_SYS_STAT 43
+#define P9_SYS_SOCKET 44
+#define P9_SYS_BIND 45
+#define P9_SYS_LISTEN 46
+#define P9_SYS_CONNECT 47
+#define P9_SYS_ACCEPT 48
+#define P9_SYS_SOCKETPAIR 49
+#define P9_SYS_POLL 50
+#define P9_SYS_FCNTL 51
+#define P9_SYS_MPROTECT 52
+#define P9_O_NONBLOCK 128
 #define P9_O_APPEND 8
+#define P9_POLLIN 1
+#define P9_POLLOUT 4
+#define P9_POLLERR 8
+#define P9_POLLHUP 16
+#define P9_POLLNVAL 32
+struct p9_pollfd {int32_t fd;int16_t events,revents;};
 #define P9_O_CREAT 16
 #define P9_O_TRUNC 32
 #define P9_O_EXCL 64
