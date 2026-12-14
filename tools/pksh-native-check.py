@@ -4,6 +4,7 @@
 import pathlib, shutil, subprocess, sys
 cc=sys.argv[1]; build=pathlib.Path(sys.argv[2]).resolve()
 source=pathlib.Path('usr/bin/pksh').resolve(); work=build/'pksh-native'; work.mkdir(parents=True,exist_ok=True)
+(work/'ksh').unlink(missing_ok=True)
 shutil.copyfile(source/'pconfig.project9.h',work/'pconfig.h')
 inc=subprocess.check_output([cc,'-print-file-name=include'],text=True).strip()
 flags=['-std=gnu11','-m64','-O2','-ffreestanding','-fno-pie','-fno-pic','-fno-stack-protector','-mno-red-zone','-nostdinc','-isystem',inc,'-I'+str(build/'root/usr/include'),'-I'+str(work),'-I'+str(source),'-U__linux__','-U__linux','-Ulinux','-D__project9__','-DEMACS','-DVI','-Werror=implicit-function-declaration','-Werror=incompatible-pointer-types']

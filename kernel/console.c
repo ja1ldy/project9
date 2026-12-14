@@ -119,7 +119,7 @@ void klog(const char *fmt, ...) {
 void console_write(const char *s,size_t n) {
     for(size_t i=0;i<n;++i) {
         unsigned char c=(unsigned char)s[i];
-        put(c==8 || c==10 || c==13 || c==27 || (c>=32 && c<127)?(char)c: (c==9?' ':'?'));
+        put(term_console_byte(c));
     }
 }
 

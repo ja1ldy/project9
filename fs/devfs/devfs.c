@@ -5,7 +5,8 @@ unsigned devfs_lookup(const char *path) {
     if(same(path,"/dev"))return DEV_DIR;
     if(same(path,"/dev/null"))return DEV_NULL_NODE;
     if(same(path,"/dev/zero"))return DEV_ZERO_NODE;
-    if(same(path,"/dev/tty")||same(path,"/dev/console"))return DEV_CONSOLE_NODE;
+    if(same(path,"/dev/console"))return DEV_CONSOLE_NODE;
+    if(same(path,"/dev/tty"))return DEV_TTY_NODE;
     return DEV_NONE;
 }
 int devfs_next(uint64_t *offset,struct fsdent *dent) {

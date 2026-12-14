@@ -64,6 +64,22 @@ static void common(unsigned type) {
     assert(fs_lookup(&f,"/hello",&n));n.ptr[0]=SECTORS;assert(!fs_read(&f,&n,0,buf,1));
     assert(fs_lookup(&f,"/",&n));w16(disk+(uint64_t)n.ptr[0]*f.frag+4,0);block_reset();off=0;assert(fs_next(&f,&n,&off,&d)==-1);
 }
+static void links(void){
+    struct volume v={&dev,0,SECTORS};struct filesystem f;struct fsnode n;char b[256];
+    make_ufs();uint8_t *in=disk+32*512,*d=disk+40*512;
+    w32(in+3*128+112,42);w32(in+3*128+116,7);w32(in+3*128+24,1700000000);w32(in+3*128+28,123);
+    ufs_node(in+5*128,FS_LNK|0777,5,0);memcpy(in+5*128+40,"hello",5);
+    ufs_node(in+6*128,FS_LNK|0777,5,0);memcpy(in+6*128+40,"/loop",5);
+    ufs_node(in+7*128,FS_LNK|0777,1,0);memcpy(in+7*128+40,"/",1);
+    dir(d+40,4,16,"large",1);dir(d+56,5,16,"link",1);dir(d+72,6,16,"loop",1);dir(d+88,7,424,"dir",1);block_reset();
+    assert(fs_mount(&f,&v));assert(fs_resolve(&f,"/link",&n,0)&&(n.mode&FS_TYPE)==FS_LNK&&fs_readlink(&f,&n,b,sizeof(b))==5&&!memcmp(b,"hello",5));
+    assert(fs_resolve(&f,"/link",&n,1)&&n.ino==3&&n.uid==42&&n.gid==7&&n.mtime==1700000000&&n.mnsec==123);
+    assert(fs_resolve(&f,"/dir/hello",&n,1)&&n.ino==3&&!fs_resolve(&f,"/loop",&n,1)&&!fs_resolve(&f,"/link/",&n,1));
+    assert(!fs_lookup(&f,"/dir/hello",&n)); /* no following in write-side resolver */
+    make_ext();in=disk+5120;d=disk+12288;ext_node(in+384,FS_LNK|0777,6,0);memcpy(in+384+40,"/hello",6);dir(d+24,3,16,"hello",0);dir(d+40,4,984,"link",0);block_reset();
+    assert(fs_mount(&f,&v)&&fs_resolve(&f,"/link",&n,1)&&n.ino==3);assert(fs_resolve(&f,"/link",&n,0)&&fs_readlink(&f,&n,b,6)==6&&!memcmp(b,"/hello",6));
+    puts("storage: UFS1/ext2 link metadata, bounded resolution and loop rejection PASS");
+}
 static void overwrite(void) {
     make_ufs();struct volume v={&dev,0,SECTORS};struct filesystem f;struct fsnode n;char b[8];
     assert(ufs_mount(&f,&v) && fs_lookup(&f,"/hello",&n));
@@ -154,7 +170,7 @@ int main(int argc,char **argv) {
         if(argc==4){assert(strlen(argv[3])==5 && !memcmp(text,argv[3],5) && text[5]=='\n');puts("persistent disk contents PASS");}else assert(!memcmp(text,"hello\n",6));
         printf("external %s image: mount and /hello read PASS\n",f.type==FS_UFS1?"ufs1":"ext2");fclose(fp);return 0;
     }
-    partitions();overwrite();metadata();memset(disk,0,sizeof(disk));block_reset();
+    partitions();links();overwrite();metadata();memset(disk,0,sizeof(disk));block_reset();
     struct volume v={&dev,0,SECTORS};uint8_t out[16];
     calls=0;assert(volume_read(&v,510,out,4) && calls==2);assert(volume_read(&v,512,out,2) && calls==2);assert(!volume_read(&v,sizeof(disk)-1,out,2));
     disk[510]=0x55;disk[511]=0xaa;disk[450]=0xa5;w32(disk+454,32);w32(disk+458,100);block_reset();unsigned type;assert(mbr_volume(&dev,0,&v,&type) && type==0xa5 && v.first==32 && v.count==100);w32(disk+458,SECTORS);block_reset();assert(!mbr_volume(&dev,0,&v,&type));

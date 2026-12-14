@@ -25,6 +25,7 @@ unsigned bsd_partitions(const struct volume *,struct volume *,unsigned);
 #define FS_EXT2 2u
 #define FS_REG 0100000u
 #define FS_DIR 0040000u
+#define FS_LNK 0120000u
 #define FS_TYPE 0170000u
 struct filesystem {
     struct volume vol;
@@ -33,7 +34,7 @@ struct filesystem {
     uint32_t inode_size,first_data;
     uint64_t blocks;
 };
-struct fsnode {uint64_t size;uint32_t mode,ino,ptr[15];};
+struct fsnode {uint64_t size;uint32_t mode,ino,ptr[15]; uint32_t uid,gid,nlink,blocks; int64_t atime,mtime,ctime; uint32_t ansec,mnsec,cnsec;};
 struct fsdent {uint32_t ino;char name[256];};
 int ufs_mount(struct filesystem *,const struct volume *);
 struct ufs_space {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_block,first_inode;};
@@ -60,6 +61,8 @@ int fs_inode(const struct filesystem *,uint32_t,struct fsnode *);
 int fs_read(const struct filesystem *,const struct fsnode *,uint64_t,void *,size_t);
 int fs_write(const struct filesystem *,const struct fsnode *,uint64_t,const void *,size_t);
 int fs_next(const struct filesystem *,const struct fsnode *,uint64_t *,struct fsdent *);
+int fs_readlink(const struct filesystem *,const struct fsnode *,char *,size_t);
+int fs_resolve(const struct filesystem *,const char *,struct fsnode *,int);
 int fs_lookup(const struct filesystem *,const char *,struct fsnode *);
 struct pmm;
 void storage_probe(struct pmm *);

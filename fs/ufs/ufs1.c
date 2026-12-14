@@ -24,7 +24,9 @@ int ufs_inode_offset(const struct filesystem *f,uint32_t ino,uint64_t *result) {
 int ufs_inode(const struct filesystem *f,uint32_t ino,struct fsnode *n) {
     uint64_t off;uint8_t b[128];
     if(!ufs_inode_offset(f,ino,&off) || !volume_read(&f->vol,off,b,sizeof(b)))return 0;
-    n->mode=disk16(b);n->size=disk64(b+8);n->ino=ino;
+    *n=(struct fsnode){0};n->mode=disk16(b);n->size=disk64(b+8);n->ino=ino;
+    n->nlink=disk16(b+2);n->uid=disk32(b+112);n->gid=disk32(b+116);n->blocks=disk32(b+104);
+    n->atime=(int32_t)disk32(b+16);n->ansec=disk32(b+20);n->mtime=(int32_t)disk32(b+24);n->mnsec=disk32(b+28);n->ctime=(int32_t)disk32(b+32);n->cnsec=disk32(b+36);
     if(!disk16(b+2) || !(n->mode&FS_TYPE)) return 0;
     for(unsigned i=0;i<15;++i) n->ptr[i]=disk32(b+40+4*i);
     return 1;

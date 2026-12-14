@@ -38,6 +38,7 @@ int shell_main(void){
     /* child creates a session and acquires its PTY, then receives window and tty signals */
     int m,s,ready[2];CHECK(openpty(&m,&s,0,0,0)==0 && pipe(ready)==0);
     p=fork();CHECK(p>=0);if(!p){close(m);close(ready[0]);if(setsid()!=getpid()||ioctl(s,TIOCSCTTY,0)<0||tcgetpgrp(s)!=getpid()||tcsetpgrp(s,getpid())<0)_exit(3);
+        int ctty=open("/dev/tty",O_RDWR);if(ctty<0||tcgetpgrp(ctty)!=getpid()||close(ctty)<0)_exit(8);
         struct termios t;if(tcgetattr(s,&t)<0)_exit(4);t.c_lflag|=ISIG;if(tcsetattr(s,TCSANOW,&t)<0)_exit(5);
         if(signal(SIGWINCH,win_handler)==SIG_ERR||signal(SIGINT,handler)==SIG_ERR)_exit(6);
         seen=0;if(write(ready[1],"r",1)!=1)_exit(7);

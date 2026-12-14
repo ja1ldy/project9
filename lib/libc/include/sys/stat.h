@@ -2,6 +2,7 @@
 #ifndef P9_SYS_STAT_H
 #define P9_SYS_STAT_H
 #include <p9libc.h>
+mode_t umask(mode_t);
 #define S_IFMT 0170000u
 #define S_IFREG 0100000u
 #define S_IFDIR 0040000u

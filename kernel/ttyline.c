@@ -6,7 +6,7 @@ void tty_init(struct ttyline *t,int canonical){
     t->win=(struct winsize){25,80,0,0};
 }
 int tty_set(struct ttyline *t,const struct termios *a,int flush){
-    if((a->c_iflag&~ICRNL)||(a->c_oflag&~(OPOST|ONLCR))||(a->c_cflag&~(CREAD|CS8))||(a->c_lflag&~(ICANON|ECHO|ECHOE|ISIG))||a->c_cc[VMIN]>1||a->c_cc[VTIME])return 0;
+    if((a->c_iflag&~(ICRNL|INLCR))||(a->c_oflag&~(OPOST|ONLCR))||(a->c_cflag&~(CREAD|CS8))||(a->c_lflag&~(ICANON|ECHO|ECHOE|ISIG))||a->c_cc[VMIN]>1||a->c_cc[VTIME])return 0;
     if(!flush && ((a->c_lflag^t->attr.c_lflag)&ICANON) && (t->used||t->count||t->eof))return 0;
     if(flush)tty_flush(t);
     t->attr=*a;return 1;
@@ -15,6 +15,7 @@ static void push(struct ttyline *t,uint8_t c,int end){unsigned i=(t->head+t->cou
 int tty_input(struct ttyline *t,uint8_t c,uint8_t echo[3],unsigned *n){
     *n=0;if(t->eof)return 0;
     if(c=='\r' && (t->attr.c_iflag&ICRNL))c='\n';
+    else if(c=='\n'&&(t->attr.c_iflag&INLCR))c='\r';
     unsigned flags=t->attr.c_lflag;
     if(!(flags&ICANON)){if(t->count==TTY_CAP)return 0;push(t,c,0);}
     else if(c==t->attr.c_cc[VERASE] || c==8){if(t->used){--t->used;if((flags&(ECHO|ECHOE))==(ECHO|ECHOE)){echo[0]=8;echo[1]=' ';echo[2]=8;*n=3;}}return 1;}

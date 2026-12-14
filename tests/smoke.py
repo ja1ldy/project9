@@ -35,7 +35,7 @@ def send(line):
     return start
 try:
     await_marker(b'# ')
-    assert b'Project9/amd64 0.11c\r\n# ' in output
+    assert b'Project9/amd64 0.11d.1\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
@@ -55,6 +55,21 @@ try:
         if os.environ.get("P9_SIGNAL_TEST")=="1":
             start=send(b'/usr/libexec/p9-signaltest\r');await_marker(b'signalguest: handlers masks child events stop continue PTY foreground and signals PASS',start,timeout=180);await_marker(b'# ',start)
             start=send(b'/usr/libexec/p9-compattest check\r');await_marker(b'compatguest: native crt environment strings getopt dirent setjmp libm PASS',start,timeout=120);await_marker(b'# ',start)
+        if os.environ.get("P9_PKSH_TEST")=="1":
+            start=send(b'/usr/libexec/p9-applicationtest\r');await_marker(b'applicationguest: accounts stat links streams RTC locks resource and X transport PASS',start,timeout=180);await_marker(b'# ',start)
+            start=send(b'/usr/libexec/p9-pkshtest\r');await_marker(b'pkshguest: native ksh arithmetic functions substitutions pipelines and status PASS',start,timeout=180);await_marker(b'# ',start)
+            start=send(b'ksh -i -o emacs\r');await_marker(b'# ',start)
+            start=send(b'\x08\x7f\x1b[A\x1b[B\x1b[D\x1b[C')
+            send(b'print -r -- p9-bell-ok\r');await_marker(b'\np9-bell-ok\r',start)
+            after=output.index(b'\np9-bell-ok\r',start);await_marker(b'# ',after)
+            assert b'\x07' in output[start:after], 'expected terminal bell'
+            assert b'?' not in output[start:after], 'bell printed as a question mark'
+            start=send(b'\x1b[A\r');await_marker(b'\np9-bell-ok\r',start)
+            await_marker(b'# ',output.index(b'\np9-bell-ok\r',start))
+            start=send(b'print -r -- p9-edit-ox\x08k\r');await_marker(b'\np9-edit-ok\r',start)
+            await_marker(b'# ',output.index(b'\np9-edit-ok\r',start))
+            start=send(b'exit\r');await_marker(b'# ',start)
+            print('pksh: terminal bell, history and backspace PASS')
         if os.environ.get("P9_DISPLAY_TEST")=="1":
             start=send(b'stat /hello\r');await_marker(b'/hello: size 6 inode ',start);await_marker(b'# ',start)
             start=send(b'ls -l /hello\r');await_marker(b' 6 /hello\r\n',start);await_marker(b'# ',start)
@@ -73,8 +88,8 @@ try:
                 for line,marker in ((b'/usr/libexec/p9-fsalloctest\r',b'fsallocguest: create truncate mkdir unlink rmdir and open flags PASS'),(b'mkdir /tmp/demo\r',b'\r\n# '),(b'echo project9 > /tmp/demo/hello.txt\r',b'\r\n# '),(b'cat /tmp/demo/hello.txt\r',b'\r\nproject9\r\n'),(b'cp /tmp/demo/hello.txt /tmp/demo/copy.txt\r',b'\r\n# '),(b'cat /tmp/demo/copy.txt\r',b'\r\nproject9\r\n'),(b'rm /tmp/demo/copy.txt\r',b'\r\n# '),(b'touch /tmp/demo/empty\r',b'\r\n# '),(b'sync\r',b'\r\n# ')):
                     start=send(line);await_marker(marker,start,timeout=120);await_marker(b'# ',start)
         else: assert b'read-only)' in output
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.11c\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.11c\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.11d.1\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.11d.1\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

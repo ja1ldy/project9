@@ -730,6 +730,9 @@ history_open(void)
 
 	if ((fd = open(hname, O_RDWR | O_CREAT | O_EXLOCK, 0600)) == -1)
 		return NULL;
+	#ifdef __project9__
+	if (flock(fd, LOCK_EX) == -1) { close(fd); return NULL; }
+#endif
 	if (fstat(fd, &sb) == -1 || sb.st_uid != getuid()) {
 		close(fd);
 		return NULL;

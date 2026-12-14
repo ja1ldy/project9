@@ -25,6 +25,7 @@ size_t strlcat(char *,const char *,size_t);
 char *strdup(const char *);
 char *strndup(const char *,size_t);
 char *strerror(int);
+char *strtok_r(char *restrict,const char *restrict,char **restrict);
 char *strncat(char *restrict,const char *restrict,size_t);
 char *strsignal(int);
 int strcasecmp(const char *,const char *);

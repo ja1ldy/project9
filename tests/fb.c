@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
 #include "fb.h"
+#include "term.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +9,7 @@
 #define PITCH32 2576u
 _Alignas(4) uint8_t fb_test_pixels[PITCH32*400+16];
 static unsigned mapped,fail_at;
+static uint8_t before[sizeof fb_test_pixels];
 int vm_map(uint64_t va,uint64_t pa,unsigned flags) {
     assert(va==VM_BASE+0x1000000+(uint64_t)mapped*PAGE_SIZE);
     assert(pa==0xe0000000+(uint64_t)mapped*PAGE_SIZE);
@@ -29,6 +31,15 @@ int main(void) {
     fail_at=~0u;memset(fb_test_pixels,0xa5,sizeof fb_test_pixels);
     assert(fb_attach(&m) && fb_active() && mapped==(m.bytes+4095)/4096);
     assert(ink(0,0)==200);
+    /* pksh rings BEL at empty-line and history boundaries. */
+    assert(term_console_byte(7)==7 && term_console_byte('?')=='?');
+    memcpy(before,fb_test_pixels,sizeof before);
+    for(unsigned i=0;i<32;++i)fb_put(term_console_byte(7));
+    assert(!memcmp(before,fb_test_pixels,sizeof before));
+    /* a bell embedded in a CSI must not reset the parser */
+    struct term t={0};assert(term_byte(&t,27)==1 && term_byte(&t,'[')==1);
+    assert(term_byte(&t,'2')==1 && term_byte(&t,7)==1 && term_byte(&t,'C')==2 && t.a==2);
+
     fb_put('A');unsigned a=ink(0,0);assert(a>0 && a<200 && ink(1,0)==200);
     fb_put('\b');assert(ink(0,0)==200-a && ink(1,0)==0);
     fb_put('A');assert(ink(0,0)==a && ink(1,0)==200);
@@ -46,6 +57,8 @@ int main(void) {
     assert(ink(0,18)>20 && ink(63,18)>20 && ink(0,19)>20);
     fb_put('\n');
     for(unsigned i=0;i<64;++i)fb_put('A');
+    memcpy(before,fb_test_pixels,sizeof before);fb_put(term_console_byte(7));
+    assert(!memcmp(before,fb_test_pixels,sizeof before));
     fb_put('B'); /* implicit wrap */
     assert(ink(0,18)>20 && ink(63,18)>20 && ink(0,19)>20);
     /* CSI clear, position, relative movement and erase */
@@ -70,6 +83,8 @@ int main(void) {
     /* Reset the fake mapping counter to simulate a new boot. */
     mapped=0;memset(fb_test_pixels,0xa5,sizeof fb_test_pixels);
     assert(fb_attach(&m));fb_put('A');
+    memcpy(before,fb_test_pixels,sizeof before);fb_put(term_console_byte(7));
+    assert(!memcmp(before,fb_test_pixels,sizeof before));
     unsigned colored=0;
     for(unsigned y=0;y<400;++y) {
         for(unsigned x=0;x<640;++x) {
@@ -88,5 +103,5 @@ int main(void) {
     for(unsigned i=PITCH32*400;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
     assert(fb_claim(7) && fb_span(7,0,rgb,2));assert(fb_test_pixels[0]==0x12 && fb_test_pixels[1]==0x34 && fb_test_pixels[2]==0x56 && fb_test_pixels[3]==0);
     assert(fb_release(7));
-    puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling and pitch bounds PASS");
+    puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling, silent BEL and pitch bounds PASS");
 }

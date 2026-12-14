@@ -67,6 +67,7 @@ void irq_init(void);
 int timer_test(void);
 uint64_t timer_ticks(void);
 uint64_t clock_ns(void);
+uint64_t rtc_epoch(void);
 unsigned cpu_phys_bits(void);
 void acpi_probe(void);
 int acpi_checksum(const void *, size_t);

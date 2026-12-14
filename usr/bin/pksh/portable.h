@@ -39,6 +39,8 @@
 
 #include "pconfig.h"
 #ifdef __project9__
+#include <sys/file.h>
+#include <grp.h>
 #include <signal.h>
 #endif
 

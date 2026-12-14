@@ -20,5 +20,6 @@ _Noreturn void exit(int);
 #define EXIT_FAILURE 1
 void qsort(void *,size_t,size_t,int (*)(const void *,const void *));
 #define RAND_MAX 2147483647
+int mkstemp(char *);
 int rand(void);void srand(unsigned);
 #endif

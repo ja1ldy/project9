@@ -9,7 +9,7 @@ BUILD := build
 BUILD_DATE ?= $(shell date -u '+%a %b %d %H:%M:%S UTC %Y')
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-pic -fno-stack-protector -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Iinclude -DBUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
-OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
+OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/rtc.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
 $(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/display.h include/input.h include/p9tty.h include/ttyline.h include/p9signal.h
@@ -67,7 +67,7 @@ check: all $(BUILD)/shell-test $(BUILD)/elf-test $(BUILD)/memory-test $(BUILD)/c
 	$(BUILD)/core-test
 	$(BUILD)/m2b-test
 	NM=$(NM) $(PYTHON) tests/layout.py $(BUILD)
-	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(BUILD)/root/usr/libexec/p9-platformtest $(BUILD)/root/usr/libexec/p9-terminaltest $(BUILD)/root/usr/libexec/p9-signaltest $(BUILD)/root/usr/libexec/p9-compattest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
+	@for f in $(ROOT_COMMANDS) $(BUILD)/root/usr/libexec/p9-fdtest $(BUILD)/root/usr/libexec/p9-proctest $(BUILD)/root/usr/libexec/p9-libctest $(BUILD)/root/usr/libexec/p9-writetest $(BUILD)/root/usr/libexec/p9-metatest $(BUILD)/root/usr/libexec/p9-fsalloctest $(BUILD)/root/usr/libexec/p9-platformtest $(BUILD)/root/usr/libexec/p9-terminaltest $(BUILD)/root/usr/libexec/p9-signaltest $(BUILD)/root/usr/libexec/p9-compattest $(BUILD)/root/usr/libexec/p9-applicationtest $(BUILD)/root/usr/libexec/p9-pkshtest $(addprefix $(BUILD)/root/sbin/,init halt reboot poweroff shutdown); do $(BUILD)/elf-test $$f || exit 1; done
 run: all rootfs
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 smoke: all
@@ -114,6 +114,9 @@ root-tree: $(ROOT_COMMANDS) $(BUILD)/user/shell.elf $(BUILD)/root/sbin/init $(ad
 	chmod 1777 $(BUILD)/root/tmp
 	printf 'hello\n' > $(BUILD)/root/hello
 	printf 'project9\n' > $(BUILD)/root/etc/hostname
+	printf 'root:*:0:0:root:/root:/bin/ksh\n' > $(BUILD)/root/etc/passwd
+	printf 'wheel:*:0:root\n' > $(BUILD)/root/etc/group
+	ln -sfn hello $(BUILD)/root/hello-link
 rootfs: root-tree
 	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs.img $(BUILD)/root
 check: root-tree
@@ -146,7 +149,7 @@ $(BUILD)/lib/libc.o: lib/libc/syscalls.c lib/libc/include/p9libc.h lib/libc/incl
 $(BUILD)/lib/%.o: lib/libc/%.c $(wildcard lib/libc/include/*.h lib/libc/include/sys/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $@
-$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o ctype.o convert.o env.o dirent.o getopt.o setjmp.o format.o misc.o path.o)
+$(BUILD)/root/usr/lib/libc.a: $(BUILD)/lib/libc.o $(addprefix $(BUILD)/lib/,alloc.o string.o stdio.o ctype.o convert.o env.o dirent.o getopt.o setjmp.o format.o misc.o path.o accounts.o resource.o streams.o vector.o calendar.o)
 	@mkdir -p $(@D)
 	$(AR) rcs $@ $^
 $(BUILD)/root/usr/libexec/p9-proctest: tests/procguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
@@ -366,3 +369,35 @@ check-pksh-native: root-tree
 $(BUILD)/format-test: tests/format.c lib/libc/format.c lib/libc/string.c
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -Derrno=p9_errno -Dsnprintf=p9_snprintf -Dvsnprintf=p9_vsnprintf -Dprintf=p9_printf -Dvprintf=p9_vprintf -Ilib/libc/include $^ -o $@
+
+$(BUILD)/root/usr/libexec/p9-applicationtest: tests/applicationguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/applicationguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/applicationguest.o $(BUILD)/root/usr/lib/libc.a
+$(BUILD)/root/usr/libexec/p9-pkshtest: tests/pkshguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/pkshguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/pkshguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-applicationtest $(BUILD)/root/usr/libexec/p9-pkshtest
+.PHONY: native-pksh rootfs-pksh smoke-pksh smoke-pksh-ahci run-pksh
+native-pksh: check-pksh-native $(BUILD)/elf-test
+	$(OBJCOPY) --strip-all $(BUILD)/pksh-native/ksh $(BUILD)/root/bin/ksh
+	chmod 755 $(BUILD)/root/bin/ksh
+	$(BUILD)/elf-test $(BUILD)/root/bin/ksh
+	cp tests/pksh-test.ksh $(BUILD)/root/etc/pksh-test.ksh
+rootfs-pksh: native-pksh
+	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-pksh.img $(BUILD)/root
+smoke-pksh: all rootfs-pksh
+	P9_PKSH_TEST=1 P9_SIGNAL_TEST=1 P9_TERMINAL_TEST=1 P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-pksh.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+smoke-pksh-ahci: all rootfs-pksh
+	P9_AHCI=1 P9_PKSH_TEST=1 P9_SIGNAL_TEST=1 P9_TERMINAL_TEST=1 P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-pksh.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+run-pksh: all rootfs-pksh
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-pksh.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
+
+$(BUILD)/calendar-test: tests/calendar.c lib/libc/calendar.c
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -Derrno=p9_errno -Dgmtime=p9_gmtime -Dgmtime_r=p9_gmtime_r -Dlocaltime=p9_localtime -Dlocaltime_r=p9_localtime_r -Dstrftime=p9_strftime -Dsleep=p9_sleep -Ilib/libc/include $^ -o $@
+.PHONY: check-calendar
+check-calendar: $(BUILD)/calendar-test
+	$(BUILD)/calendar-test
+check: check-calendar

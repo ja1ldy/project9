@@ -21,7 +21,7 @@ static int data_pointer(const struct filesystem *f,const struct fsnode *n,uint64
     return 1;
 }
 int fs_read(const struct filesystem *f,const struct fsnode *n,uint64_t off,void *buf,size_t len) {
-    if(!f->type || off>n->size || len>n->size-off || ((n->mode&FS_TYPE)!=FS_REG && (n->mode&FS_TYPE)!=FS_DIR)) return 0;
+    if(((n->mode&FS_TYPE)==FS_LNK&&!n->blocks)||!f->type || off>n->size || len>n->size-off || ((n->mode&FS_TYPE)!=FS_REG && (n->mode&FS_TYPE)!=FS_DIR && (n->mode&FS_TYPE)!=FS_LNK)) return 0;
     uint8_t *dst=buf;
     while(len) {
         uint64_t lbn=off/f->block;size_t pos=off%f->block,take=f->block-pos;if(take>len) take=len;
@@ -38,6 +38,15 @@ int fs_read(const struct filesystem *f,const struct fsnode *n,uint64_t off,void 
         dst+=take;off+=take;len-=take;
     }
     return 1;
+}
+/* Inline links use the on-disk direct/indirect pointer area as bytes. */
+int fs_readlink(const struct filesystem *f,const struct fsnode *n,char *out,size_t cap){
+    if((n->mode&FS_TYPE)!=FS_LNK || !n->size || n->size>255 || cap<n->size)return 0;
+    if(!n->blocks){if(n->size>sizeof(n->ptr))return 0;
+        for(size_t i=0;i<n->size;++i)out[i]=(char)(n->ptr[i/4]>>(8*(i%4)));}
+    else if(!fs_read(f,n,0,out,(size_t)n->size))return 0;
+    for(size_t i=0;i<n->size;++i)if(!out[i])return 0;
+    return (int)n->size;
 }
 /* existing allocated data only, no allocation or metadata changes */
 int fs_write(const struct filesystem *f,const struct fsnode *n,uint64_t off,const void *buf,size_t len) {
@@ -86,4 +95,24 @@ int fs_lookup(const struct filesystem *f,const char *path,struct fsnode *n) {
         if(!found || !fs_inode(f,d.ino,n)) return 0;
     }
     return 1;
+}
+
+/* Resolve links only on read-side calls. Rebuild a bounded path at each link. */
+int fs_resolve(const struct filesystem *f,const char *path,struct fsnode *n,int follow_final){
+    char work[256],next[256],target[256];unsigned count=0;while(path[count]){if(count>=255)return 0;work[count]=path[count];++count;}work[count]=0;
+    if(!f->type||work[0]!='/')return 0;
+    for(unsigned hops=0;hops<=8;++hops){if(!fs_inode(f,f->root,n))return 0;unsigned at=1;int restart=0;
+        while(work[at]){while(work[at]=='/')++at;if(!work[at])return (n->mode&FS_TYPE)==FS_DIR;
+            unsigned begin=at;while(work[at]&&work[at]!='/')++at;unsigned len=at-begin;
+            uint64_t off=0;struct fsdent d;int found=0;while(fs_next(f,n,&off,&d)==1){unsigned i=0;while(i<len&&d.name[i]&&work[begin+i]==d.name[i])++i;if(i==len&&!d.name[i]){found=1;break;}}
+            if(!found||!fs_inode(f,d.ino,n))return 0;
+            if((n->mode&FS_TYPE)==FS_LNK&&(work[at]||follow_final)){int k=fs_readlink(f,n,target,sizeof(target)-1);if(!k||hops==8)return 0;
+                unsigned j=0;if(target[0]!='/'){for(;j<begin;++j)next[j]=work[j];}if(j+(unsigned)k>=sizeof(next))return 0;
+                for(int i=0;i<k;++i)next[j++]=target[i];
+                for(unsigned i=at;;++i){if(j>=sizeof(next))return 0;next[j++]=work[i];if(!work[i])break;}
+                for(unsigned i=0;i<j;++i)work[i]=next[i];
+                restart=1;break;}
+        }
+        if(!restart)return 1;
+    }return 0;
 }

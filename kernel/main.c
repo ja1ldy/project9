@@ -74,7 +74,7 @@ void kernel_main(const struct boot_info *info) {
         if(safe) fb_ok=fb_attach(&fb);
     }
     clock_init(info->flags);
-    klog("Project9/amd64 0.11c (GENERIC) #19: " BUILD_DATE);
+    klog("Project9/amd64 0.11d.1 (GENERIC) #21: " BUILD_DATE);
 
     klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
         info->count, info->incomplete ? ", incomplete" : "");

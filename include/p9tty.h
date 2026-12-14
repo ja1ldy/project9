@@ -4,6 +4,7 @@
 #include <stdint.h>
 #define NCCS 8
 #define ICRNL 1u
+#define INLCR 2u
 #define OPOST 1u
 #define ONLCR 2u
 #define ICANON 1u

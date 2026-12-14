@@ -70,6 +70,13 @@
 #define P9_SYS_SIGJUMP 65
 #define P9_SYS_ALARM 66
 #define P9_SYS_ACCESS 67
+#define P9_SYS_READLINK 68
+#define P9_SYS_REALTIME 69
+#define P9_SYS_RUSAGE 70
+#define P9_SYS_ENTROPY 71
+#define P9_SYS_FLOCK 72
+#define P9_SYS_UMASK 73
+#define P9_SYS_TTYNAME 74
 #define P9_F_DUPFD 0
 #define P9_F_GETFD 1
 #define P9_F_SETFD 2
@@ -94,7 +101,7 @@ struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_blo
 #define P9_WCONTINUED 4
 #define P9_PROC_MAX 8
 struct p9_procinfo {uint32_t pid,ppid,state;};
-struct p9_stat {uint64_t size;uint32_t mode,ino;};
+struct p9_stat {uint64_t size;uint32_t mode,ino,uid,gid,nlink,dev;uint64_t blocks;int64_t atime,ansec,mtime,mnsec,ctime,cnsec;};
 struct p9_dirent {uint32_t ino;char name[256];};
 struct p9_meminfo { uint64_t total, available; };
 #endif

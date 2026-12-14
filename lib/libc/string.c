@@ -25,3 +25,5 @@ char *strncat(char *restrict d,const char *restrict s,size_t n){size_t z=strlen(
 static unsigned fold(unsigned c){return c>='A'&&c<='Z'?c+32:c;}
 int strcasecmp(const char *a,const char *b){while(*a&&fold((unsigned char)*a)==fold((unsigned char)*b)){++a;++b;}return (int)fold((unsigned char)*a)-(int)fold((unsigned char)*b);}
 int strncasecmp(const char *a,const char *b,size_t n){while(n){unsigned x=fold((unsigned char)*a),y=fold((unsigned char)*b);if(x!=y)return (int)x-(int)y;if(!x)return 0;--n;++a;++b;}return 0;}
+
+char *strtok_r(char *restrict s,const char *restrict sep,char **restrict save){if(!s)s=*save;if(!s)return 0;s+=strspn(s,sep);if(!*s){*save=s;return 0;}char *end=s+strcspn(s,sep);if(*end)*end++=0;*save=end;return s;}

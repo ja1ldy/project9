@@ -46,6 +46,13 @@ int unlink(const char *p){return (int)call(P9_SYS_UNLINK,PTR(p),0,0);}
 int mkdir(const char *p,unsigned m){return (int)call(P9_SYS_MKDIR,PTR(p),m,0);}
 int rmdir(const char *p){return (int)call(P9_SYS_RMDIR,PTR(p),0,0);}
 
+int lstat(const char *p,struct stat *s){return (int)call(P9_SYS_STAT,PTR(p),PTR(s),1);}
+ssize_t readlink(const char *p,char *s,size_t n){return call(P9_SYS_READLINK,PTR(p),PTR(s),n);}
+mode_t umask(mode_t m){return (mode_t)call(P9_SYS_UMASK,m,0,0);}
+char *ttyname(int fd){static char name[16];return call(P9_SYS_TTYNAME,fd,PTR(name),sizeof(name))<0?0:name;}
+int flock(int fd,int op){return (int)call(P9_SYS_FLOCK,fd,op,0);}
+int getentropy(void *p,size_t n){if(n>256){errno=EIO;return -1;}return (int)call(P9_SYS_ENTROPY,n,PTR(p),0);}
+long p9_usage_ns(int children){return call(P9_SYS_RUSAGE,children,0,0);}
 int stat(const char *p,struct stat *s){return (int)call(P9_SYS_STAT,PTR(p),PTR(s),0);}
 int p9_fb_info(struct p9_fbinfo *p){return (int)call(P9_SYS_FB_INFO,PTR(p),0,0);}
 int p9_fb_claim(void){return (int)call(P9_SYS_FB_CLAIM,1,0,0);}
@@ -59,7 +66,8 @@ void *mmap(void *addr,size_t n,int prot,int flags,int fd,off_t off){
 int munmap(void *p,size_t n){return (int)call(P9_SYS_UNMAP,PTR(p),(long)n,0);}
 
 int clock_gettime(clockid_t id,struct timespec *ts){
-    if(id!=CLOCK_MONOTONIC || !ts){errno=EINVAL;return -1;}
+    if((id!=CLOCK_MONOTONIC && id!=CLOCK_REALTIME) || !ts){errno=EINVAL;return -1;}
+    if(id==CLOCK_REALTIME){long t=call(P9_SYS_REALTIME,0,0,0);if(t<0)return -1;ts->tv_sec=t;ts->tv_nsec=0;return 0;}
     long t=call(P9_SYS_UPTIME,0,0,0);if(t<0)return -1;
     ts->tv_sec=t/1000000000L;ts->tv_nsec=t%1000000000L;return 0;
 }
@@ -124,7 +132,9 @@ pid_t getsid(pid_t p){return (pid_t)call(P9_SYS_GETSID,p,0,0);}
 pid_t setsid(void){return (pid_t)call(P9_SYS_SETSID,0,0,0);}
 int nanosleep(const struct timespec *t,struct timespec *rem){
     if(!t||t->tv_sec<0||t->tv_sec>2147482||t->tv_nsec<0||t->tv_nsec>=1000000000L){errno=EINVAL;return -1;}
-    if(poll(0,0,(int)(t->tv_sec*1000+(t->tv_nsec+999999)/1000000))<0)return -1;
+    struct timespec before={0,0},after={0,0};if(clock_gettime(CLOCK_MONOTONIC,&before)<0)return -1;
+    long ns=t->tv_sec*1000000000L+t->tv_nsec;
+    if(poll(0,0,(int)(t->tv_sec*1000+(t->tv_nsec+999999)/1000000))<0){int e=errno;if(rem&&e==EINTR&&clock_gettime(CLOCK_MONOTONIC,&after)==0){long elapsed=(after.tv_sec-before.tv_sec)*1000000000L+after.tv_nsec-before.tv_nsec;long left=elapsed>=ns?0:ns-elapsed;*rem=(struct timespec){left/1000000000L,left%1000000000L};}errno=e;return -1;}
     if(rem)*rem=(struct timespec){0,0};
     return 0;
 }

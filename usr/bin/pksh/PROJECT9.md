@@ -16,7 +16,8 @@ Host build for testing (not a Project9 binary):
     make DESTDIR=/path/to/staging install
 
 Do not install this Linux-linked executable into the Project9 image.
-Native build requires a working POSIX libc, file descriptors and VFS,
-process creation/exec/wait, pipes, signals, termios/ioctl, process groups,
-terminal foreground group control, credentials, memory allocation and
-clock APIs. The current bootstrap shell remains the guest executable.
+Native build: `make native-pksh` from the project root. This compiles and
+links the genuine shell against the Project9 headers and archives and
+installs `/bin/ksh` in the staging root. `make run-pksh` and
+`make smoke-pksh` use a separate test image. The bootstrap `/bin/sh`
+remains the default until native runtime verification passes.

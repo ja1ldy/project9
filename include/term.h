@@ -2,8 +2,14 @@
 #ifndef P9_TERM_H
 #define P9_TERM_H
 struct term {unsigned state,a,b,second,ignore;};
+/* keep terminal bell as a control byte on the serial console */
+static inline char term_console_byte(unsigned char c) {
+    return c==7 || c==8 || c==10 || c==13 || c==27 || (c>=32 && c<127)?(char)c:(c==9?' ':'?');
+}
 /* returns 0 for ordinary character, 1 for consumed, 2 for complete CSI */
 static inline int term_byte(struct term *t,unsigned c) {
+    /* silent local bell; do not move the cursor or interrupt a CSI */
+    if(c==7)return 1;
     if(c==27) {*t=(struct term){1,0,0,0,0};return 1;}
     if(!t->state)return 0;
     if(t->state==1) {t->state=c=='['?2:0;return 1;}

@@ -31,7 +31,20 @@ extern int errno;
 #define EBADF 9
 #define ECHILD 10
 #define ENOEXEC 8
-struct stat {uint64_t st_size;uint32_t st_mode,st_ino;};
+struct p9_stat_time {long tv_sec,tv_nsec;};
+struct stat {uint64_t st_size;uint32_t st_mode,st_ino,st_uid,st_gid,st_nlink,st_dev;uint64_t st_blocks;struct p9_stat_time st_atim,st_mtim,st_ctim;};
+#define st_atime st_atim.tv_sec
+#define st_mtime st_mtim.tv_sec
+#define st_ctime st_ctim.tv_sec
+#define ENOSYS 38
+#define ENOTSUP 95
+#define EEXIST 17
+#define EMFILE 24
+#define ESPIPE 29
+#define EOVERFLOW 75
+#define ENAMETOOLONG 36
+int lstat(const char *,struct stat *);
+ssize_t readlink(const char *,char *,size_t);
 #define O_ACCMODE 3
 #define O_RDONLY 0
 #define O_WRONLY 1
@@ -61,7 +74,8 @@ int fcntl(int,int,...);
 #define WSTOPSIG(s) (((s)>>8)&255)
 #define WIFCONTINUED(s) ((s)==0xffff)
 #define WIFSIGNALED(s) (((s)&127)!=0 && !WIFSTOPPED(s) && !WIFCONTINUED(s))
-#define WTERMSIG(s) ((s)&255)
+#define WTERMSIG(s) ((s)&127)
+#define WCOREDUMP(s) (0)
 #define SIGKILL 9
 #define SIGTERM 15
 pid_t fork(void);

@@ -21,7 +21,7 @@ static unsigned nowned,active,exited,status,fault_vector,termination_signal;
 extern const uint8_t user_elf_start[],user_elf_end[],shell_elf_start[],shell_elf_end[];
 static struct pmm *current_pmm;
 static unsigned current_pid,boot_mode;
-#define FD_MAX 8u
+#define FD_MAX 16u
 #define PIPE_MAX 4u
 #define PIPE_BASE (FD_MAX+4u)
 #define DEV_BASE (PIPE_BASE+2u*PIPE_MAX)
@@ -29,9 +29,9 @@ static unsigned current_pid,boot_mode;
 #define DEV_ZERO (DEV_BASE+3u)
 #define DEV_TTY (DEV_BASE+6u)
 #define SOCK_BASE (DEV_BASE+9u)
-#define SOCK_MAX 12u
-#define SOCK_QUEUE 4u
-#define SOCK_CAP 1024u
+#define SOCK_MAX 24u
+#define SOCK_QUEUE 8u
+#define SOCK_CAP 4096u
 enum { SOCK_FREE,SOCK_IDLE,SOCK_BOUND,SOCK_LISTEN,SOCK_CONNECTED };
 struct local_socket {unsigned state,peer,head,count,nonblock,backlog,npending,tty_role,pending[SOCK_QUEUE];struct ttyline tty;char path[108];uint8_t data[SOCK_CAP];};
 static struct local_socket *sockets;
@@ -41,10 +41,11 @@ static int is_socket(unsigned id){return id>=SOCK_BASE && id<SOCK_BASE+SOCK_MAX;
 static unsigned dev_kind(unsigned id){return id>=DEV_BASE && id<SOCK_BASE?DEV_BASE+((id-DEV_BASE)/3)*3:0;}
 static unsigned dev_mode(unsigned id){return (id-DEV_BASE)%3;}
 #define DESC_MAX 32u
-struct openfile {struct fsnode node;uint64_t offset;unsigned devdir,access,append,tmp;};
+struct openfile {struct fsnode node;uint64_t offset;unsigned devdir,access,append,tmp,lock;};
 static struct openfile files[FD_MAX];
 static unsigned char desc[DESC_MAX],dflags[DESC_MAX];
 static unsigned next_pid,ppid,current_slot,scheduling;
+static struct p9_stat node_stat(const struct fsnode *n){return (struct p9_stat){.size=n->size,.mode=n->mode,.ino=n->ino,.uid=n->uid,.gid=n->gid,.nlink=n->nlink,.dev=1,.blocks=n->blocks,.atime=n->atime,.ansec=n->ansec,.mtime=n->mtime,.mnsec=n->mnsec,.ctime=n->ctime,.cnsec=n->cnsec};}
 static struct pipebuf {unsigned head,count;uint8_t data[512];} pipes[PIPE_MAX];
 static char cwd[256]="/";
 static void close_files(void) {for(unsigned i=0;i<DESC_MAX;++i)desc[i]=dflags[i]=0;}
@@ -71,6 +72,7 @@ static int path_join(const char *path,char *out) {
     out[n]=0;return 1;
 }
 
+static int read_path(const char *raw,char *path){unsigned n=0;if(!*raw)return 0;if(*raw!='/'){while(cwd[n]){path[n]=cwd[n];++n;}if(n>1)path[n++]='/';}while(*raw){if(n>=255)return 0;path[n++]=*raw++;}path[n]=0;return 1;}
 extern void user_enter(uint64_t,uint64_t,uint64_t,uint64_t);
 static void clear_tables(void) {
     for(unsigned i=0;i<3;++i) for(unsigned j=0;j<512;++j) user_tables[i][j]=0;
@@ -131,11 +133,11 @@ struct process {
     _Alignas(16) uint8_t fp[512];
     uint64_t leaf[USER_PAGE_MAX],owned[USER_PAGE_MAX];
     unsigned slot[USER_PAGE_MAX],n,pid,ppid,state,result,wait_child,pgid,sid,execed;
-    uint64_t brk,poll_deadline;unsigned polling;
+    uint64_t brk,poll_deadline,run_ns,child_ns;unsigned polling;
     struct p9_sigaction actions[NSIG];
     uint32_t sigmask,pending,oldmask,suspend_mask;unsigned suspended;
     uint64_t alarm_deadline,interrupted_deadline;unsigned interrupted_polling;
-    unsigned in_handler,retrying,stop_report,cont_report,stop_sig,notified,stopped_from;
+    unsigned in_handler,retrying,stop_report,cont_report,stop_sig,notified,stopped_from,umask;
     struct syscall_frame interrupted;
     _Alignas(16) uint8_t interrupted_fp[512];
     unsigned char desc[DESC_MAX],dflags[DESC_MAX];
@@ -262,7 +264,7 @@ static unsigned ready_events(unsigned id,unsigned events){
     if(id==2||id==3||(dev_kind(id)==DEV_TTY&&dev_mode(id)!=0))r|=events&P9_POLLOUT;
     return r;
 }
-static struct {char path[256],args[16][128],env[8][128];unsigned argc,envc,pending;} request;
+static struct {char path[256],args[24][128],env[24][128];unsigned argc,envc,pending;} request;
 extern void user_resume(const struct syscall_frame *,uint64_t);
 extern int console_trygetchar(void);
 extern void scheduler_timer_start(void),scheduler_timer_stop(void);
@@ -360,12 +362,62 @@ int user_syscall(struct syscall_frame *f) {
         if(f->rdi && f->rdi>(UINT64_MAX-now)/1000000000){f->rax=(uint64_t)-22;break;}
         me->alarm_deadline=f->rdi?now+f->rdi*1000000000:0;f->rax=(left+999999999)/1000000000;break;
     }
+    case P9_SYS_UMASK:
+        if(!scheduling){f->rax=(uint64_t)-22;break;}
+        {unsigned old=procs[current_slot].umask;procs[current_slot].umask=(unsigned)f->rdi&0777;f->rax=old;}break;
+    case P9_SYS_TTYNAME: {
+        unsigned id=descriptor(f->rdi);if(!id){f->rax=(uint64_t)-9;break;}
+        if(id>=4&&dev_kind(id)!=DEV_TTY){f->rax=(uint64_t)-25;break;}
+        static const char name[]="/dev/tty";if(f->rdx<sizeof(name)){f->rax=(uint64_t)-34;break;}
+        if(!user_access(f->rsi,sizeof(name),PTE_W)){f->rax=(uint64_t)-14;break;}
+        for(unsigned i=0;i<sizeof(name);++i)((char *)(uintptr_t)f->rsi)[i]=name[i];
+        f->rax=0;break;
+    }
+    case P9_SYS_FLOCK: {
+        unsigned id=descriptor(f->rdi),op=(unsigned)f->rsi,kind=op&~4u;
+        if(id<4||id>=PIPE_BASE||files[id-4].devdir){f->rax=(uint64_t)-9;break;}
+        if(f->rsi>15||(kind!=1&&kind!=2&&kind!=8)){f->rax=(uint64_t)-22;break;}
+        struct openfile *o=&files[id-4];if(kind==8){o->lock=0;f->rax=0;break;}
+        if(o->lock==kind){f->rax=0;break;}
+        /* Drop the old mode before upgrading to avoid two-reader deadlock. */
+        o->lock=0;int conflict=0;
+        for(unsigned i=4;i<PIPE_BASE;++i)if(i!=id&&busy(i)&&files[i-4].node.ino==o->node.ino&&files[i-4].lock&&(kind==2||files[i-4].lock==2)){conflict=1;break;}
+        if(conflict){if(op&4){f->rax=(uint64_t)-11;break;}return defer(f,1);}
+        o->lock=kind;f->rax=0;break;
+    }
+    case P9_SYS_ENTROPY: {
+        /* RDRAND is optional. Fail closed when absent or temporarily unavailable. */
+        if(!f->rdi){f->rax=0;break;}
+        if(f->rdi>256||!user_access(f->rsi,f->rdi,PTE_W)){f->rax=(uint64_t)-14;break;}
+        uint32_t a=1,b,c,d;__asm__ volatile("cpuid":"+a"(a),"=b"(b),"=c"(c),"=d"(d));
+        if(!(c&(1u<<30))){f->rax=(uint64_t)-38;break;}
+        uint8_t tmp[256];unsigned good=1;
+        for(unsigned i=0;i<f->rdi;){uint64_t v;unsigned char ok=0;for(unsigned j=0;j<10&&!ok;++j)__asm__ volatile("rdrand %0; setc %1":"=&r"(v),"=qm"(ok)::"cc");
+            if(!ok){good=0;break;}for(unsigned j=0;j<8&&i<f->rdi;++j,++i)tmp[i]=(uint8_t)(v>>(8*j));}
+        if(!good){f->rax=(uint64_t)-11;break;}
+        for(unsigned i=0;i<f->rdi;++i)((uint8_t *)(uintptr_t)f->rsi)[i]=tmp[i];
+        f->rax=0;break;
+    }
+    case P9_SYS_RUSAGE:
+        if(!scheduling||f->rdi>1){f->rax=(uint64_t)-22;break;}
+        f->rax=f->rdi?procs[current_slot].child_ns:procs[current_slot].run_ns;break;
+    case P9_SYS_REALTIME: {uint64_t t=rtc_epoch();f->rax=t?t:(uint64_t)-5;break;}
+    case P9_SYS_READLINK: {
+        char raw[256],path[256],link[256];struct fsnode n;
+        if(!copystr(f->rdi,raw,sizeof(raw))){f->rax=(uint64_t)-14;break;}
+        if(!read_path(raw,path)||!fs_resolve(&rootfs,path,&n,0)){f->rax=(uint64_t)-2;break;}
+        int len=fs_readlink(&rootfs,&n,link,sizeof(link));if(!len||!f->rdx){f->rax=(uint64_t)-22;break;}
+        if((uint64_t)len>f->rdx)len=(int)f->rdx;
+        if(!user_access(f->rsi,(size_t)len,PTE_W)){f->rax=(uint64_t)-14;break;}
+        for(int i=0;i<len;++i)((char *)(uintptr_t)f->rsi)[i]=link[i];
+        f->rax=(unsigned)len;break;
+    }
     case P9_SYS_ACCESS: {
         if(f->rsi>7){f->rax=(uint64_t)-22;break;}char raw[256],path[256];struct fsnode node;
         if(!copystr(f->rdi,raw,sizeof(raw))){f->rax=(uint64_t)-14;break;}
-        if(!path_join(raw,path)){f->rax=(uint64_t)-2;break;}
+        if(!((f->rsi&2)?path_join(raw,path):read_path(raw,path))){f->rax=(uint64_t)-2;break;}
         unsigned kind=devfs_lookup(path);if(kind){f->rax=(f->rsi&1)&&kind!=DEV_DIR?(uint64_t)-13:(f->rsi&2)&&kind==DEV_DIR?(uint64_t)-13:0;break;}
-        if(!fs_lookup(&rootfs,path,&node)){f->rax=(uint64_t)-2;break;}
+        if(!((f->rsi&2)?fs_lookup(&rootfs,path,&node):fs_resolve(&rootfs,path,&node,1))){f->rax=(uint64_t)-2;break;}
         if((f->rsi&1)&&(node.mode&FS_TYPE)!=FS_DIR&&!(node.mode&0111)){f->rax=(uint64_t)-13;break;}
         if(f->rsi&2){if(!rootfs.writable){f->rax=(uint64_t)-30;break;}
             if((node.mode&FS_TYPE)==FS_DIR){if(!rootfs.allocation||!ufs_alloc_path(path)){f->rax=(uint64_t)-13;break;}}
@@ -510,12 +562,12 @@ int user_syscall(struct syscall_frame *f) {
     case P9_SYS_STAT: {
         char raw[256],path[256];struct fsnode n;
         if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W) || !copystr(f->rdi,raw,sizeof(raw))){f->rax=(uint64_t)-14;break;}
-        if(!path_join(raw,path)){f->rax=(uint64_t)-2;break;}
+        if(!read_path(raw,path)){f->rax=(uint64_t)-2;break;}
         unsigned kind=devfs_lookup(path);
         if(kind==DEV_DIR)n=(struct fsnode){.mode=FS_DIR|0555,.ino=UINT32_MAX};
         else if(kind)n=(struct fsnode){.mode=0020600};
-        else if(!fs_lookup(&rootfs,path,&n)){f->rax=(uint64_t)-2;break;}
-        *(struct p9_stat *)(uintptr_t)f->rsi=(struct p9_stat){n.size,n.mode,n.ino};f->rax=0;break;
+        else if(!fs_resolve(&rootfs,path,&n,!f->rdx)){f->rax=(uint64_t)-2;break;}
+        *(struct p9_stat *)(uintptr_t)f->rsi=node_stat(&n);f->rax=0;break;
     }
     case P9_SYS_EXIT: status=(unsigned)(f->rdi&255);exited=1;return 1;
     case P9_SYS_GETPID: f->rax=current_pid;break;
@@ -536,7 +588,7 @@ int user_syscall(struct syscall_frame *f) {
             else if((f->rdx&P9_WUNTRACED)&&p->stop_report){result=(p->stop_sig<<8)|127;p->stop_report=0;}
             else if((f->rdx&P9_WCONTINUED)&&p->cont_report){result=0xffff;p->cont_report=0;}else continue;
             if(f->rsi)*(uint32_t *)(uintptr_t)f->rsi=result;
-            f->rax=p->pid;if(p->state==ZOMBIE)p->state=FREE;break;
+            f->rax=p->pid;if(p->state==ZOMBIE){procs[current_slot].child_ns+=p->run_ns+p->child_ns;p->state=FREE;}break;
         }
         if(i<P9_PROC_MAX)break;
         if(!found){f->rax=(uint64_t)-10;break;}
@@ -584,7 +636,7 @@ int user_syscall(struct syscall_frame *f) {
         char raw[256],path[256];struct fsnode n;
         if(!rootfs.allocation){f->rax=(uint64_t)-30;break;}
         if(!copystr(f->rdi,raw,sizeof(raw)) || !path_join(raw,path) || !ufs_alloc_path(path)){f->rax=(uint64_t)-22;break;}
-        if(f->rax==P9_SYS_MKDIR){f->rax=f->rsi<=0777 && ufs_mkdir(&rootfs,path,(unsigned)f->rsi)?0:(uint64_t)-28;break;}
+        if(f->rax==P9_SYS_MKDIR){f->rax=f->rsi<=0777 && ufs_mkdir(&rootfs,path,(unsigned)f->rsi&~procs[current_slot].umask)?0:(uint64_t)-28;break;}
         if(!fs_lookup(&rootfs,path,&n)){f->rax=(uint64_t)-2;break;}
         int inuse=0;for(unsigned j=0;j<FD_MAX;++j)if(busy(j+4) && files[j].node.ino==n.ino)inuse=1;
         if(f->rax==P9_SYS_RMDIR){for(unsigned j=0;j<P9_PROC_MAX;++j){if(procs[j].state==FREE || procs[j].state==ZOMBIE)continue;
@@ -643,31 +695,40 @@ int user_syscall(struct syscall_frame *f) {
         if(f->rsi>127 || access>2 || (flags&~(3u|P9_O_APPEND|P9_O_CREAT|P9_O_TRUNC|P9_O_EXCL)) || ((flags&(P9_O_APPEND|P9_O_TRUNC)) && !access) || ((flags&P9_O_EXCL) && !(flags&P9_O_CREAT))) {f->rax=(uint64_t)-22;break;}
         if(!rootfs.type) {f->rax=(uint64_t)-2;break;}
         char raw[256],path[256];if(!copystr(f->rdi,raw,sizeof(raw))) {f->rax=(uint64_t)-14;break;}
-        if(!path_join(raw,path)){f->rax=(uint64_t)-2;break;}
+        int ro=!access&&!(flags&P9_O_CREAT);
+        if(!(ro?read_path(raw,path):path_join(raw,path))){f->rax=(uint64_t)-2;break;}
         unsigned fd=slot(),id=4;
         if(fd==DESC_MAX){f->rax=(uint64_t)-24;break;}
         unsigned kind=devfs_lookup(path),dev=kind==DEV_NULL_NODE?DEV_NULL:kind==DEV_ZERO_NODE?DEV_ZERO:kind==DEV_CONSOLE_NODE?DEV_TTY:0;
+        if(kind==DEV_TTY_NODE){
+            if(!scheduling){f->rax=(uint64_t)-6;break;}
+            if(console_tty.sid&&console_tty.sid==procs[current_slot].sid)dev=DEV_TTY;
+            else {socket_gc();unsigned j;for(j=0;j<SOCK_MAX;++j)if(sockets[j].state==SOCK_CONNECTED&&sockets[j].tty_role==2&&sockets[j].tty.sid==procs[current_slot].sid&&busy(SOCK_BASE+j))break;
+                if(j==SOCK_MAX){f->rax=(uint64_t)-6;break;}
+                if(access!=2||flags!=2){f->rax=(uint64_t)-22;break;}
+                desc[fd]=SOCK_BASE+j;f->rax=fd;break;}
+        }
         if(dev){if(flags&P9_O_EXCL){f->rax=(uint64_t)-17;break;}desc[fd]=dev+access;f->rax=fd;break;}
         if(access && !rootfs.writable){f->rax=(uint64_t)-30;break;}
         while(id<FD_MAX+4 && busy(id)) ++id;
         if(fd==DESC_MAX || id==FD_MAX+4) {f->rax=(uint64_t)-24;break;}
         struct fsnode node;
         if(kind==DEV_DIR)node=(struct fsnode){.mode=FS_DIR|0555,.ino=UINT32_MAX};
-        else if(!fs_lookup(&rootfs,path,&node)) {
+        else if(!(ro?fs_resolve(&rootfs,path,&node,1):fs_lookup(&rootfs,path,&node))) {
             if(!(flags&P9_O_CREAT)){f->rax=(uint64_t)-2;break;}
             if(!rootfs.allocation || !ufs_alloc_path(path)){f->rax=(uint64_t)-30;break;}
-            if(f->rdx>0666 || !ufs_create(&rootfs,path,(unsigned)f->rdx,&node)){f->rax=(uint64_t)-28;break;}
+            if(f->rdx>0666 || !ufs_create(&rootfs,path,(unsigned)f->rdx&~procs[current_slot].umask,&node)){f->rax=(uint64_t)-28;break;}
         } else if((flags&P9_O_EXCL) && (flags&P9_O_CREAT)){f->rax=(uint64_t)-17;break;}
         if((node.mode&FS_TYPE)!=FS_REG && (node.mode&FS_TYPE)!=FS_DIR){f->rax=(uint64_t)-2;break;}
         if(access && ((node.mode&FS_TYPE)!=FS_REG || !(node.mode&0222) || (node.mode&0111))){f->rax=(uint64_t)-13;break;}
         unsigned tmp=rootfs.allocation?ufs_alloc_path(path):ufs_tmp_path(path);
         if((flags&P9_O_TRUNC) && (!rootfs.allocation || !tmp || !ufs_small_resize(&rootfs,&node,0))){f->rax=(uint64_t)-30;break;}
         if((flags&P9_O_APPEND) && (!rootfs.metadata || !tmp)){f->rax=(uint64_t)-30;break;}
-        files[id-4].append=!!(flags&P9_O_APPEND);files[id-4].tmp=tmp;files[id-4].access=access;files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
+        files[id-4].lock=0;files[id-4].append=!!(flags&P9_O_APPEND);files[id-4].tmp=tmp;files[id-4].access=access;files[id-4].node=node;files[id-4].offset=0;files[id-4].devdir=kind==DEV_DIR;desc[fd]=id;f->rax=fd;break;
     }
     case P9_SYS_RUN: case P9_SYS_EXECVE: {
         if(!scheduling || (f->rax==P9_SYS_RUN && empty_proc()==P9_PROC_MAX)) {f->rax=(uint64_t)-11;break;}
-        char raw[256];if(!copystr(f->rdi,raw,sizeof(raw)) || !path_join(raw,request.path) || !copyvec(f->rsi,request.args,16,&request.argc) || !copyvec(f->rdx,request.env,8,&request.envc) || !request.argc) {f->rax=(uint64_t)-22;break;}
+        char raw[256];if(!copystr(f->rdi,raw,sizeof(raw)) || !read_path(raw,request.path) || !copyvec(f->rsi,request.args,24,&request.argc) || !copyvec(f->rdx,request.env,24,&request.envc) || !request.argc) {f->rax=(uint64_t)-22;break;}
         procs[current_slot].frame=*f;request.pending=f->rax==P9_SYS_RUN?REQ_RUN:REQ_EXEC;return 1;
     }
     case P9_SYS_CHDIR: {
@@ -695,7 +756,7 @@ int user_syscall(struct syscall_frame *f) {
         if(!id) {f->rax=(uint64_t)-9;break;}
         if(f->rax==P9_SYS_CLOSE) {desc[f->rdi]=dflags[f->rdi]=0;f->rax=0;break;}
         if(id<4 || id>=PIPE_BASE) {
-            if(f->rax==P9_SYS_FSTAT) {if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W)) {f->rax=(uint64_t)-14;break;} *(struct p9_stat *)(uintptr_t)f->rsi=(struct p9_stat){0,(is_socket(id)&&!sockets[id-SOCK_BASE].tty_role?0140000:id>=PIPE_BASE && id<DEV_BASE?0010000:0020000)|0600,0};f->rax=0;break;}
+            if(f->rax==P9_SYS_FSTAT) {if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W)) {f->rax=(uint64_t)-14;break;} *(struct p9_stat *)(uintptr_t)f->rsi=(struct p9_stat){.mode=(is_socket(id)&&!sockets[id-SOCK_BASE].tty_role?0140000:id>=PIPE_BASE && id<DEV_BASE?0010000:0020000)|0600,.nlink=1};f->rax=0;break;}
             f->rax=(uint64_t)-29;break;
         }
         unsigned fd=id-4;struct fsnode *n=&files[fd].node;
@@ -710,7 +771,7 @@ int user_syscall(struct syscall_frame *f) {
         }
         if(f->rax==P9_SYS_FSTAT) {
             if(!user_access(f->rsi,sizeof(struct p9_stat),PTE_W)) {f->rax=(uint64_t)-14;break;}
-            struct p9_stat st={n->size,n->mode,n->ino};
+            struct p9_stat st=node_stat(n);
             *(struct p9_stat *)(uintptr_t)f->rsi=st;f->rax=0;break;
         }
         if(!user_access(f->rsi,sizeof(struct p9_dirent),PTE_W)) {f->rax=(uint64_t)-14;break;}
@@ -813,7 +874,7 @@ int user_test(struct pmm *p,uint32_t flags) {
 #define IMAGE_VA (VM_BASE+0x2000000)
 #define IMAGE_PAGES 256u
 static int disk_prepare(struct pmm *p,const char *path,struct user_image *im) {
-    struct fsnode n;if(!fs_lookup(&rootfs,path,&n) || (n.mode&FS_TYPE)!=FS_REG || !(n.mode&0111) || !n.size || n.size>IMAGE_PAGES*PAGE_SIZE) return 0;
+    struct fsnode n;if(!fs_resolve(&rootfs,path,&n,1) || (n.mode&FS_TYPE)!=FS_REG || !(n.mode&0111) || !n.size || n.size>IMAGE_PAGES*PAGE_SIZE) return 0;
     uint64_t pages[IMAGE_PAGES];unsigned count=0;int ok=0;
     while(count<(n.size+PAGE_SIZE-1)/PAGE_SIZE) {uint64_t pa=pmm_alloc(p,0,UINT64_MAX);if(!pa) goto done;if(!vm_map(IMAGE_VA+count*PAGE_SIZE,pa,VM_WRITE)) {pmm_free(p,pa);goto done;}pages[count++]=pa;}
     if(fs_read(&rootfs,&n,0,(void *)(uintptr_t)IMAGE_VA,n.size) && elf_user_parse((void *)(uintptr_t)IMAGE_VA,n.size,im)) ok=prepare(p,im,(void *)(uintptr_t)IMAGE_VA);
@@ -823,7 +884,9 @@ static int disk_prepare(struct pmm *p,const char *path,struct user_image *im) {
 static uint64_t start_stack(void) {
     uint64_t pa=leaves[USER_VPAGES-1]&UINT64_C(0x000ffffffffff000);
     if(!vm_map(VM_BASE,pa,VM_WRITE)) return 0;
-    uint8_t *b=(uint8_t *)(uintptr_t)VM_BASE;unsigned pos=4096;uint64_t av[16],ev[8];
+    uint8_t *b=(uint8_t *)(uintptr_t)VM_BASE;unsigned pos=4096;uint64_t av[24],ev[24];
+    unsigned bytes=(1+request.argc+1+request.envc+1+2)*8+16;for(unsigned g=0;g<2;++g)for(unsigned i=0;i<(g?request.envc:request.argc);++i){const char *s=g?request.env[i]:request.args[i];while(*s++){++bytes;}++bytes;}
+    if(bytes>4096){vm_unmap(VM_BASE);return 0;}
     for(unsigned group=0;group<2;++group) {unsigned n=group?request.envc:request.argc;for(unsigned i=0;i<n;++i) {const char *s=group?request.env[i]:request.args[i];unsigned len=0;while(s[len]) ++len;++len;pos-=len;for(unsigned j=0;j<len;++j)b[pos+j]=s[j];(group?ev:av)[i]=USER_TOP-4096+pos;}}
     unsigned words=1+request.argc+1+request.envc+1+2;pos=(pos-words*8)&~15u;uint64_t *v=(uint64_t *)(void *)(b+pos);*v++=request.argc;for(unsigned i=0;i<request.argc;++i)*v++=av[i];*v++=0;for(unsigned i=0;i<request.envc;++i)*v++=ev[i];*v++=0;*v++=0;*v=0;
     if(!vm_unmap(VM_BASE)) halt();
@@ -888,7 +951,7 @@ static void wake_parents(void) {
         if(parent==P9_PROC_MAX){procs[i].state=FREE;continue;}
         if(procs[parent].state==WAIT_RUN && procs[parent].wait_child==procs[i].pid){
             unsigned r=procs[i].result;procs[parent].frame.rax=(r&255)?128+(r&255):r>>8;
-            procs[parent].state=READY;procs[i].state=FREE;
+            procs[parent].child_ns+=procs[i].run_ns+procs[i].child_ns;procs[parent].state=READY;procs[i].state=FREE;
         }
     }
 }
@@ -951,7 +1014,7 @@ int user_shell(struct pmm *p,uint32_t flags,uint32_t mode) {
         cur->retrying=0;
         if(delivery>0)termination_signal=(unsigned)delivery;
         else {if(fpu)__asm__ volatile("fxrstor64 %0"::"m"(cur->fp):"memory");
-            user_resume(&cur->frame,(uintptr_t)user_tables[0]);
+            uint64_t started=clock_ns();user_resume(&cur->frame,(uintptr_t)user_tables[0]);cur->run_ns+=clock_ns()-started;
             if(fpu)__asm__ volatile("fxsave64 %0":"=m"(cur->fp)::"memory");}
         unsigned op=request.pending;
         if(!op){detach_session(cur);display_drop(current_pid);if(!cleanup(p))halt();close_files();cur->n=0;cur->result=exited?status<<8:termination_signal?termination_signal:fault_vector==6?4:fault_vector==0?8:11;cur->state=ZOMBIE;if(cur->pid==1 && cur->result)good=0;}
@@ -959,7 +1022,7 @@ int user_shell(struct pmm *p,uint32_t flags,uint32_t mode) {
             save_process(cur);cur->state=READY;
             if(op==REQ_FORK || op==REQ_RUN){
                 unsigned j=empty_proc();if(j==P9_PROC_MAX){cur->frame.rax=(uint64_t)-11;goto dispatch;}
-                struct process *child=&procs[j];for(unsigned k=0;k<sizeof(*child);++k)((volatile uint8_t *)child)[k]=((const uint8_t *)cur)[k];child->pid=next_pid++;child->ppid=cur->pid;child->n=0;child->state=READY;child->execed=0;child->pending=child->notified=child->stop_report=child->cont_report=child->retrying=child->suspended=0;child->alarm_deadline=0;
+                struct process *child=&procs[j];for(unsigned k=0;k<sizeof(*child);++k)((volatile uint8_t *)child)[k]=((const uint8_t *)cur)[k];child->pid=next_pid++;child->ppid=cur->pid;child->n=0;child->state=READY;child->execed=0;child->pending=child->notified=child->stop_report=child->cont_report=child->retrying=child->suspended=0;child->alarm_deadline=0;child->run_ns=child->child_ns=0;
                 if(op==REQ_FORK){
                     if(!clone_pages(p,child,cur)){child->state=FREE;cur->frame.rax=(uint64_t)-12;goto dispatch;}
                     child->frame.rax=0;cur->frame.rax=child->pid;

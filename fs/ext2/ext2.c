@@ -20,7 +20,9 @@ int ext2_inode(const struct filesystem *f,uint32_t ino,struct fsnode *n) {
     uint32_t table=disk32(d+8);if(!table || table>=f->blocks) return 0;
     off=(uint64_t)table*f->block+(uint64_t)((ino-1)%f->ipg)*f->inode_size;
     if(off>f->blocks*f->block || sizeof(b)>f->blocks*f->block-off || !volume_read(&f->vol,off,b,sizeof(b))) return 0;
-    n->mode=disk16(b);n->size=disk32(b+4);n->ino=ino;
+    *n=(struct fsnode){0};n->mode=disk16(b);n->size=disk32(b+4);n->ino=ino;
+    n->uid=disk16(b+2)|(uint32_t)disk16(b+120)<<16;n->gid=disk16(b+24)|(uint32_t)disk16(b+122)<<16;n->nlink=disk16(b+26);n->blocks=disk32(b+28);
+    n->atime=disk32(b+8);n->ctime=disk32(b+12);n->mtime=disk32(b+16);
     if(!disk16(b+26) || !(n->mode&FS_TYPE) || (disk32(b+32)&0x80000)) return 0;
     if((n->mode&FS_TYPE)==FS_REG) n->size|=(uint64_t)disk32(b+108)<<32;
     for(unsigned i=0;i<15;++i) n->ptr[i]=disk32(b+40+4*i);
