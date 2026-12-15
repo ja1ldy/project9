@@ -2,21 +2,21 @@
 #include "storage.h"
 int fs_mount(struct filesystem *f,const struct volume *v) {return ufs_mount(f,v) || ext2_mount(f,v);}
 int fs_inode(const struct filesystem *f,uint32_t ino,struct fsnode *n) {
-    if(f->type==FS_UFS1) return ufs_inode(f,ino,n);
+    if(f->type==FS_UFS1 || f->type==FS_UFS2) return ufs_inode(f,ino,n);
     if(f->type==FS_EXT2) return ext2_inode(f,ino,n);
     return 0;
 }
-static int data_pointer(const struct filesystem *f,const struct fsnode *n,uint64_t lbn,uint32_t *p) {
+static int data_pointer(const struct filesystem *f,const struct fsnode *n,uint64_t lbn,uint64_t *p) {
     if(lbn<12) {*p=n->ptr[lbn];return 1;}
-    lbn-=12;uint64_t count=f->block/4,span=count;unsigned level=1;
+    lbn-=12;unsigned width=f->type==FS_UFS2?8:4;uint64_t count=f->block/width,span=count;unsigned level=1;
     while(lbn>=span && level<3) {lbn-=span;span*=count;++level;}
     if(lbn>=span) return 0;
     *p=n->ptr[11+level];
     for(;level && *p;--level) {
         if(*p>=f->blocks || f->frags>f->blocks-*p || *p%f->frags) return 0;
-        span/=count;uint8_t b[4];
-        if(!volume_read(&f->vol,(uint64_t)*p*f->frag+(lbn/span)*4,b,4)) return 0;
-        lbn%=span;*p=disk32(b);
+        span/=count;uint8_t b[8];
+        if(!volume_read(&f->vol,(uint64_t)*p*f->frag+(lbn/span)*width,b,width)) return 0;
+        lbn%=span;*p=width==8?disk64(b):disk32(b);
     }
     return 1;
 }
@@ -25,13 +25,13 @@ int fs_read(const struct filesystem *f,const struct fsnode *n,uint64_t off,void 
     uint8_t *dst=buf;
     while(len) {
         uint64_t lbn=off/f->block;size_t pos=off%f->block,take=f->block-pos;if(take>len) take=len;
-        uint32_t p;if(!data_pointer(f,n,lbn,&p)) return 0;
+        uint64_t p;if(!data_pointer(f,n,lbn,&p)) return 0;
         if(!p) {for(size_t i=0;i<take;++i) dst[i]=0;}
         else {
             if(p>=f->blocks || (uint64_t)pos+take>(f->blocks-p)*f->frag) return 0;
             /* a partial last ufs block can occupy unaligned fragments */
             uint64_t need=n->size-lbn*f->block;if(need>f->block) need=f->block;
-            if(need==f->block && p%f->frags) return 0;
+            if((need==f->block || ((f->type==FS_UFS1 || f->type==FS_UFS2) && lbn>=12)) && (p%f->frags || f->frags>f->blocks-p)) return 0;
             if(p%f->frags+(need+f->frag-1)/f->frag>f->frags) return 0;
             if(!volume_read(&f->vol,(uint64_t)p*f->frag+pos,dst,take)) return 0;
         }
@@ -39,11 +39,11 @@ int fs_read(const struct filesystem *f,const struct fsnode *n,uint64_t off,void 
     }
     return 1;
 }
-/* Inline links use the on-disk direct/indirect pointer area as bytes. */
+/* inline links store bytes in the disk pointer area */
 int fs_readlink(const struct filesystem *f,const struct fsnode *n,char *out,size_t cap){
     if((n->mode&FS_TYPE)!=FS_LNK || !n->size || n->size>255 || cap<n->size)return 0;
-    if(!n->blocks){if(n->size>sizeof(n->ptr))return 0;
-        for(size_t i=0;i<n->size;++i)out[i]=(char)(n->ptr[i/4]>>(8*(i%4)));}
+    if(!n->blocks){unsigned width=f->type==FS_UFS2?8:4;if(n->size>15*width)return 0;
+        for(size_t i=0;i<n->size;++i)out[i]=(char)(n->ptr[i/width]>>(8*(i%width)));}
     else if(!fs_read(f,n,0,out,(size_t)n->size))return 0;
     for(size_t i=0;i<n->size;++i)if(!out[i])return 0;
     return (int)n->size;
@@ -56,7 +56,7 @@ int fs_write(const struct filesystem *f,const struct fsnode *n,uint64_t off,cons
         uint64_t pos=off;size_t left=len;const uint8_t *src=buf;
         while(left) {
             uint64_t lbn=pos/f->block;size_t at=pos%f->block,take=f->block-at;if(take>left)take=left;
-            uint32_t p;uint64_t need=n->size-lbn*f->block;if(need>f->block)need=f->block;
+            uint64_t p;uint64_t need=n->size-lbn*f->block;if(need>f->block)need=f->block;
             if(!data_pointer(f,n,lbn,&p) || !p || p>=f->blocks || (uint64_t)at+take>(f->blocks-p)*f->frag || p%f->frags+(need+f->frag-1)/f->frag>f->frags)return 0;
             if(pass && !volume_write(&f->vol,(uint64_t)p*f->frag+at,src,take))return 0;
             pos+=take;src+=take;left-=take;
@@ -67,10 +67,10 @@ int fs_write(const struct filesystem *f,const struct fsnode *n,uint64_t off,cons
 /* 1 entry, 0 eof, -1 malformed or io failure */
 int fs_next(const struct filesystem *f,const struct fsnode *n,uint64_t *off,struct fsdent *d) {
     if((n->mode&FS_TYPE)!=FS_DIR || *off>n->size) return -1;
-    unsigned unit=f->type==FS_UFS1?512:f->block;
+    unsigned unit=f->type==FS_EXT2?f->block:512;
     while(*off<n->size) {
         uint8_t b[8];if(!fs_read(f,n,*off,b,8)) return -1;
-        uint32_t ino=disk32(b);unsigned rec=disk16(b+4),len=f->type==FS_UFS1?b[7]:b[6];
+        uint32_t ino=disk32(b);unsigned rec=disk16(b+4),len=f->type==FS_EXT2?b[6]:b[7];
         if(rec<8 || rec%4 || rec>unit-*off%unit || rec>n->size-*off || len>rec-8 || (ino && !len)) return -1;
         if(ino) {
             if(!fs_read(f,n,*off+8,d->name,len)) return -1;

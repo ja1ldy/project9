@@ -1,4 +1,5 @@
-TOOLPREFIX ?=
+HOST_ARCH := $(shell uname -m)
+TOOLPREFIX ?= $(if $(filter x86_64 amd64,$(HOST_ARCH)),,x86_64-linux-gnu-)
 CC := $(TOOLPREFIX)gcc
 LD := $(TOOLPREFIX)ld
 OBJCOPY := $(TOOLPREFIX)objcopy
@@ -6,13 +7,15 @@ NM := $(TOOLPREFIX)nm
 HOSTCC ?= cc
 PYTHON ?= python3
 BUILD := build
+ROOTFS_VERSION ?= 2
+INSTALL_FS_VERSION ?= 2
 BUILD_DATE ?= $(shell date -u '+%a %b %d %H:%M:%S UTC %Y')
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-pic -fno-stack-protector -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Iinclude -DBUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
-OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o kernel/storage.o kernel/rtc.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
+OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o fs/mount.o kernel/storage.o kernel/rtc.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
-$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/display.h include/input.h include/p9tty.h include/ttyline.h include/p9signal.h
+$(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/mount.h include/display.h include/input.h include/p9tty.h include/ttyline.h include/p9signal.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/%.o: %.S
@@ -91,7 +94,7 @@ $(BUILD)/fb-test: tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c dr
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -DP9_FB_TEST -Iinclude tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c -o $@
 check: $(BUILD)/fb-test
 
-STORAGE_SRC = drivers/block/block.c drivers/block/partition.c fs/ufs/ufs1.c fs/ufs/meta.c fs/ext2/ext2.c fs/vfs.c
+STORAGE_SRC = drivers/block/block.c drivers/block/partition.c fs/ufs/ufs1.c fs/ufs/meta.c fs/ext2/ext2.c fs/vfs.c fs/mount.c
 $(BUILD)/storage-test: tests/storage.c $(STORAGE_SRC) include/storage.h include/term.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/storage.c $(STORAGE_SRC) -o $@
@@ -118,7 +121,7 @@ root-tree: $(ROOT_COMMANDS) $(BUILD)/user/shell.elf $(BUILD)/root/sbin/init $(ad
 	printf 'wheel:*:0:root\n' > $(BUILD)/root/etc/group
 	ln -sfn hello $(BUILD)/root/hello-link
 rootfs: root-tree
-	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs.img $(BUILD)/root
+	makefs -t ffs -f 64 -o version=$(ROOTFS_VERSION),bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs.img $(BUILD)/root
 check: root-tree
 
 .PHONY: smoke-root smoke-ahci
@@ -165,9 +168,9 @@ $(BUILD)/root/usr/include/%.h: lib/libc/include/%.h
 	@mkdir -p $(@D)
 	cp $< $@
 root-tree: $(patsubst lib/libc/include/%,$(BUILD)/root/usr/include/%,$(LIBC_HEADERS))
-$(BUILD)/devfs-test: tests/devfs.c fs/devfs/devfs.c include/devfs.h
+$(BUILD)/devfs-test: tests/devfs.c fs/devfs/devfs.c drivers/block/block.c drivers/block/partition.c include/devfs.h
 	@mkdir -p $(@D)
-	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/devfs.c fs/devfs/devfs.c -o $@
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/devfs.c fs/devfs/devfs.c drivers/block/block.c drivers/block/partition.c -o $@
 .PHONY: check-devfs
 check-devfs: $(BUILD)/devfs-test
 	$(BUILD)/devfs-test
@@ -386,7 +389,7 @@ native-pksh: check-pksh-native $(BUILD)/elf-test
 	$(BUILD)/elf-test $(BUILD)/root/bin/ksh
 	cp tests/pksh-test.ksh $(BUILD)/root/etc/pksh-test.ksh
 rootfs-pksh: native-pksh
-	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-pksh.img $(BUILD)/root
+	makefs -t ffs -f 128 -o version=$(ROOTFS_VERSION),bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-pksh.img $(BUILD)/root
 smoke-pksh: all rootfs-pksh
 	P9_PKSH_TEST=1 P9_SIGNAL_TEST=1 P9_TERMINAL_TEST=1 P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-pksh.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
 smoke-pksh-ahci: all rootfs-pksh
@@ -418,32 +421,35 @@ smoke-capacity-ahci: all rootfs
 include usr/curses/amd64-build.mk
 include usr/editors/nvi/amd64-build.mk
 
-# Standalone installer uses the genuine native shell, a small base UFS1 image,
-# and BIOS reads rather than any native USB storage driver.
+# the ram installer carries the release sets and uses bios reads
 .PHONY: install-media run-installer smoke-installer smoke-installer-usb check-install-image
-install-media: all native-pksh
+install-media: release-sets
 	rm -rf $(BUILD)/root-install
-	mkdir -p $(addprefix $(BUILD)/root-install/,bin sbin dev etc home root tmp usr/bin var)
+	mkdir -p $(addprefix $(BUILD)/root-install/,bin sbin dev etc home root tmp usr/bin var mnt sets usr/share/doc)
 	cp $(BUILD)/root/bin/* $(BUILD)/root-install/bin/
 	cp $(BUILD)/root/sbin/* $(BUILD)/root-install/sbin/
 	cp -a $(BUILD)/root/etc/. $(BUILD)/root-install/etc/
+	cp $(BUILD)/sets/*.tgz $(BUILD)/sets/SHA256 $(BUILD)/root-install/sets/
+	cp usr/sbin/ffs/vendor/zlib/LICENSE $(BUILD)/root-install/usr/share/doc/zlib-LICENSE.txt
+	mkdir -p $(BUILD)/root-install/usr/share/man
+	cp -a $(BUILD)/root/usr/share/man/. $(BUILD)/root-install/usr/share/man/
 	chmod 1777 $(BUILD)/root-install/tmp
 	mv $(BUILD)/root-install/bin/sh $(BUILD)/root-install/bin/p9sh
 	ln -s ksh $(BUILD)/root-install/bin/sh
 	printf 'base\n' > $(BUILD)/root-install/etc/p9-desktop
 	printf 'hello\n' > $(BUILD)/root-install/hello
 	if test -n "$(INSTALL_CONF)"; then cp "$(INSTALL_CONF)" $(BUILD)/root-install/install.conf; fi
-	rm -f $(BUILD)/rootfs-install.img $(BUILD)/install.img $(BUILD)/installed-reference.img
-	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 8m $(BUILD)/rootfs-install.img $(BUILD)/root-install
-	$(PYTHON) tools/mkinstall.py $(BUILD)/project9.img $(BUILD)/rootfs-install.img $(BUILD)/install.img --installed $(BUILD)/installed-reference.img
+	rm -f $(BUILD)/rootfs-install.img $(BUILD)/install.img $(BUILD)/installer-payload.img
+	makefs -t ffs -f 64 -o version=$(INSTALL_FS_VERSION),bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-install.img $(BUILD)/root-install
+	$(PYTHON) tools/mkinstall.py $(BUILD)/project9.img $(BUILD)/rootfs-install.img $(BUILD)/install.img --payload $(BUILD)/installer-payload.img
 run-installer: install-media
 	test ! -e $(BUILD)/installer-target.img || { echo 'remove disposable installer-target.img first'; exit 1; }
-	truncate -s 64M $(BUILD)/installer-target.img
+	truncate -s 128M $(BUILD)/installer-target.img
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/install.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/installer-target.img,format=raw,if=ide,index=1 -serial stdio
-smoke-installer: install-media
-	$(PYTHON) tests/installer.py $(BUILD)/install.img $(BUILD)/installed-reference.img
-smoke-installer-usb: install-media
-	P9_INSTALL_USB=1 $(PYTHON) tests/installer.py $(BUILD)/install.img $(BUILD)/installed-reference.img
+smoke-installer: install-media $(BUILD)/ffs-host/fsck_ffs
+	$(PYTHON) tests/installer.py $(BUILD)/install.img $(BUILD)/installer-payload.img $(BUILD)/ffs-host/fsck_ffs
+smoke-installer-usb: install-media $(BUILD)/ffs-host/fsck_ffs
+	P9_INSTALL_USB=1 $(PYTHON) tests/installer.py $(BUILD)/install.img $(BUILD)/installer-payload.img $(BUILD)/ffs-host/fsck_ffs
 check: check-install-image
 $(BUILD)/kernel/storage.o $(BUILD)/kernel/user.o $(BUILD)/root/sbin/init: include/ramdisk.h
 $(BUILD)/installcopy-test: tests/installcopy.c kernel/storage.c include/ramdisk.h
@@ -452,3 +458,25 @@ $(BUILD)/installcopy-test: tests/installcopy.c kernel/storage.c include/ramdisk.
 check-install-image: $(BUILD)/installcopy-test
 	$(PYTHON) tests/installimage.py
 	$(BUILD)/installcopy-test
+
+include usr/bin/pager/build.mk
+include usr/distrib/build.mk
+
+.PHONY: rootfs-ufs2 smoke-ufs2 smoke-ufs2-ahci run-ufs2
+rootfs-ufs2: root-tree $(BUILD)/storage-test
+	rm -rf $(BUILD)/root-ufs2
+	cp -a $(BUILD)/root $(BUILD)/root-ufs2
+	$(PYTHON) -c 'from pathlib import Path; n=10*1024*1024; p=bytes(range(251)); Path("$(BUILD)/root-ufs2/large-test").write_bytes((p*((n+250)//251))[:n])'
+	rm -f $(BUILD)/rootfs-ufs2.img
+	makefs -t ffs -f 128 -o version=2,bsize=8192,fsize=1024 -s 64m $(BUILD)/rootfs-ufs2.img $(BUILD)/root-ufs2
+	$(BUILD)/storage-test --ufs2-image $(BUILD)/rootfs-ufs2.img
+smoke-ufs2 smoke-ufs2-ahci: all rootfs-ufs2
+	P9_AHCI=$(if $(filter smoke-ufs2-ahci,$@),1,0) P9_ROOT_IMAGE=$(BUILD)/rootfs-ufs2.img $(PYTHON) tests/ufs2boot.py $(BUILD)/project9.img
+run-ufs2: all rootfs-ufs2
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-ufs2.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
+
+include usr/sbin/ffs/build.mk
+
+.PHONY: rootfs-ffs1
+rootfs-ffs1: root-tree
+	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-ffs1.img $(BUILD)/root

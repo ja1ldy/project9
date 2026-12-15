@@ -1,0 +1,22 @@
+FSCK_FFS(8)             Project9 System Manager Manual             FSCK_FFS(8)
+
+NAME
+     fsck_ffs - check supported ffs1 and ffs2 filesystems
+
+SYNOPSIS
+     fsck_ffs [-n|-y] device
+
+DESCRIPTION
+     Check the unmounted filesystem. -n (default) never writes. -y permits
+     repair of unambiguous allocation maps, counts, link counts and backup
+     superblocks. Inode and indirect trees are checked for bounds and
+     conflicting ownership; directory references are checked.
+     Invalid primary superblocks, duplicate ownership, orphaned inodes,
+     unsupported geometry or structural corruption are refused. This is a
+     bounded checker, not the full BSD repair utility.
+
+EXIT STATUS
+     0 on success, 1 on errors or unsupported format, 2 on invalid arguments.
+
+SEE ALSO
+     newfs(8), mount(8)

@@ -36,6 +36,9 @@ int chdir(const char *p){return (int)call(P9_SYS_CHDIR,PTR(p),0,0);}
 char *getcwd(char *b,size_t n){return call(P9_SYS_GETCWD,PTR(b),(long)n,0)<0?0:b;}
 int isatty(int f){long r=call(P9_SYS_ISATTY,f,0,0);if(r==0)errno=25;return r>0;}
 void sync(void){(void)call(P9_SYS_SYNC,0,0,0);}
+int symlink(const char *target,const char *path){return (int)call(P9_SYS_SYMLINK,PTR(target),PTR(path),0);}
+int p9_mount(const char *dev,const char *dir,int rw){return (int)call(P9_SYS_MOUNT,PTR(dev),PTR(dir),rw);}
+int p9_umount(const char *dir){return (int)call(P9_SYS_UMOUNT,PTR(dir),0,0);}
 int fsync(int fd){return (int)call(P9_SYS_FSYNC,fd,0,0);}
 
 int ftruncate(int fd,off_t n){return (int)call(P9_SYS_FTRUNCATE,fd,n,0);}
@@ -123,7 +126,7 @@ speed_t cfgetispeed(const struct termios *a){return a->c_ispeed;}
 speed_t cfgetospeed(const struct termios *a){return a->c_ospeed;}
 int cfsetispeed(struct termios *a,speed_t s){a->c_ispeed=s;return 0;}
 int cfsetospeed(struct termios *a,speed_t s){a->c_ospeed=s;return 0;}
-int ioctl(int fd,unsigned long op,...){if(op==FIONREAD){va_list ap;va_start(ap,op);int *p=va_arg(ap,int *);va_end(ap);return (int)call(P9_SYS_FIONREAD,fd,PTR(p),0);}if(op==TIOCSCTTY)return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_CTTY,0);if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
+int ioctl(int fd,unsigned long op,...){if(op==P9_DIOCGINFO){va_list ap;va_start(ap,op);struct p9_disk_geometry *p=va_arg(ap,struct p9_disk_geometry *);va_end(ap);return (int)call(P9_SYS_DISKINFO,fd,PTR(p),0);}if(op==FIONREAD){va_list ap;va_start(ap,op);int *p=va_arg(ap,int *);va_end(ap);return (int)call(P9_SYS_FIONREAD,fd,PTR(p),0);}if(op==TIOCSCTTY)return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_CTTY,0);if(op!=TIOCGWINSZ && op!=TIOCSWINSZ){errno=25;return -1;}
     va_list ap;va_start(ap,op);struct winsize *p=va_arg(ap,struct winsize *);va_end(ap);return (int)call(P9_SYS_TTYCTL,fd,op==TIOCGWINSZ?P9_TTY_GETWIN:P9_TTY_SETWIN,PTR(p));}
 int openpty(int *master,int *slave,char *name,const struct termios *a,const struct winsize *w){
     if(!master||!slave||name){errno=EINVAL;return -1;}int f[2];if(call(P9_SYS_OPENPTY,PTR(f),0,0)<0)return -1;

@@ -80,6 +80,11 @@
 #define P9_SYS_FIONREAD 75
 #define P9_SYS_FB_RECT 76
 #define P9_SYS_INSTALL 77
+#define P9_SYS_DISKINFO 78
+#define P9_SYS_MOUNT 79
+#define P9_SYS_UMOUNT 80
+#define P9_SYS_SYMLINK 81
+struct p9_diskinfo {uint64_t sectors,first;uint32_t sector_size,writable,mounted,reserved;};
 #define P9_F_DUPFD 0
 #define P9_F_GETFD 1
 #define P9_F_SETFD 2
@@ -98,7 +103,7 @@ struct p9_pollfd {int32_t fd;int16_t events,revents;};
 #define P9_O_CREAT 16
 #define P9_O_TRUNC 32
 #define P9_O_EXCL 64
-struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_block,first_inode;};
+struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes,first_block;uint32_t first_inode,format;};
 #define P9_WNOHANG 1
 #define P9_WUNTRACED 2
 #define P9_WCONTINUED 4

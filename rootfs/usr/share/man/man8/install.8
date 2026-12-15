@@ -1,0 +1,25 @@
+INSTALL(8)              Project9 System Manager Manual              INSTALL(8)
+
+NAME
+     install - install project9 from the ram rescue environment
+
+SYNOPSIS
+     install [-a]
+
+DESCRIPTION
+     The BIOS installer menu offers I (install), U (upgrade, unavailable),
+     A (autoinstall using /install.conf) and S (native ksh rescue shell).
+     The native installer requires an unmounted spare disk and ERASE
+     confirmation. It creates an inactive MBR root partition, formats FFS2,
+     mounts it at /mnt and extracts base, etc, man, xbase, xfont, xserv,
+     xshare and kern archives. It unmounts and checks the target before
+     publishing the boot code. The root is limited to 1 GiB. Use only
+     disposable targets; a failure can leave a partially written disk.
+     Physical installed roots remain read-only during development.
+     User and network setup and upgrades are not implemented.
+
+EXIT STATUS
+     0 on success, 1 on cancellation or failure, 2 on invalid arguments.
+
+SEE ALSO
+     boot(8), newfs(8), fsck_ffs(8), mount(8)

@@ -1,6 +1,6 @@
 # storage
 
-ufs1 is the preferred root filesystem with ext2 as a read only fallback
+ufs2 and ufs1 are supported as root filesystems with ext2 as a read only fallback
 
 legacy ide uses pio and the ahci driver uses polled dma for sata disks
 
@@ -69,7 +69,7 @@ normal storage mounts read only and uses 512 byte logical sectors
 
 ahci supports one controller and up to four sata devices with one outstanding command per device
 
-no ncq hotplug atapi ufs2 symlinks or full unix permission enforcement yet
+no ncq hotplug atapi or full unix permission enforcement yet
 
 gpt uses the primary header and 128 byte entries with at most 128 partitions
 
@@ -91,12 +91,48 @@ make rootfs-alloc creates a disposable qemu image with .p9-alloc in addition to 
 
 allocation requires one little endian ufs1 cylinder group with eight fragments per block, a clean updated superblock, no journal, quota or snapshot flags, and matching legacy and wide summaries and fragment run counts
 
-regular files and directories can be created and removed below /tmp; data files are limited to one fragment (1024 bytes in the supplied image), and directory entries must fit existing directory space
+regular files and directories can be created and removed below /tmp; dense regular files can occupy up to twelve direct blocks (96 KiB with the supplied image), and directory entries must fit existing directory space
 
-only already split blocks are used; a full block is never split or freed, so the allocator may report no space despite free full blocks
+the allocator splits free blocks into fragments and coalesces released fragments back into full blocks. growth extends an available run in place or relocates the tail while retaining file data. new bytes are zero filled. indirect block allocation and directory expansion are not supported
 
-open supports create, exclusive create, truncation and append in the experiment; cp creates a new small file, mv moves a small regular file to a nonexistent name, touch creates an empty file without updating timestamps, and mkdir, rmdir and rm have basic operand support
+open supports create, exclusive create, truncation and append in the experiment; cp creates a new regular file within the direct block limit, mv moves a regular file within the same limit to a nonexistent name, touch creates an empty file without updating timestamps, and mkdir, rmdir and rm have basic operand support
 
 allocation operations stage bounded sector changes and restore original sectors on reported io failure; a dirty primary superblock disables allocation on the next boot if a transaction was interrupted. this is not journaling or crash recovery. do not use real disks
 
 make smoke-alloc and make smoke-alloc-ahci exercise allocation and inspect the persisted directory entries, data and allocation deltas on the host. the audit is not a complete fsck
+
+## ufs2
+
+ufs2 is the planned default format for new installations after the writable allocator is ready
+
+the reader supports little endian primary superblocks at 64 kib and uses 256 byte inodes with 64 bit fragment addresses
+
+single double and triple indirect blocks sparse files and inline symbolic links are supported
+
+make rootfs-ufs2 creates a disposable 64 mib image with a 10 mib test file
+
+make smoke-ufs2 and make smoke-ufs2-ahci boot that image without enabling writes
+
+make run-ufs2 opens an interactive guest
+
+ordinary ufs2 mounts remain read only the experimental shared allocator is described below
+
+the existing ufs1 installer and experimental allocation tests remain unchanged
+
+the ufs2 format references are the netbsd ffs fs.h and ufs dinode.h headers
+
+## unfinished shared write tree
+
+this development snapshot extends the allocation experiment to both inode formats and all three indirect pointer levels
+
+sparse writes directory growth and inode initialization use the existing bounded sector undo transaction
+
+ffs2 allocation can search several cylinder groups but only the audited geometry with eight fragments per block and no cluster summaries is accepted
+
+normal disk mounts and the ram installer remain read only writes are gated on qemu and the existing experimental markers and path restrictions
+
+the audit checks allocation counters and bitmap summaries not complete ownership or directory connectivity it is not fsck
+
+transactions can roll back reported io errors when the device remains writable they are not power loss atomic and oversized operations can fail before commit
+
+native newfs fsck_ffs mount and an ffs2 default installation are not implemented

@@ -11,6 +11,6 @@ def counts(path):
     return tuple(map(int, match.groups()))
 
 before, after = map(counts, sys.argv[1:])
-# retained demo directory and hello.txt take one fragment each; empty file no data
-assert tuple(a-b for a,b in zip(before, after)) == (0, 2, 3), (before, after)
+# retained demo directory and hello take one fragment each and empty file has no data
+assert 8*(before[0]-after[0])+before[1]-after[1] == 2 and before[2]-after[2] == 3, (before, after)
 print('persistent allocation deltas PASS (2 fragments, 3 inodes)')

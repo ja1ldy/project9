@@ -1,0 +1,27 @@
+MAN(1)                      Project9 User Manual                      MAN(1)
+
+NAME
+     man - display a system manual page
+
+SYNOPSIS
+     man [section] name
+
+DESCRIPTION
+     man finds an installed manual page and opens the Project9 pager.
+     Without an explicit section it searches sections 1, 2, 3, 4, 5, 6, 7
+     and 8 in that order. A section number restricts the search.
+     Pages are preformatted plain text. Roff input is not rendered.
+
+FILES
+     /usr/share/man/manN/name.N     manual page in section N
+
+EXAMPLES
+     man less
+     man 8 boot
+
+EXIT STATUS
+     0 on success, 1 if the page cannot be opened or displayed,
+     2 on invalid arguments.
+
+SEE ALSO
+     less(1)

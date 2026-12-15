@@ -1,0 +1,21 @@
+NEWFS(8)                Project9 System Manager Manual                NEWFS(8)
+
+NAME
+     newfs - create an ffs filesystem
+
+SYNOPSIS
+     newfs [-O 1|2] -y device
+
+DESCRIPTION
+     Create an FFS2 filesystem by default. -O 1 selects FFS1.
+     -y is required and authorizes destructive formatting. The device must
+     be unmounted and exclusively opened for writing in RAM rescue mode.
+     The supported geometry is 8192-byte blocks, 1024-byte fragments and
+     512-byte sectors, with volume sizes from 2 MiB through 1 GiB.
+     The resulting filesystem is checked before success is reported.
+
+EXIT STATUS
+     0 on success, 1 on failure, 2 on invalid arguments.
+
+SEE ALSO
+     fsck_ffs(8), mount(8), install(8)

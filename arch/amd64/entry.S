@@ -401,9 +401,8 @@ bad_ram: .asciz "boot: kernel bss requires usable extended memory\r\n"
 bad_cpu: .asciz "boot: amd64 long mode required\r\n"
 default_mode: .byte 0
 command: .space 32
-/* BIOS payload is a complete 24 MiB installation disk at LBA 32768.
- * Reserve [4,28) MiB only after checking the firmware map. Each read uses
- * a 32 KiB conventional-memory bounce buffer; protected mode copies it. */
+/* reserve the ram payload after checking the firmware memory map
+ * copy each bios read through the conventional memory bounce buffer */
 ram_load:
     movl %es:INFO+16, %ecx
     cmpl $128, %ecx
@@ -421,7 +420,7 @@ ram_check:
     movl %es:12(%di), %edx
     orl %eax, %edx
     jz ram_next
-    cmpl $0x1c00000, %es:(%di)
+    cmpl $0x3400000, %es:(%di)
     jae ram_next
     movl %es:12(%di), %edx
     addl %es:(%di), %eax
@@ -438,7 +437,7 @@ ram_overlap:
     ja ram_next
     testl %edx, %edx
     jnz ram_cover
-    cmpl $0x1c00000, %eax
+    cmpl $0x3400000, %eax
     jb ram_next
 ram_cover:
     movl $1, %ebp
@@ -451,7 +450,7 @@ ram_checked:
     jz ram_fail
     movl $0x400000, %es:(%di)
     movl $0, %es:4(%di)
-    movl $0x1800000, %es:8(%di)
+    movl $0x3000000, %es:8(%di)
     movl $0, %es:12(%di)
     movl $2, %es:16(%di)
     movl $1, %es:20(%di)
@@ -505,7 +504,7 @@ ram_copy_real:
     movw %ax, %es
     sti
     addl $64, (rd_dap+8-boot16_start)
-    cmpl $0x1c00000, (rd_dest-boot16_start)
+    cmpl $0x3400000, (rd_dest-boot16_start)
     jb ram_read
     movw $(rd_loaded-boot16_start), %si
     call puts16

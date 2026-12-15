@@ -1,0 +1,20 @@
+MOUNT(8)                Project9 System Manager Manual                MOUNT(8)
+
+NAME
+     mount - attach a filesystem to the namespace
+
+SYNOPSIS
+     mount [-r|-w] device directory
+
+DESCRIPTION
+     Attach an FFS1, FFS2 or read-only ext2 filesystem at an existing
+     directory. -r is the default. -w requests a writable FFS mount with
+     supported clean geometry, currently limited to QEMU or RAM rescue.
+     Overlapping mounted volumes and raw-open disks are refused. Up to
+     eight additional mount points are supported.
+
+EXIT STATUS
+     0 on success, 1 on failure, 2 on invalid arguments.
+
+SEE ALSO
+     umount(8), newfs(8), fsck_ffs(8)

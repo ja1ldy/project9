@@ -1,0 +1,36 @@
+LESS(1)                     Project9 User Manual                     LESS(1)
+
+NAME
+     less - view text one screen at a time
+
+SYNOPSIS
+     less [--] [file ...]
+     command | less
+
+DESCRIPTION
+     less displays files or piped input. When output is not a terminal,
+     it copies input without changing it. A dash names standard input.
+     The interactive pager uses the controlling terminal for commands.
+     Control characters in displayed text are replaced with question marks.
+
+     Navigation keys:
+
+       j, down, return    scroll down one row
+       k, up              scroll up one row
+       space, f, PgDn     scroll forward one screen
+       b, PgUp            scroll back one screen
+       g, Home            go to the beginning
+       G, End             go to the end of buffered input
+       Ctrl-L             redraw the screen
+       q, Ctrl-C          quit the current file
+
+     The interactive buffer is limited to one MiB per input. The status
+     line indicates when the limit is reached. This is the Project9 pager,
+     not the upstream GNU less program. Searching and options other than
+     -- are not implemented.
+
+EXIT STATUS
+     0 on success, 1 on input or output error, 2 on invalid invocation.
+
+SEE ALSO
+     cat(1), man(1)

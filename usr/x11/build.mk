@@ -128,7 +128,7 @@ xbase-package: stage-xbase
 rootfs-xbase: stage-xbase $(BUILD)/widgets/p9-xtermtest $(BUILD)/widgets/p9-xttimertest
 	cp $(BUILD)/widgets/p9-xtermtest $(BUILD)/widgets/p9-xttimertest $(BUILD)/root-xbase/usr/libexec/
 	cp tests/fvwm-exec-test.rc tests/fvwm-exec-test.ksh $(BUILD)/root-xbase/etc/X11/xinit/
-	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-xbase.img $(BUILD)/root-xbase
+	makefs -t ffs -f 128 -o version=$(ROOTFS_VERSION),bsize=8192,fsize=1024 -s 64m $(BUILD)/rootfs-xbase.img $(BUILD)/root-xbase
 smoke-xbase: all rootfs-xbase
 	P9_XBASE_TEST=1 P9_PKSH_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
 smoke-xbase-ahci: all rootfs-xbase
@@ -141,7 +141,7 @@ rootfs-desktop: stage-xbase
 	mv $(BUILD)/root-xbase/bin/sh $(BUILD)/root-xbase/bin/p9sh
 	ln -s ksh $(BUILD)/root-xbase/bin/sh
 	printf "desktop\n" > $(BUILD)/root-xbase/etc/p9-desktop
-	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-desktop.img $(BUILD)/root-xbase
+	makefs -t ffs -f 128 -o version=$(ROOTFS_VERSION),bsize=8192,fsize=1024 -s 64m $(BUILD)/rootfs-desktop.img $(BUILD)/root-xbase
 run-xbase: all rootfs-desktop
 	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-desktop.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
 

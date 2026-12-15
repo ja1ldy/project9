@@ -1,0 +1,24 @@
+BOOT(8)                  Project9 System Manager Manual                 BOOT(8)
+
+NAME
+     boot - interactive BIOS bootstrap monitor
+
+DESCRIPTION
+     The BIOS bootstrap displays the boot> prompt and starts the default
+     image after five seconds. The installation medium defaults to the
+     RAM installation environment. The kernel and RAM image are loaded
+     from fixed disk sectors using BIOS services.
+
+     boot             start the default image
+     boot /p9         start the normal kernel
+     boot /p9.rd      start the RAM installer on installation media
+     boot -s          start in single-user mode
+     boot -t          select the VGA text console
+     help             list commands
+     reboot           restart the system
+
+     The names /p9 and /p9.rd select fixed images. They are not arbitrary
+     filesystem paths. Reading /etc/boot.conf is not implemented.
+
+SEE ALSO
+     bootmode(1), install(8)

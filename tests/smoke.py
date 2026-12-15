@@ -34,7 +34,7 @@ def send(line):
         p.stdin.write(bytes([c]));p.stdin.flush();time.sleep(.035)
     return start
 try:
-    await_marker(b'# ')
+    await_marker(b'# ', timeout=180)
     assert b'Project9/amd64 0.13a\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output

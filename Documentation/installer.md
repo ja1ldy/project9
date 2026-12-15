@@ -23,48 +23,37 @@ monitor commands yet. Kernel serial logs and serial input remain supported.
 
 ## ram installer
 
-    make TOOLPREFIX=x86_64-linux-gnu- install-media
-    make TOOLPREFIX=x86_64-linux-gnu- smoke-installer
-    make TOOLPREFIX=x86_64-linux-gnu- smoke-installer-usb
+`make install-media` builds the eight release sets and includes them in a
+32 MiB rescue filesystem (FFS2 by default). The 64 MiB installer image contains
+a 16 MiB BIOS boot region and a 48 MiB RAM payload. The boot monitor reads
+that payload into usable memory [4,52) MiB. The RAM root is read-only.
 
-The 40 MiB `build/install.img` contains the ordinary 16 MiB BIOS boot region
-and a 24 MiB installable disk image (16 MiB boot, 8 MiB UFS1 root). The BIOS
-loader reads the latter into physical memory [4,28) MiB in 32 KiB transfers,
-using a low-memory buffer and a protected-mode copy. The memory map must cover
-that region with usable RAM and must not contain overlapping reserved ranges.
-The region is reserved from the physical allocator and becomes a read-only
-`rd0` root. Native USB storage access is not needed for this boot path.
+The menu offers I (install), U (unimplemented upgrade), A (local autoinstall)
+and S (native ksh rescue shell). I runs the native installer and prompts for
+an ATA or AHCI disk and literal ERASE confirmation. The target must be an
+unmounted spare disk of at least 48 MiB with zero first, second and last
+sectors. This check is not proof that other sectors contain no valuable data.
 
-The image starts pid 1 in a line-oriented installation menu. `S` runs the
-native pksh rescue shell; `exit` returns to the menu. `I` selects an ATA/AHCI
-disk and requires the literal confirmation ERASE. The installer only accepts
-writable targets with at least 24 MiB and all-zero sectors 0, 1, and last.
-This does not establish that the rest of the disk has no valuable data. Use
-only a verified spare disk. It copies the fixed image, verifies each sector,
-flushes, then writes the MBR last. There is no transactional rollback on I/O
-failure; a partial write can remain. It never exposes raw sector access to
-normal userspace; the install syscall is restricted to RAM installer pid 1.
-The installed root is read-only, uses native pksh, and contains base utilities.
-It does not yet include X11, general filesystem writes, or user/network setup.
+The installer creates an inactive MBR partition at sector 32768, formats it
+with native newfs -O 2 and mounts it at /mnt. It extracts base, etc, man, xbase,
+xfont, xserv, xshare and kern from gzip ustar archives. After unmounting it
+runs the offline checker. It then writes and verifies the fixed BIOS kernel
+region and publishes the active MBR boot code last. The root is capped at
+1 GiB by the current formatter. The remainder of a larger disk is unused.
+Archive CRC checking detects damaged gzip streams but does not authenticate
+release media. A failure can leave an inactive, partially written target.
 
-`A` reads an explicitly embedded local `/install.conf`, exactly:
+A reads the same local response file as before:
 
     disk=wd1
     confirm=ERASE
 
-Build with `make install-media INSTALL_CONF=/path/to/install.conf` (plus the
-appropriate TOOLPREFIX). Selecting A starts the copy without further prompts;
-verify the target identity before selecting it. The response file is included
-in the fixed base image but is ignored in normal boot. No DHCP, HTTP, TFTP, or
-network autoinstall. `U` is an explicit unimplemented option: no disks modified.
+The build accepts INSTALL_CONF to embed this file. U makes no changes.
+There is no network setup, upgrade, user creation or interactive disklabel
+editor yet. Native USB disk access after the BIOS boot is still absent.
 
-The USB smoke test uses BIOS USB storage and a disposable virtual ATA target.
-The normal smoke test uses a disposable virtual IDE installer and target. Both
-compare the installed bytes against the reference image and boot the result.
-`run-installer` makes a new disposable `build/installer-target.img` (refuses
-an existing path); it can be removed after the VM exits.
-
-Do not use real hardware until both smoke tests pass. The ThinkPad's native
-EHCI/USB driver, real SATA controller and BIOS remain unverified. The installer
-can start from a USB stick via BIOS even though the running kernel has no USB
-mass storage driver. The native USB driver is needed for access after boot.
+The native installer is not runtime validated. Host tests validate the disk
+format, allocator, archive extractor and BIOS image layout separately. The
+new IDE and USB smoke tests are intended to validate the installed system
+and offline checker against disposable images; they require QEMU and makefs.
+Physical installed roots remain read-only in this development version.

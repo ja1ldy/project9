@@ -24,9 +24,9 @@ void idt_enable_ist(void) {install_idt(1);}
 _Noreturn void trap_fatal(const uint64_t *frame) {
     static const char *const names[32] = {"divide error", "debug", "NMI", "breakpoint", "overflow", "bound range", "invalid opcode", "device unavailable", "double fault", "reserved", "invalid TSS", "segment not present", "stack fault", "general protection", "page fault", "reserved", "x87 fault", "alignment check", "machine check", "SIMD fault", "virtualization", "control protection"};
     kprintf("panic: exception %q (%s) error %p rip %p rflags %p\n", frame[0], frame[0]<32 && names[frame[0]] ? names[frame[0]] : "unknown", frame[1], frame[2], frame[4]);
-    if (frame[0] == 14) {
+    if (frame[0] == 14 || frame[0] == 8) {
         uint64_t cr2; __asm__ volatile("mov %%cr2,%0" : "=r"(cr2));
-        kprintf("panic: fault address %p\n", cr2);
+        kprintf("panic: fault address %p stack %p\n", cr2, frame[5]);
     }
     halt();
 }

@@ -47,6 +47,7 @@ struct stat {uint64_t st_size;uint32_t st_mode,st_ino,st_uid,st_gid,st_nlink,st_
 #define EOVERFLOW 75
 #define ENAMETOOLONG 36
 int lstat(const char *,struct stat *);
+int symlink(const char *,const char *);
 ssize_t readlink(const char *,char *,size_t);
 #define O_ACCMODE 3
 #define O_RDONLY 0

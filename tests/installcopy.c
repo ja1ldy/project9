@@ -23,7 +23,7 @@ int main(void){
     dev[1]=&disk;
     source[510]=0x55;source[511]=0xaa;source[512]=123;source[sizeof(source)-1]=42;
     assert(install_control(P9_INSTALL_BEGIN,1,P9_INSTALL_CONFIRM)<0);
-    ram_active=1;assert(install_control(P9_INSTALL_QUERY,1,0)==24);
+    ram_active=1;assert(install_control(P9_INSTALL_QUERY,1,0)==P9_RD_BYTES/1048576);
     assert(install_control(P9_INSTALL_BEGIN,1,0)<0);
     target[0]=1;assert(install_control(P9_INSTALL_BEGIN,1,P9_INSTALL_CONFIRM)<0 && writes==0);target[0]=0;
     target[512]=1;assert(install_control(P9_INSTALL_BEGIN,1,P9_INSTALL_CONFIRM)<0 && writes==0);target[512]=0;

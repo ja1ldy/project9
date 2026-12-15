@@ -1,0 +1,18 @@
+UMOUNT(8)               Project9 System Manager Manual               UMOUNT(8)
+
+NAME
+     umount - detach a mounted filesystem
+
+SYNOPSIS
+     umount directory
+
+DESCRIPTION
+     Flush and detach the filesystem mounted at directory. Busy mounts
+     with open files, working directories or child mounts are refused.
+     The root filesystem cannot be detached.
+
+EXIT STATUS
+     0 on success, 1 on failure, 2 on invalid arguments.
+
+SEE ALSO
+     mount(8)

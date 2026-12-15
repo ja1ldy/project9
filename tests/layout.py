@@ -31,7 +31,9 @@ assert syms['ap_start']>=syms['__text_end'] and syms['ap_end']<=syms['__data_sta
 assert syms['tables']%4096==0 and syms['tables']+12*4096<=syms['__bss_end']
 assert syms['stacks']%4096==0 and syms['stacks']+2*12288<=syms['__bss_end']
 assert syms['user_tables'] % 4096 == 0 and syms['user_tables'] + 3*4096 <= syms['__bss_end']
-assert syms['syscall_stack'] % 4096 == 0 and syms['syscall_stack'] + 12288 <= syms['__bss_end']
+assert syms['syscall_stack'] % 4096 == 0 and syms['syscall_stack'] + 17*4096 <= syms['__bss_end']
+sizes = {s[3]:int(s[1],16) for l in subprocess.check_output([os.environ.get('NM', 'nm'),'-S',b/'kernel.elf'],text=True).splitlines() if len(s:=l.split())==4}
+assert sizes['syscall_stack'] == 17*4096
 assert syms['user_elf_end']-syms['user_elf_start'] == (b/'user/init.elf').stat().st_size
 assert syms['shell_elf_end']-syms['shell_elf_start'] == (b/'user/shell.elf').stat().st_size
 print('ELF64 architecture, entry, segment permissions, symbols and disk layout PASS')
