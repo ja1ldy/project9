@@ -16,7 +16,7 @@ static int write_sector(void *arg,uint64_t lba,const uint8_t *in) {
     (void)arg;assert(lba<sizeof(disk)/512);++writes;if(fail_write || (fail_at && writes==fail_at))return 0;memcpy(disk+lba*512,in,512);return 1;
 }
 static int flush_sector(void *arg){(void)arg;++flushes;return 1;}
-static struct blockdev dev={SECTORS,read_sector,0,write_sector,flush_sector};
+static struct blockdev dev={SECTORS,read_sector,0,write_sector,flush_sector,0,0};
 static void w16(uint8_t *p,unsigned n) {p[0]=n;p[1]=n>>8;}
 static void w32(uint8_t *p,uint32_t n) {w16(p,n);w16(p+2,n>>16);}
 static void w64(uint8_t *p,uint64_t n) {w32(p,n);w32(p+4,n>>32);}
@@ -93,7 +93,7 @@ static void ufs2_test(void) {
     puts("ufs2: compact primary superblock and misplaced backup rejection PASS");
     make_ufs2();w32(disk+65536+116,1024);block_reset();assert(!fs_mount(&f,&v));
     make_ufs2();w64(disk+65536+1080,SECTORS+1);block_reset();assert(!fs_mount(&f,&v));
-    make_ufs2();uint64_t blocks=UINT64_C(0x100000100);struct blockdev wide={blocks,wide_read,0,0,0};
+    make_ufs2();uint64_t blocks=UINT64_C(0x100000100);struct blockdev wide={blocks,wide_read,0,0,0,0,0};
     w64(disk+65536+1080,blocks);w32(disk+65536+188,0x10000000);w32(disk+65536+44,17);
     w64(disk+144*512+3*256+112,UINT64_C(0x100000000));v=(struct volume){&wide,0,blocks};block_reset();
     assert(fs_mount(&f,&v) && fs_lookup(&f,"/hello",&n) && fs_read(&f,&n,0,b,4) && !memcmp(b,"wide",4));
@@ -315,7 +315,7 @@ static void mount_namespace_test(void){
     /* the second disk contains an ordinary ffs1 root */
     make_ufs();memcpy(b,disk,sizeof(b));
     make_ufs2();memcpy(c,disk,sizeof(c));
-    struct blockdev d0={SECTORS,snapshot_read,a,snapshot_write,flush_sector},d1={SECTORS,snapshot_read,b,0,0},d2={SECTORS,snapshot_read,c,0,0};
+    struct blockdev d0={SECTORS,snapshot_read,a,snapshot_write,flush_sector,0,0},d1={SECTORS,snapshot_read,b,0,0,0,0},d2={SECTORS,snapshot_read,c,0,0,0,0};
     struct volume v0={&d0,0,SECTORS},v1={&d1,0,SECTORS},v2={&d2,0,SECTORS};
     struct filesystem f,*owner;struct vfs_namespace ns={.root=&f};struct fsnode n;char data[6];
     block_reset();assert(fs_mount(&f,&v0));
@@ -341,7 +341,7 @@ static int file_read(void *arg,uint64_t lba,uint8_t *out) {FILE *f=arg;return lb
 int main(int argc,char **argv) {
     if(argc==3 && !strcmp(argv[1],"--ufs2-image")){
         FILE *fp=fopen(argv[2],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
-        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char b[6];
+        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char b[6];
         assert(fs_mount(&f,&v) && f.type==FS_UFS2 && !f.writable);
         assert(fs_lookup(&f,"/hello",&n) && n.size==6 && fs_read(&f,&n,0,b,6) && !memcmp(b,"hello\n",6));
         assert(fs_lookup(&f,"/large-test",&n) && n.size==10*1024*1024);
@@ -352,7 +352,7 @@ int main(int argc,char **argv) {
     }
     if(argc==3 && (!strcmp(argv[1],"--audit") || !strcmp(argv[1],"--meta") || !strcmp(argv[1],"--fsalloc"))) {
         FILE *fp=fopen(argv[2],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
-        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct ufs_space a;
+        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct ufs_space a;
         assert(ufs_mount(&f,&v) && ufs_audit(&f,&a));printf("ufs1 audit: %llu free blocks, %llu free fragments, %llu free inodes PASS\n",(unsigned long long)a.free_blocks,(unsigned long long)a.free_frags,(unsigned long long)a.free_inodes);
         if(!strcmp(argv[1],"--meta")){struct fsnode n;char b[9];assert(!fs_lookup(&f,"/tmp/meta-file",&n) && fs_lookup(&f,"/tmp/meta-new",&n) && n.size==9 && n.mode==(FS_REG|0600) && fs_read(&f,&n,0,b,9) && !memcmp(b,"helloXYZ\n",9));puts("persistent metadata and data PASS");}
         if(!strcmp(argv[1],"--fsalloc")){struct fsnode n;char b[9];f.writable=f.metadata=1;assert(ufs_alloc_ready(&f) && fs_lookup(&f,"/tmp/demo/hello.txt",&n) && n.size==9 && fs_read(&f,&n,0,b,9) && !memcmp(b,"project9\n",9));assert(fs_lookup(&f,"/tmp/demo/empty",&n) && !n.size && !n.ptr[0] && !fs_lookup(&f,"/tmp/demo/copy.txt",&n) && !fs_lookup(&f,"/tmp/alloc-dir",&n) && !fs_lookup(&f,"/tmp/alloc-file",&n));puts("persistent allocation, directory entries and file data PASS");}
@@ -360,7 +360,7 @@ int main(int argc,char **argv) {
     }
     if(argc==2 || argc==4) {
         FILE *fp=fopen(argv[1],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
-        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char text[6];
+        struct blockdev file={(uint64_t)size/512,file_read,fp,0,0,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char text[6];
         assert(fs_mount(&f,&v));assert(fs_lookup(&f,argc==4?argv[2]:"/hello",&n) && n.size==6 && fs_read(&f,&n,0,text,6));
         if(argc==4){assert(strlen(argv[3])==5 && !memcmp(text,argv[3],5) && text[5]=='\n');puts("persistent disk contents PASS");}else assert(!memcmp(text,"hello\n",6));
         printf("external %s image: mount and /hello read PASS\n",f.type==FS_UFS2?"ufs2":f.type==FS_UFS1?"ufs1":"ext2");fclose(fp);return 0;

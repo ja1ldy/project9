@@ -13,7 +13,7 @@ static int ram_read(void *arg,uint64_t lba,uint8_t *out) {
     (void)arg;
     return lba<P9_RD_SECTORS && phys_read(P9_RD_BASE+lba*512,out,512);
 }
-static const struct blockdev ramdisk={P9_RD_SECTORS,ram_read,0,0,0};
+static const struct blockdev ramdisk={P9_RD_SECTORS,ram_read,0,0,0,0,0};
 static const struct blockdev *install_target;
 static uint64_t install_next;
 int storage_disk_installing(const struct blockdev *d){return d && d==install_target;}
@@ -66,7 +66,7 @@ static int try_volume(const struct volume *v,unsigned type) {
     for(unsigned j=0;j<n;++j)if(mount_type(&parts[j],type))return 1;
     return 0;
 }
-void storage_probe(struct pmm *p,unsigned mode) {
+void storage_probe(struct pmm *p,unsigned mode,unsigned flags) {
     unsigned count=2;
     if(ata_compat) {klog("atabus0: primary ide channel");dev[0]=ata_probe(0);dev[1]=ata_probe(1);}
     count+=ahci_probe(p,dev+2,4);
@@ -102,13 +102,16 @@ void storage_probe(struct pmm *p,unsigned mode) {
             if(!rootfs.allocation)rootfs.metadata=rootfs.writable=0;
             klog("%s: allocation %s",rootfs.type==FS_UFS2?"ufs2":"ufs1",rootfs.allocation?"experiment enabled":"validation failed; read-only");
         }
-        /* installed roots are experimental until native disk validation is complete */
-        if(power_is_qemu() && (rootfs.type==FS_UFS1||rootfs.type==FS_UFS2) && rootfs.vol.dev->write && rootfs.vol.dev->flush && fs_lookup(&rootfs,"/.p9-installed",&marker) && marker.size==5 && fs_read(&rootfs,&marker,0,magic,5) && magic[0]=='f' && magic[1]=='f' && magic[2]=='s' && magic[3]=='2' && magic[4]=='\n') {
+        /* installed roots require an explicit hardware write opt in */
+        if(p9_installed_root_write(mode,flags,power_is_qemu()) && (rootfs.type==FS_UFS1||rootfs.type==FS_UFS2) && rootfs.vol.dev->write && rootfs.vol.dev->flush && fs_lookup(&rootfs,"/.p9-installed",&marker) && marker.size==5 && fs_read(&rootfs,&marker,0,magic,5) && magic[0]=='f' && magic[1]=='f' && magic[2]=='s' && magic[3]=='2' && magic[4]=='\n') {
             rootfs.metadata=rootfs.writable=1;
             if(ufs_alloc_ready(&rootfs))rootfs.allocation=rootfs.full_paths=1;
             else rootfs.metadata=rootfs.writable=0;
         }
         if(rootfs.type==FS_UFS2 && !rootfs.allocation)rootfs.writable=rootfs.metadata=0;
+        if(mode==1)rootfs.writable=rootfs.metadata=rootfs.allocation=rootfs.full_paths=0;
+        if(mode==0 && !power_is_qemu() && (flags&P9_BOOT_WRITE_ROOT) && !rootfs.writable)
+            klog("root: write opt in refused by filesystem validation");
         klog("root on %s%u (sector %q, %s)",i<2?"wd":"sd",i<2?(unsigned)i:(unsigned)i-2,rootfs.vol.first,rootfs.writable?"experimental overwrite":"read-only");
         klog("root file system type: %s",rootfs.type==FS_UFS2?"ufs2":rootfs.type==FS_UFS1?"ufs1":"ext2");return;
     }

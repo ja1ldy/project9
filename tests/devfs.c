@@ -12,7 +12,7 @@ int main(void) {
     uint64_t off=0;struct fsdent d;const char *names[]={".","..","null","zero","console","tty"};
     for(unsigned i=0;i<6;++i)assert(devfs_next(&off,&d)==1 && !strcmp(d.name,names[i]) && d.ino==i+1);
     assert(!devfs_next(&off,&d));off=UINT64_MAX;assert(!devfs_next(&off,&d));puts("devfs: lookup and enumeration PASS");
-    struct blockdev disk={128,rd,0,0,0};struct volume v;
+    struct blockdev disk={128,rd,0,0,0,0,0};struct volume v;
     media[510]=0x55;media[511]=0xaa;media[450]=0xa6;media[454]=16;media[458]=32;
     devfs_register_disk(2,&disk);
     unsigned a=devfs_lookup("/dev/sd0"),b=devfs_lookup("/dev/rsd0"),c=devfs_lookup("/dev/sd0p1");

@@ -49,7 +49,7 @@ int main(int argc,char **argv){
 #else
     struct p9_disk_geometry g;if(ioctl(fd,P9_DIOCGINFO,&g)<0||g.sector_size!=512||g.mounted||(writing&&!g.writable)){fprintf(stderr,"unmounted compatible disk device required\n");close(fd);return 1;}sectors=g.sectors;
 #endif
-    struct blockdev disk={sectors,rd,&fd,writing?wr:0,writing?flush:0};struct volume v={&disk,0,sectors};struct ffs_report r={0};int ok;
+    struct blockdev disk={sectors,rd,&fd,writing?wr:0,writing?flush:0,0,0};struct volume v={&disk,0,sectors};struct ffs_report r={0};int ok;
     if(formatting){time_t now=time(0);ok=ffs_format(&v,format,now>0?(uint64_t)now:0,(uint32_t)now)&&ffs_check(&v,0,&r);}
     else ok=ffs_check(&v,writing,&r);
     if(ok)printf("ffs%u: %llu fragments, %llu inodes, %llu directories, %llu files\n",r.format,(unsigned long long)r.fragments,(unsigned long long)r.inodes,(unsigned long long)r.dirs,(unsigned long long)r.files);

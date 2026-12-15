@@ -7,7 +7,8 @@
 #include <string.h>
 #define PITCH 1936u
 #define PITCH32 2576u
-_Alignas(4) uint8_t fb_test_pixels[PITCH32*400+16];
+#define PANEL_PITCH 5632u
+_Alignas(4) uint8_t fb_test_pixels[PANEL_PITCH*768+16];
 static unsigned mapped,fail_at;
 static uint8_t before[sizeof fb_test_pixels];
 int vm_map(uint64_t va,uint64_t pa,unsigned flags) {
@@ -121,5 +122,23 @@ int main(void) {
     stripe[639]|=0xa5000000u;assert(fb_rect(8,&rect,stripe));
     uint32_t v;memcpy(&v,fb_test_pixels+2*2560+4*639,4);assert(v==(stripe[639]&0xffffffu));
     assert(fb_release(8));
+    /* the gm45 panel must not truncate the console at column 128 */
+    word(p+18,1366);word(p+20,768);word(p+16,PANEL_PITCH);word(p+50,PANEL_PITCH);
+    assert(fb_parse(p,&m) && m.width==1366 && m.height==768 && m.pitch==PANEL_PITCH);
+    mapped=0;memset(fb_test_pixels,0xa5,sizeof fb_test_pixels);
+    assert(fb_attach(&m) && fb_info(&info) && info.width==1366 && info.height==768);
+    for(unsigned i=0;i<135;++i)fb_put(' ');
+    for(unsigned y=0;y<20;++y)for(unsigned x=1350;x<1360;++x)
+        assert(fb_test_pixels[y*PANEL_PITCH+x*4]==0xe0);
+    assert(fb_claim(9));rect=(struct p9_fbrect){1364,767,2,1,3,0,0};
+    assert(fb_rect(9,&rect,rectpix));
+    assert(fb_test_pixels[767*PANEL_PITCH+1364*4]==0x33);
+    assert(fb_test_pixels[767*PANEL_PITCH+1365*4]==0x66);
+    assert(fb_release(9));
+    for(unsigned y=0;y<768;++y)for(unsigned x=1366*4;x<PANEL_PITCH;++x)
+        assert(fb_test_pixels[y*PANEL_PITCH+x]==0xa5);
+    for(unsigned i=PANEL_PITCH*768;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
+    word(p+18,1367);assert(!fb_parse(p,&m));
+    puts("fb: gm45 panel geometry console and last pixel PASS");
     puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling, silent BEL and pitch bounds PASS");
 }

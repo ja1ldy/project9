@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='p9-install-') as tmp:
         n=vm.send(b'exit\r');vm.wait(menu,n)
         assert b'Choose I, U, A or S.' not in vm.buf, 'spurious menu choice'
         n=vm.send(b'U\r');vm.wait(b'Upgrade is not implemented.',n);vm.wait(menu,n)
-        n=vm.send(b'I\r');vm.wait(b'Target disk (or return to cancel): ',n);n=vm.send(disk);vm.wait(b'Type ERASE to continue: ',n);n=vm.send(b'ERASE\r');vm.wait(b'Installation complete.',n,timeout=1800,fail=b'Installation failed.');vm.wait(menu,n)
+        n=vm.send(b'I\r');vm.wait(b'Target disk (or return to cancel): ',n);n=vm.send(disk);vm.wait(b'Type ERASE to continue: ',n);n=vm.send(b'ERASE\r');vm.wait(b'System hostname? [my.domain] ',n);n=vm.send(b'sl510.test\r');vm.wait(b'Installation complete.',n,timeout=1800,fail=b'Installation failed.');vm.wait(menu,n)
     finally:vm.close()
     expected=Path(reference).read_bytes()
     with target.open('rb') as f:
@@ -72,6 +72,7 @@ with tempfile.TemporaryDirectory(prefix='p9-install-') as tmp:
     try:
         vm.wait(b'# ');assert b'root on wd0 (sector 32768, experimental overwrite)' in vm.buf and b'root file system type: ufs2' in vm.buf
         n=vm.send(b'bootmode\r');vm.wait(b'\r\nnormal\r\n',n)
+        n=vm.send(b'cat /etc/hostname\r');vm.wait(b'\r\nsl510.test\r\n',n)
         n=vm.send(b'echo "$PKSH_VERSION"\r');vm.wait(b'pksh 7.9 (Project9)',n)
         n=vm.send(b'ls /usr/X11/bin\r');vm.wait(b'xterm',n)
         n=vm.send(b'echo installed > /root/test\r');vm.wait(b'# ',n)

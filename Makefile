@@ -9,10 +9,11 @@ PYTHON ?= python3
 BUILD := build
 ROOTFS_VERSION ?= 2
 INSTALL_FS_VERSION ?= 2
+INSTALL_ROOT_MIB ?= 64
 BUILD_DATE ?= $(shell date -u '+%a %b %d %H:%M:%S UTC %Y')
 CFLAGS := -std=c11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-pic -fno-stack-protector -m64 -mno-red-zone -mgeneral-regs-only -mcmodel=small -Iinclude -DBUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -m64 -g -ffreestanding -fno-pie -fno-pic
-OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o fs/mount.o kernel/storage.o kernel/rtc.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
+OBJS := $(addprefix $(BUILD)/,arch/amd64/entry.o arch/amd64/trap.o arch/amd64/idt.o arch/amd64/vm.o arch/amd64/tss.o arch/amd64/irq.o arch/amd64/apic.o arch/amd64/ap.o arch/amd64/switch.o drivers/input/ps2.o drivers/input/decode.o drivers/block/ata.o drivers/block/ahci.o drivers/block/block.o drivers/block/partition.o fs/ufs/ufs1.o fs/ufs/meta.o fs/ext2/ext2.o fs/devfs/devfs.o fs/vfs.o fs/mount.o kernel/storage.o kernel/rtc.o kernel/main.o kernel/console.o drivers/graphics/fb.o drivers/graphics/fb_mode.o drivers/graphics/display.o drivers/graphics/gm45.o kernel/memory.o drivers/bus/pci.o kernel/pmm.o kernel/acpi.o drivers/power/acpi.o kernel/acpi_parse.o kernel/vm_policy.o kernel/smp.o kernel/thread.o arch/amd64/user.o kernel/user.o kernel/ttyline.o kernel/elf_user.o user/embed.o)
 .PHONY: all check clean run smoke check-thread
 all: $(BUILD)/project9.img
 $(BUILD)/%.o: %.c include/p9.h include/user.h include/syscall.h include/fb.h include/storage.h include/term.h include/devfs.h include/mount.h include/display.h include/input.h include/p9tty.h include/ttyline.h include/p9signal.h
@@ -103,8 +104,13 @@ check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
 
-BASE_COMMANDS = stat cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
+BASE_COMMANDS = dmesg stat cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
 ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
+$(BUILD)/kernel/console.o $(BUILD)/kernel/user.o: include/kmsg.h
+$(BUILD)/root/bin/dmesg: usr/bin/base/dmesg.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld include/kmsg.h include/syscall.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $< -o $(BUILD)/user/cmd-dmesg.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-dmesg.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
 $(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DP9_COMMAND='"$*"' -c $< -o $(BUILD)/user/cmd-$*.o
@@ -423,13 +429,13 @@ include usr/editors/nvi/amd64-build.mk
 
 # the ram installer carries the release sets and uses bios reads
 .PHONY: install-media run-installer smoke-installer smoke-installer-usb check-install-image
-install-media: release-sets
+install-media: all stage-xbase $(BUILD)/ffs-host/fsck_ffs
 	rm -rf $(BUILD)/root-install
 	mkdir -p $(addprefix $(BUILD)/root-install/,bin sbin dev etc home root tmp usr/bin var mnt sets usr/share/doc)
 	cp $(BUILD)/root/bin/* $(BUILD)/root-install/bin/
 	cp $(BUILD)/root/sbin/* $(BUILD)/root-install/sbin/
 	cp -a $(BUILD)/root/etc/. $(BUILD)/root-install/etc/
-	cp $(BUILD)/sets/*.tgz $(BUILD)/sets/SHA256 $(BUILD)/root-install/sets/
+	$(PYTHON) tools/mkfastroot.py $(BUILD)/root-xbase $(BUILD)/kernel.elf $(BUILD)/kernel.bin $(BUILD)/boot.bin usr/x11/vendor/tinyx/fonts/sources $(BUILD)/root-install/sets $(BUILD)/ffs-host/fsck_ffs --mib $(INSTALL_ROOT_MIB)
 	cp usr/sbin/ffs/vendor/zlib/LICENSE $(BUILD)/root-install/usr/share/doc/zlib-LICENSE.txt
 	mkdir -p $(BUILD)/root-install/usr/share/man
 	cp -a $(BUILD)/root/usr/share/man/. $(BUILD)/root-install/usr/share/man/
@@ -480,3 +486,28 @@ include usr/sbin/ffs/build.mk
 .PHONY: rootfs-ffs1
 rootfs-ffs1: root-tree
 	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-ffs1.img $(BUILD)/root
+
+.PHONY: check-kmsg
+check-kmsg:
+	@mkdir -p $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/kmsg.c -o $(BUILD)/kmsg-test
+	$(BUILD)/kmsg-test
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/dmesg.c usr/bin/base/dmesg.c -o $(BUILD)/dmesg-test
+	$(BUILD)/dmesg-test
+check: check-kmsg
+
+.PHONY: check-gm45
+check-gm45: $(BUILD)/gm45-test
+	$(BUILD)/gm45-test
+$(BUILD)/gm45-test: tests/gm45.c drivers/graphics/gm45.c include/fb.h include/p9.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -DP9_GM45_TEST -Iinclude tests/gm45.c drivers/graphics/gm45.c -o $@
+check: check-gm45
+
+$(BUILD)/display-driver-test: tests/display_driver.c drivers/graphics/display.c include/fb.h include/p9.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude $(filter %.c,$^) -o $@
+.PHONY: check-display-driver
+check-display-driver: $(BUILD)/display-driver-test
+	$(BUILD)/display-driver-test
+check: check-display-driver

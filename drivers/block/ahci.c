@@ -4,8 +4,10 @@
 /* polled, single command slot, 512 byte logical sectors */
 #define AHCI_VA (VM_BASE+0x3000000)
 #define DMA_VA (AHCI_VA+0x10000)
+#define BULK_PAGES (BLOCK_BULK_SECTORS/8u)
+#define BULK_VA (DMA_VA+32u*PAGE_SIZE)
 #define PORT_MAX 32u /* one DMA slot per implemented port, including quarantined slots */
-struct sata {struct blockdev dev;volatile uint32_t *r;volatile uint8_t *mem;uint64_t pa;unsigned lba48,online,flushop;};
+struct sata {struct blockdev dev;volatile uint32_t *r;volatile uint8_t *mem;uint64_t pa,bulk_pa[BULK_PAGES];volatile uint8_t *bulk;unsigned lba48,online,flushop;};
 static struct sata ports[PORT_MAX];
 extern uint64_t pci_ahci_bar(void);
 /* Use elapsed time rather than a short CPU-dependent spin limit. The
@@ -71,41 +73,58 @@ static int link_reset(volatile uint32_t *r) {
     return wait_bits(r+10,0xf0fu,0x103u,5000);
 }
 
-static int command(struct sata *d,unsigned op,uint64_t lba,int ext) {
+static int command(struct sata *d,unsigned op,uint64_t lba,int ext,unsigned count) {
     unsigned writing=op==0x35 || op==0xca,flush=op==0xe7 || op==0xea;
     volatile uint32_t *r=d->r;volatile uint8_t *m=d->mem;
-    if(!d->online)return 0;
+    if(!d->online || (!flush && (!count || count>BLOCK_BULK_SECTORS || (count>1&&!d->bulk))))return 0;
+    unsigned bytes=flush?0:count*512;
+    unsigned entries=flush?0:count==1?1:(bytes+4095)/4096;
     if(!wait_clear(r+8,0x88) || r[13] || r[14]) {
         klog("ahci0: command 0x%x not ready tfd 0x%x sact 0x%x ci 0x%x cmd 0x%x",op,r[8],r[13],r[14],r[6]);return 0;
     }
     for(unsigned i=0;i<32;++i)m[i]=0;
-    for(unsigned i=0x500;i<0x600;++i)m[i]=0;
+    for(unsigned i=0x500;i<0x800;++i)m[i]=0;
     volatile uint32_t *cl=(volatile uint32_t *)(void *)m,*ct=(volatile uint32_t *)(void *)(m+0x500);
-    cl[0]=5|(writing?1u<<6:0)|(flush?0:1u<<16);cl[2]=(uint32_t)(d->pa+0x500);cl[3]=0;
-    ct[32]=(uint32_t)(d->pa+0x800);ct[33]=0;ct[35]=511;
+    cl[0]=5|(writing?1u<<6:0)|(entries<<16);cl[2]=(uint32_t)(d->pa+0x500);cl[3]=0;
+    for(unsigned i=0;i<entries;++i){
+        unsigned size=bytes-i*4096;if(size>4096)size=4096;
+        ct[32+i*4]=(uint32_t)(count==1?d->pa+0x800:d->bulk_pa[i]);ct[33+i*4]=0;ct[35+i*4]=size-1;
+    }
     volatile uint8_t *fis=m+0x500;fis[0]=0x27;fis[1]=0x80;fis[2]=op;
     if(op==0xec)fis[7]=0xa0;
-    if(op!=0xec && !flush) {fis[4]=lba;fis[5]=lba>>8;fis[6]=lba>>16;fis[7]=0x40|(ext?0:(lba>>24)&15);if(ext) {fis[8]=lba>>24;fis[9]=lba>>32;fis[10]=lba>>40;}fis[12]=1;}
+    if(op!=0xec && !flush) {fis[4]=lba;fis[5]=lba>>8;fis[6]=lba>>16;fis[7]=0x40|(ext?0:(lba>>24)&15);if(ext) {fis[8]=lba>>24;fis[9]=lba>>32;fis[10]=lba>>40;}fis[12]=count;if(ext)fis[13]=count>>8;}
     r[4]=~0u;r[12]=~0u;fence();r[14]=1;
     int completed=wait_bits(r+14,1,0,op==0xec?10000:5000);
     fence();
-    if(!completed || (r[4]&0x79000000u) || (r[8]&0x21) || cl[1]!=(flush?0u:512u)) {
+    if(!completed || (r[4]&0x79000000u) || (r[8]&0x21) || cl[1]!=bytes) {
         klog("ahci0: command 0x%x done %u bytes %u ci 0x%x tfd 0x%x is 0x%x serr 0x%x cmd 0x%x",op,(unsigned)completed,cl[1],r[14],r[8],r[4],r[12],r[6]);
         d->online=0;if(op!=0xec)(void)stop(r);return 0;
     }
     return 1;
 }
-static int sata_read(void *arg,uint64_t lba,uint8_t *out) {
-    struct sata *d=arg;if(lba>=d->dev.sectors || !command(d,d->lba48?0x25:0xc8,lba,d->lba48))return 0;
-    for(unsigned i=0;i<512;++i)out[i]=d->mem[0x800+i];
+static int sata_read_many(void *arg,uint64_t lba,unsigned count,uint8_t *out) {
+    struct sata *d=arg;if(!count || count>BLOCK_BULK_SECTORS || lba>=d->dev.sectors || count>d->dev.sectors-lba)return 0;
+    if(!command(d,d->lba48?0x25:0xc8,lba,d->lba48,count))return 0;
+    volatile uint8_t *buf=count==1?d->mem+0x800:d->bulk;
+    for(unsigned i=0;i<count*512;++i)out[i]=buf[i];
     return 1;
 }
-static int sata_write(void *arg,uint64_t lba,const uint8_t *in) {
-    struct sata *d=arg;if(!d->online || !d->flushop || lba>=d->dev.sectors)return 0;
-    for(unsigned i=0;i<512;++i)d->mem[0x800+i]=in[i];
-    return command(d,d->lba48?0x35:0xca,lba,d->lba48);
+static int sata_write_many(void *arg,uint64_t lba,unsigned count,const uint8_t *in) {
+    struct sata *d=arg;if(!d->online || !d->flushop || !count || count>BLOCK_BULK_SECTORS || lba>=d->dev.sectors || count>d->dev.sectors-lba || (count>1&&!d->bulk))return 0;
+    volatile uint8_t *buf=count==1?d->mem+0x800:d->bulk;
+    for(unsigned i=0;i<count*512;++i)buf[i]=in[i];
+    return command(d,d->lba48?0x35:0xca,lba,d->lba48,count);
 }
-static int sata_flush(void *arg) {struct sata *d=arg;return d->flushop && command(d,d->flushop,0,0);}
+static int sata_read(void *arg,uint64_t lba,uint8_t *out){return sata_read_many(arg,lba,1,out);}
+static int sata_write(void *arg,uint64_t lba,const uint8_t *in){return sata_write_many(arg,lba,1,in);}
+static int sata_flush(void *arg){struct sata *d=arg;return d->flushop&&command(d,d->flushop,0,0,0);}
+static void bulk_setup(struct sata *d,struct pmm *p,unsigned slot){
+    uint64_t va=BULK_VA+(uint64_t)slot*BULK_PAGES*PAGE_SIZE;unsigned n=0;
+    for(;n<BULK_PAGES;++n){uint64_t pa=pmm_alloc(p,0,UINT64_C(0x100000000));if(!pa)break;
+        if(!vm_map(va+n*PAGE_SIZE,pa,VM_WRITE)){pmm_free(p,pa);break;}d->bulk_pa[n]=pa;}
+    if(n==BULK_PAGES){d->bulk=(volatile uint8_t *)(uintptr_t)va;return;}
+    while(n){--n;if(!vm_unmap(va+n*PAGE_SIZE)||!pmm_free(p,d->bulk_pa[n]))halt();}
+}
 static uint16_t word(struct sata *d,unsigned i) {return d->mem[0x800+i*2]|(uint16_t)d->mem[0x801+i*2]<<8;}
 unsigned ahci_probe(struct pmm *p,const struct blockdev **out,unsigned cap) {
     uint64_t bar=pci_ahci_bar();if(!bar){klog("ahci0: no usable PCI AHCI controller");return 0;}
@@ -167,7 +186,7 @@ unsigned ahci_probe(struct pmm *p,const struct blockdev **out,unsigned cap) {
         if(!wait_bits(r+6,1u<<15,1u<<15,2000)) {
             klog("ahci0: port %u command engine start timeout cmd 0x%x",i,r[6]);goto reject;
         }
-        if(!command(d,0xec,0,0)) {
+        if(!command(d,0xec,0,0,1)) {
             klog("ahci0: port %u identify failed tfd 0x%x is 0x%x serr 0x%x",i,r[8],r[4],r[12]);goto reject;
         }
         klog("ahci0: port %u identify words 49 0x%x 83 0x%x 106 0x%x",i,(unsigned)word(d,49),(unsigned)word(d,83),(unsigned)word(d,106));
@@ -178,7 +197,8 @@ unsigned ahci_probe(struct pmm *p,const struct blockdev **out,unsigned cap) {
         else sectors=word(d,60)|(uint32_t)word(d,61)<<16;
         if(!sectors || sectors>(d->lba48?UINT64_C(0x1000000000000):UINT64_C(0x10000000))) {klog("ahci0: port %u invalid capacity %q",i,sectors);goto reject;}
         uint16_t features=word(d,83);d->flushop=(features&0xc000)==0x4000?(d->lba48 && (features&0x2000)?0xea:(features&0x1000)?0xe7:0):0;
-        d->dev=(struct blockdev){sectors,sata_read,d,d->flushop?sata_write:0,d->flushop?sata_flush:0};out[count]=&d->dev;klog("sd%u at ahci0 port %u: %q MiB, dma",count,i,sectors/2048);++count;
+        bulk_setup(d,p,allocated-1);
+        d->dev=(struct blockdev){sectors,sata_read,d,d->flushop?sata_write:0,d->flushop?sata_flush:0,d->bulk?sata_read_many:0,d->bulk&&d->flushop?sata_write_many:0};out[count]=&d->dev;klog("sd%u at ahci0 port %u: %q MiB, dma",count,i,sectors/2048);++count;
         continue;
  reject:
         d->online=0;

@@ -6,6 +6,14 @@
 #define P9_BOOT_MAGIC UINT32_C(0x50394249)
 #define P9_BOOT_NX 1u
 #define P9_BOOT_TSC 2u
+#define P9_BOOT_WRITE_ROOT 4u
+#define P9_DISPLAY_AUTO 0u
+#define P9_DISPLAY_TEXT 1u
+#define P9_DISPLAY_NATIVE 2u
+#define P9_DISPLAY_VBE 3u
+static inline int p9_installed_root_write(unsigned mode,unsigned flags,int guest){
+    return mode==0 && (guest || (flags&P9_BOOT_WRITE_ROOT));
+}
 #define P9_MAP_MAX 128u
 struct memory_range {
     uint64_t base, length;
@@ -38,6 +46,8 @@ void console_init(void);
 void kprintf(const char *, ...);
 void clock_init(uint32_t);
 void klog(const char *, ...);
+size_t console_messages(char *, size_t);
+void power_chipset(uint32_t);
 void idt_init(void);
 void idt_enable_ist(void);
 void pci_probe(void);
@@ -73,6 +83,15 @@ uint64_t rtc_epoch(void);
 unsigned cpu_phys_bits(void);
 void acpi_probe(void);
 int acpi_checksum(const void *, size_t);
+struct acpi_power {
+    uint64_t dsdt;
+    uint16_t pm1a, pm1b, smi, reset;
+    uint8_t enable, reset_value, type_a, type_b, s5, kbc;
+};
+int acpi_fadt(const uint8_t *, size_t, struct acpi_power *);
+int acpi_s5(const uint8_t *, size_t, struct acpi_power *);
+void power_configure(const struct acpi_power *);
+
 struct madt_info { unsigned cpus, enabled, ioapics, overrides; uint64_t lapic; };
 int madt_parse(const uint8_t *, size_t, struct madt_info *);
 #define VM_WRITE 1u

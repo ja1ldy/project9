@@ -4,7 +4,7 @@
 #include "term.h"
 #include "font10x20.h"
 #define FB_VA (VM_BASE+0x1000000)
-#define COLS 128u
+#define COLS 136u
 #define ROWS 51u
 static struct fb_mode mode;
 static unsigned rows,cols,row,col;
@@ -19,6 +19,19 @@ static void pixel(unsigned x,unsigned y,int on) {
         *(volatile uint32_t *)(void *)p=(v<<mode.red)|(v<<mode.green)|(v<<mode.blue);
     } else {
         p[mode.red/8]=(uint8_t)v;p[mode.green/8]=(uint8_t)v;p[mode.blue/8]=(uint8_t)v;
+    }
+}
+static void clear_pixels(void){
+    for(unsigned y=0;y<mode.height;++y){
+        if(mode.depth==32){
+            volatile uint32_t *dst=(volatile uint32_t *)(void *)(pixels+y*mode.pitch);
+            unsigned count=mode.width;
+#if defined(__x86_64__) || defined(__i386__)
+            __asm__ volatile("cld; rep stosl":"+D"(dst),"+c"(count):"a"(0):"memory");
+#else
+            while(count--)*dst++=0;
+#endif
+        }else for(unsigned x=0;x<mode.width;++x)pixel(x,y,0);
     }
 }
 static void draw(unsigned y,unsigned x,int cursor) {
@@ -43,7 +56,7 @@ int fb_attach(const struct fb_mode *m) {
 #endif
     rows=m->height/20;cols=m->width/10;
     row=col=pending_wrap=owner=0;term=(struct term){0};
-    for(unsigned y=0;y<m->height;++y) for(unsigned x=0;x<m->width;++x) pixel(x,y,0);
+    clear_pixels();
     for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) cells[y][x]=' ';
     draw(0,0,1);return 1;
 }
@@ -92,7 +105,7 @@ int fb_owned(unsigned pid) {return pid && owner==pid;}
 int fb_release(unsigned pid) {
     if(!fb_owned(pid))return 0;
     owner=0;
-    for(unsigned y=0;y<mode.height;++y)for(unsigned x=0;x<mode.width;++x)pixel(x,y,0);
+    clear_pixels();
     for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<cols;++x)draw(y,x,y==row && x==col);
     return 1;
 }

@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 #define SET_LIMIT (256ull*1024*1024)
-struct stream {z_stream z;int fd,eof;uint64_t total;uint8_t input[4096];};
+struct stream {z_stream z;int fd,eof;uint64_t total,limit;uint8_t input[4096];};
 struct dir_mode {char path[256];unsigned mode;struct dir_mode *next;};
 static voidpf zalloc_mem(voidpf opaque,uInt n,uInt size){(void)opaque;return calloc(n,size);}
 static void zfree_mem(voidpf opaque,voidpf p){(void)opaque;free(p);}
@@ -20,7 +20,7 @@ static int output(struct stream *s,void *buf,unsigned n){
     while(s->z.avail_out){
         if(!s->z.avail_in){ssize_t r=read(s->fd,s->input,sizeof(s->input));if(r<=0)return -1;s->z.next_in=s->input;s->z.avail_in=(unsigned)r;}
         unsigned before=s->z.avail_out,in=s->z.avail_in;int r=inflate(&s->z,Z_NO_FLUSH);
-        s->total+=before-s->z.avail_out;if(s->total>SET_LIMIT)return -1;
+        s->total+=before-s->z.avail_out;if(s->total>s->limit)return -1;
         if(r==Z_STREAM_END){s->eof=1;break;}
         if(r!=Z_OK||(before==s->z.avail_out&&in==s->z.avail_in))return -1;
     }
@@ -69,7 +69,7 @@ static int link_safe(const char *name,const char *target){
 int extract_set(const char *archive,const char *root){
     struct stat st;if(lstat(root,&st)<0||!S_ISDIR(st.st_mode))return 0;
     struct stream *s=calloc(1,sizeof(*s));if(!s)return 0;
-    s->fd=open(archive,O_RDONLY);if(s->fd<0){free(s);return 0;}
+    s->limit=SET_LIMIT;s->fd=open(archive,O_RDONLY);if(s->fd<0){free(s);return 0;}
     s->z.zalloc=zalloc_mem;s->z.zfree=zfree_mem;int ok=0,init=inflateInit2(&s->z,31)==Z_OK;
     uint8_t h[512];struct dir_mode *dirs=0;unsigned entries=0;
     if(!init)goto out;
@@ -97,4 +97,23 @@ int extract_set(const char *archive,const char *root){
     while(dirs){struct dir_mode *d=dirs;dirs=d->next;if(ok&&chmod(d->path,d->mode)<0)ok=0;free(d);}
     if(init)inflateEnd(&s->z);
     close(s->fd);free(s);return ok;
+}
+
+int stream_image(const char *path,uint64_t size,int (*consume)(void *,uint64_t,const uint8_t *,size_t),void *arg){
+    if(!size || size>UINT64_C(1073741824) || size%65536 || !consume)return 0;
+    struct stream *s=calloc(1,sizeof(*s));uint8_t *buf=malloc(65536);int ok=0;
+    if(!s||!buf){free(s);free(buf);return 0;}
+    s->limit=size;s->fd=open(path,O_RDONLY);if(s->fd<0)goto out;
+    s->z.zalloc=zalloc_mem;s->z.zfree=zfree_mem;
+    if(inflateInit2(&s->z,31)!=Z_OK)goto close_file;
+    for(uint64_t off=0;off<size;off+=65536){
+        if(!exact(s,buf,65536)||!consume(arg,off,buf,65536))goto finish;
+    }
+    if(output(s,buf,1)==0 && s->eof && !s->z.avail_in && read(s->fd,buf,1)==0)ok=1;
+ finish:
+    inflateEnd(&s->z);
+ close_file:
+    if(close(s->fd)<0)ok=0;
+ out:
+    free(s);free(buf);return ok;
 }

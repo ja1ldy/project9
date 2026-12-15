@@ -19,7 +19,7 @@ static int write_sector(void *arg,uint64_t lba,const uint8_t *in){(void)arg;if(l
 }
 static int flush(void *arg){(void)arg;++flushes;return 1;}
 int main(void){
-    static const struct blockdev disk={sizeof(target)/512,read_sector,0,write_sector,flush};
+    static const struct blockdev disk={sizeof(target)/512,read_sector,0,write_sector,flush,0,0};
     dev[1]=&disk;
     source[510]=0x55;source[511]=0xaa;source[512]=123;source[sizeof(source)-1]=42;
     assert(install_control(P9_INSTALL_BEGIN,1,P9_INSTALL_CONFIRM)<0);

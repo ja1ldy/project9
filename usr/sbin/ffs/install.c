@@ -8,69 +8,144 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/ioctl.h>
+#include "install_target.h"
+#include "install_hostname.h"
 #include <sys/mount.h>
-#include <sys/wait.h>
-#include <errno.h>
-#define ROOT_START 32768ull
-#define MAX_ROOT_SECTORS (2ull*1048576)
 static const char *const disks[]={"wd0","wd1","sd0","sd1","sd2","sd3"};
-static const char *const sets[]={"base","etc","man","xbase","xfont","xserv","xshare","kern"};
+#define IMAGE_PATH "/sets/rootfs.img.gz"
+#define IMAGE_CHUNK 65536u
 static int line(char *buf,unsigned n){if(!fgets(buf,n,stdin))return 0;size_t len=strlen(buf);if(!len||buf[len-1]!='\n'){int c;while((c=getchar())!='\n'&&c!=EOF){}return 0;}buf[len-1]=0;return 1;}
 static int disk_path(const char *name,char *path){for(unsigned i=0;i<sizeof(disks)/sizeof(disks[0]);++i)if(!strcmp(name,disks[i])){snprintf(path,32,"/dev/%s",name);return 1;}return 0;}
 static int io(int fd,uint64_t off,void *p,size_t n,int writing){if(off>INT64_MAX||lseek(fd,(off_t)off,SEEK_SET)!=(off_t)off)return 0;uint8_t *b=p;
     while(n){ssize_t r=writing?write(fd,b,n):read(fd,b,n);if(r<=0||(size_t)r>n)return 0;b+=r;n-=r;}return 1;}
-static int allzero(const uint8_t *p,unsigned n){for(unsigned i=0;i<n;++i)if(p[i])return 0;return 1;}
-static int blank(int fd,uint64_t sectors){uint8_t b[512];return sectors>=ROOT_START+65536&&sectors<=INT64_MAX/512&&io(fd,0,b,sizeof(b),0)&&allzero(b,sizeof(b))&&io(fd,512,b,sizeof(b),0)&&allzero(b,sizeof(b))&&io(fd,(sectors-1)*512,b,sizeof(b),0)&&allzero(b,sizeof(b));}
+static int target_read(void *arg,uint64_t sector,uint8_t *b){return io(*(int *)arg,sector*512,b,512,0);}
 static void p32(uint8_t *p,uint32_t n){for(unsigned i=0;i<4;++i)p[i]=(uint8_t)(n>>(i*8));}
 static int checked_write(int fd,uint64_t off,const void *data,size_t n){uint8_t b[512];const uint8_t *p=data;while(n){size_t len=n>sizeof(b)?sizeof(b):n;if(!io(fd,off,(void *)p,len,1)||!io(fd,off,b,len,0)||memcmp(b,p,len))return 0;n-=len;off+=len;p+=len;}return 1;}
-static int run(char *const argv[]){pid_t p=fork();if(p<0)return 0;if(!p){execve(argv[0],argv,environ);_exit(127);}int st;while(waitpid(p,&st,0)<0)if(errno!=EINTR)return 0;return WIFEXITED(st)&&WEXITSTATUS(st)==0;}
 static int response(char *name){char buf[64];int fd=open("/install.conf",O_RDONLY);if(fd<0)return 0;ssize_t n=read(fd,buf,sizeof(buf)-1);close(fd);if(n!=23)return 0;buf[n]=0;if(memcmp(buf,"disk=",5)||strcmp(buf+8,"\nconfirm=ERASE\n"))return 0;memcpy(name,buf+5,3);name[3]=0;return 1;}
 static int available(const char *path,struct p9_disk_geometry *g){int fd=open(path,O_RDONLY);if(fd<0)return 0;int ok=ioctl(fd,P9_DIOCGINFO,g)==0&&g->sector_size==512&&!g->mounted;close(fd);return ok;}
 static uint8_t *load(const char *path,size_t max,size_t *size){struct stat st;if(lstat(path,&st)<0||!S_ISREG(st.st_mode)||!st.st_size||st.st_size>max)return 0;int fd=open(path,O_RDONLY);if(fd<0)return 0;
     uint8_t *data=malloc((size_t)st.st_size);int ok=data&&io(fd,0,data,(size_t)st.st_size,0);close(fd);if(!ok){free(data);return 0;}*size=(size_t)st.st_size;return data;}
-static int marker(void){int fd=open("/mnt/.p9-installed",O_WRONLY|O_CREAT|O_EXCL,0600);if(fd<0)return 0;int ok=write(fd,"ffs2\n",5)==5&&fsync(fd)==0;if(close(fd)<0)ok=0;return ok;}
+struct copy_state {int fd,verify;uint64_t bytes;uint8_t *readback;unsigned percent;};
+static int copy_chunk(void *arg,uint64_t off,const uint8_t *data,size_t n){
+    struct copy_state *s=arg;uint64_t pos=ROOT_START*512+off;
+    if(s->verify){if(!io(s->fd,pos,s->readback,n,0)||memcmp(s->readback,data,n))return 0;}
+    else if(!io(s->fd,pos,(void *)data,n,1))return 0;
+    unsigned percent=(unsigned)((off+n)*100/s->bytes);
+    if(percent>=s->percent+5 || percent==100){printf("  %u%% (%llu/%llu MiB)\n",percent,(unsigned long long)((off+n)/1048576),(unsigned long long)(s->bytes/1048576));fflush(stdout);s->percent=percent;}
+    return 1;
+}
+static int image_size(uint64_t *size){
+    size_t n;uint8_t *meta=load("/sets/rootfs.size",8,&n);if(!meta)return 0;
+    uint64_t bytes=0;if(n==8)for(unsigned i=0;i<8;++i)bytes|=(uint64_t)meta[i]<<(i*8);free(meta);
+    if(bytes<32ull*1048576 || bytes>MAX_ROOT_SECTORS*512 || bytes%1048576)return 0;
+    struct stat st;if(lstat(IMAGE_PATH,&st)<0||!S_ISREG(st.st_mode)||st.st_size<18)return 0;
+    *size=bytes;return 1;
+}
+static int configure_hostname(const char *disk,const char *hostname){
+    char part[32],text[256],check[256];
+    int n=snprintf(text,sizeof(text),"%s\n",hostname);
+    if(n<1||(size_t)n>=sizeof(text))return 0;
+    snprintf(part,sizeof(part),"/dev/%sp1",disk);
+    if(p9_mount(part,"/mnt",1)<0){perror("mount target");return 0;}
+    int fd=open("/mnt/etc/hostname",O_WRONLY|O_TRUNC),ok=0;
+    if(fd>=0){ok=io(fd,0,text,(size_t)n,1)&&fsync(fd)==0;if(close(fd)<0)ok=0;}
+    if(ok){fd=open("/mnt/etc/hostname",O_RDONLY);if(fd<0)ok=0;
+        else{struct stat st;ok=fstat(fd,&st)==0&&st.st_size==(uint64_t)n&&io(fd,0,check,(size_t)n,0)&&!memcmp(text,check,(size_t)n);if(close(fd)<0)ok=0;}}
+    if(p9_umount("/mnt")<0){perror("unmount target");ok=0;}
+    return ok;
+}
 static int install(int automatic){
-    char name[64],path[32],part[40],archive[64];struct p9_disk_geometry g;uint8_t table[512]={0};int fd=-1,mounted=0,ok=0;
-    uint8_t *boot=0,*kernel=0;size_t boot_size=0,kernel_size=0;
+    char name[64],path[32],hostname[256]=INSTALL_HOSTNAME;struct p9_disk_geometry g;uint8_t table[512]={0};int fd=-1,ok=0,modified=0;
+    uint8_t *boot=0,*kernel=0,*readback=0;size_t boot_size=0,kernel_size=0;uint64_t bytes=0;
     puts("Detected installation targets (MiB):");
     for(unsigned i=0;i<sizeof(disks)/sizeof(disks[0]);++i){disk_path(disks[i],path);if(available(path,&g))printf("%s: %llu\n",disks[i],(unsigned long long)(g.sectors/2048));}
     if(automatic){if(!response(name)){puts("Invalid /install.conf. No disks modified.");return 0;}}
     else{printf("Target disk (or return to cancel): ");fflush(stdout);if(!line(name,sizeof(name))||!*name)return 0;}
     if(!disk_path(name,path)||!available(path,&g)){puts("Unknown or mounted disk.");return 0;}
-    if(!automatic){printf("Install FFS2 and distribution sets on %s. Existing data may be lost. Use only a spare disk.\nType ERASE to continue: ",name);fflush(stdout);char confirm[64];if(!line(confirm,sizeof(confirm))||strcmp(confirm,"ERASE")){puts("Cancelled.");return 0;}}
-    for(unsigned i=0;i<sizeof(sets)/sizeof(sets[0]);++i){struct stat st;snprintf(archive,sizeof(archive),"/sets/%s.tgz",sets[i]);if(lstat(archive,&st)<0||!S_ISREG(st.st_mode)||!st.st_size){puts("Installation sets missing. No disks modified.");return 0;}}
-    fd=open(path,O_RDWR);if(fd<0||ioctl(fd,P9_DIOCGINFO,&g)<0||!g.writable||g.mounted||g.first||!blank(fd,g.sectors)){puts("Target refused. Requires an unmounted blank spare disk of at least 48 MiB.");goto out;}
-    uint64_t count=g.sectors-ROOT_START;if(count>MAX_ROOT_SECTORS)count=MAX_ROOT_SECTORS;count&=~15ull;
+    if(!automatic){printf("Install prebuilt FFS2 system on %s. Existing data may be lost. Use only a spare disk.\nType ERASE to continue: ",name);fflush(stdout);char confirm[64];if(!line(confirm,sizeof(confirm))||strcmp(confirm,"ERASE")){puts("Cancelled.");return 0;}}
+    if(!automatic){
+        for(;;){printf("System hostname? [%s] ",INSTALL_HOSTNAME);fflush(stdout);
+            if(!line(hostname,sizeof(hostname)))return 0;
+            if(!*hostname)strcpy(hostname,INSTALL_HOSTNAME);
+            if(hostname_valid(hostname))break;
+            puts("Invalid hostname. Use letters numbers dots and hyphens.");}
+        puts("This release uses a single root account without password authentication.");
+    }
+    boot=load("/sets/boot.bin",512,&boot_size);kernel=load("/sets/kernel.bin",512*1024,&kernel_size);
+    readback=malloc(IMAGE_CHUNK);
+    if(!image_size(&bytes)||!boot||boot_size!=512||boot[510]!=0x55||boot[511]!=0xaa||!target_zero(boot+440,70)||!kernel||!readback){puts("Invalid installation payload.");goto out;}
+    fd=open(path,O_RDWR);if(fd<0){perror(path);goto out;}
+    if(ioctl(fd,P9_DIOCGINFO,&g)<0){perror("disk geometry");goto out;}
+    if(g.sector_size!=512||g.first||!g.writable||g.mounted){puts("Target refused. Requires a writable unmounted whole disk with 512 byte logical sectors.");goto out;}
+    int backup_gpt=0;enum target_state state=target_probe(g.sectors,target_read,&fd,&backup_gpt);
+    if(state==TARGET_SMALL){puts("Target refused. Disk is smaller than 48 MiB.");goto out;}
+    if(state==TARGET_RANGE){puts("Target refused. Disk exceeds supported byte offsets.");goto out;}
+    if(state==TARGET_READ_ERROR){puts("Target refused. Cannot read disk metadata sectors.");goto out;}
+    if(state==TARGET_MEDIA){puts("Target refused. Project9 installer media cannot be overwritten.");goto out;}
+    if(state==TARGET_USED){
+        if(automatic){puts("Target refused. Autoinstall requires a blank spare disk.");goto out;}
+        char confirm[64],expected[32];snprintf(expected,sizeof(expected),"ERASE %s",name);
+        printf("%s contains existing data. All existing partitions will be lost.\nType %s to overwrite this disk: ",name,expected);fflush(stdout);
+        if(!line(confirm,sizeof(confirm))||strcmp(confirm,expected)){puts("Cancelled. No disks modified.");close(fd);return 0;}
+    }
+    uint64_t count=bytes/512;
+    if(count>target_root_sectors(g.sectors)){puts("Target refused. Disk too small for prebuilt root image.");goto out;}
+    printf("Target capacity: %llu MiB; FFS2 root: %llu MiB\n",(unsigned long long)(g.sectors/2048),(unsigned long long)(count/2048));
+    if(g.sectors-ROOT_START>count)puts("Remaining disk space will be unused by this version.");
     /* leave an inactive partition and no boot code until the filesystem is verified */
     table[447]=0xfe;table[448]=table[449]=0xff;table[450]=0xa5;table[451]=0xfe;table[452]=table[453]=0xff;
     p32(table+454,(uint32_t)ROOT_START);p32(table+458,(uint32_t)count);table[510]=0x55;table[511]=0xaa;
+    modified=1;
     if(!checked_write(fd,0,table,sizeof(table))||fsync(fd)<0)goto out;
-    if(close(fd)<0){fd=-1;goto out;}fd=-1;
-    snprintf(part,sizeof(part),"%sp1",path);
-    printf("Formatting FFS2 root (%llu MiB)\n",(unsigned long long)(count/2048));
-    char *newfs[]={"/sbin/newfs","-O","2","-y",part,0};if(!run(newfs))goto out;
-    if(p9_mount(part,"/mnt",1)<0){perror("mount");goto out;}mounted=1;
-    for(unsigned i=0;i<sizeof(sets)/sizeof(sets[0]);++i){snprintf(archive,sizeof(archive),"/sets/%s.tgz",sets[i]);printf("Extracting %s.tgz\n",sets[i]);fflush(stdout);if(!extract_set(archive,"/mnt"))goto out;}
-    if(!marker())goto out;
-    boot=load("/mnt/usr/mdec/boot.bin",512,&boot_size);kernel=load("/mnt/usr/mdec/kernel.bin",512*1024,&kernel_size);
-    if(!boot||boot_size!=512||boot[510]!=0x55||boot[511]!=0xaa||!allzero(boot+440,70)||!kernel)goto out;
-    if(p9_umount("/mnt")<0){perror("umount");goto out;}mounted=0;
-    char *fsck[]={"/sbin/fsck_ffs","-n",part,0};if(!run(fsck))goto out;
-    fd=open(path,O_RDWR);if(fd<0)goto out;
+    if(state==TARGET_USED){
+        uint8_t zero[512]={0};
+        if(!checked_write(fd,512,zero,sizeof(zero))||
+           (backup_gpt&&!checked_write(fd,(g.sectors-1)*512,zero,sizeof(zero)))||fsync(fd)<0)goto out;
+    }
+    struct copy_state copy={fd,0,bytes,readback,0};
+    puts("Writing prebuilt FFS2 image");fflush(stdout);
+    if(!stream_image(IMAGE_PATH,bytes,copy_chunk,&copy)||fsync(fd)<0)goto out;
+    puts("Verifying FFS2 image");fflush(stdout);copy.verify=1;copy.percent=0;
+    if(!stream_image(IMAGE_PATH,bytes,copy_chunk,&copy))goto out;
     uint8_t current[512];if(!io(fd,0,current,sizeof(current),0)||memcmp(current,table,sizeof(table)))goto out;
-    /* zero the unused tail of the fixed bios kernel transfer window */
-    if(!checked_write(fd,512,kernel,kernel_size))goto out;
-    uint8_t zeros[512]={0};for(uint64_t off=512+kernel_size;off<512+512*1024;){size_t n=512+512*1024-off;if(n>512)n=512;if(!checked_write(fd,off,zeros,n))goto out;off+=n;}
+    /* write the padded kernel window in large aligned transfers */
+    uint8_t *window=calloc(1,IMAGE_CHUNK);if(!window)goto out;
+    int kernel_ok=1;
+    for(size_t off=0;off<512*1024;off+=IMAGE_CHUNK){
+        memset(window,0,IMAGE_CHUNK);
+        if(off<kernel_size){size_t n=kernel_size-off;if(n>IMAGE_CHUNK)n=IMAGE_CHUNK;memcpy(window,kernel+off,n);}
+        if(!io(fd,512+off,window,IMAGE_CHUNK,1)){kernel_ok=0;break;}
+    }
+    if(kernel_ok)kernel_ok=fsync(fd)==0;
+    for(size_t off=0;kernel_ok&&off<512*1024;off+=IMAGE_CHUNK){
+        memset(window,0,IMAGE_CHUNK);
+        if(off<kernel_size){size_t n=kernel_size-off;if(n>IMAGE_CHUNK)n=IMAGE_CHUNK;memcpy(window,kernel+off,n);}
+        if(!io(fd,512+off,readback,IMAGE_CHUNK,0)||memcmp(window,readback,IMAGE_CHUNK))kernel_ok=0;
+    }
+    free(window);if(!kernel_ok)goto out;
     if(fsync(fd)<0)goto out;
+    if(strcmp(hostname,INSTALL_HOSTNAME)){
+        puts("Configuring hostname");fflush(stdout);
+        if(close(fd)<0){fd=-1;goto out;}fd=-1;
+        if(!configure_hostname(name,hostname))goto out;
+        fd=open(path,O_RDWR);if(fd<0)goto out;
+        if(ioctl(fd,P9_DIOCGINFO,&g)<0||g.first||g.sector_size!=512||!g.writable||g.mounted||g.sectors<ROOT_START+count||
+           !io(fd,0,current,sizeof(current),0)||memcmp(current,table,sizeof(table)))goto out;
+    }
     memcpy(table,boot,440);table[446]=0x80;
     if(!checked_write(fd,0,table,sizeof(table))||fsync(fd)<0)goto out;
     ok=1;
  out:
-    if(mounted&&p9_umount("/mnt")<0)perror("umount");
     if(fd>=0)close(fd);
-    free(boot);free(kernel);
-    if(ok)puts("Installation complete. Remove installer media and reboot.");
-    else puts("Installation failed. Target may be partly written. Do not boot it.");
+    free(boot);free(kernel);free(readback);
+    if(ok){
+        puts("\nCongratulations! Your Project9 system has been installed successfully.");
+        printf("System hostname: %s\n",hostname);
+        puts("Installation complete. Remove installer media and reboot.");
+        puts("Use boot -w to test writable root on physical hardware.");
+    }
+    else if(modified)puts("Installation failed. Target may be partly written. Do not boot it.");
+    else puts("Installation failed. No disks modified.");
     return ok;
 }
 int main(int argc,char **argv){if(argc>2||(argc==2&&strcmp(argv[1],"-a"))){fprintf(stderr,"usage: install [-a]\n");return 2;}return install(argc==2)?0:1;}

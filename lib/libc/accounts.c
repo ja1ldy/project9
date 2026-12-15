@@ -26,6 +26,28 @@ static int idnum(const char *s,uint32_t *v){if(!*s)return 0;uint32_t n=0;while(*
 static struct passwd *nextpw(FILE *f){char *v[7];uint32_t u,g;while(record(f,pwbuf,sizeof(pwbuf))){if(!fields(pwbuf,v,7)||!*v[0]||!idnum(v[2],&u)||!idnum(v[3],&g))continue;pw=(struct passwd){v[0],v[1],u,g,v[4],v[5],v[6]};return &pw;}return 0;}
 static struct passwd *findpw(const char *name,uid_t uid){FILE *f=fopen("/etc/passwd","r");if(!f)return 0;struct passwd *p;while((p=nextpw(f))!=0){if(name?!strcmp(name,p->pw_name):uid==p->pw_uid)break;}fclose(f);return p;}
 struct passwd *getpwnam(const char *n){return n?findpw(n,0):0;}struct passwd *getpwuid(uid_t u){return findpw(0,u);}
+static int findpw_r(const char *name,uid_t uid,struct passwd *out,char *buf,size_t cap,struct passwd **result){
+    if(!result)return EINVAL;
+    *result=0;
+    if(!out||!buf)return EINVAL;
+    FILE *f=fopen("/etc/passwd","r");if(!f)return errno;
+    char row[512],*v[7];uint32_t u,g;int error=0;
+    while(record(f,row,sizeof(row))){
+        if(!fields(row,v,7)||!*v[0]||!idnum(v[2],&u)||!idnum(v[3],&g))continue;
+        if(name?strcmp(name,v[0]):uid!=u)continue;
+        unsigned fields_to_copy[]={0,1,4,5,6};size_t need=0;
+        for(unsigned i=0;i<5;++i)need+=strlen(v[fields_to_copy[i]])+1;
+        if(need>cap){error=ERANGE;break;}
+        char *dst[5];for(unsigned i=0;i<5;++i){size_t n=strlen(v[fields_to_copy[i]])+1;dst[i]=buf;memcpy(buf,v[fields_to_copy[i]],n);buf+=n;}
+        *out=(struct passwd){dst[0],dst[1],u,g,dst[2],dst[3],dst[4]};*result=out;break;
+    }
+    if(ferror(f))error=EIO;
+    if(fclose(f)<0&&!error)error=EIO;
+    if(error)*result=0;
+    return error;
+}
+int getpwuid_r(uid_t u,struct passwd *p,char *b,size_t n,struct passwd **r){return findpw_r(0,u,p,b,n,r);}
+int getpwnam_r(const char *name,struct passwd *p,char *b,size_t n,struct passwd **r){if(!name){if(r)*r=0;return EINVAL;}return findpw_r(name,0,p,b,n,r);}
 void endpwent(void){if(pwfile)fclose(pwfile);pwfile=0;}void setpwent(void){endpwent();pwfile=fopen("/etc/passwd","r");}
 struct passwd *getpwent(void){if(!pwfile)setpwent();return pwfile?nextpw(pwfile):0;}
 static char *members[17];

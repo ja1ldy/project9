@@ -63,7 +63,8 @@ void kernel_main(const struct boot_info *info) {
     tss_init();
     idt_enable_ist();
     struct fb_mode fb;
-    int fb_ok=0;
+    const char *display=0;
+    clock_init(info->flags);
     if(info->reserved[0] && fb_parse((const uint8_t *)0x6000,&fb)) {
         int safe=1;
         for(unsigned i=0;i<info->count;++i) {
@@ -71,16 +72,23 @@ void kernel_main(const struct boot_info *info) {
             if(r->type==1 && r->length && r->base<fb.base+fb.bytes &&
                 (r->length>UINT64_MAX-r->base || r->base+r->length>fb.base)) safe=0;
         }
-        if(safe) fb_ok=fb_attach(&fb);
+        if(safe) {
+            display=display_attach(info,&fb);
+        }
     }
-    clock_init(info->flags);
-    klog("Project9/amd64 0.13a (GENERIC) #28: " BUILD_DATE);
+    klog("Project9/amd64 0.14b (GENERIC) #29: " BUILD_DATE);
 
     klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
         info->count, info->incomplete ? ", incomplete" : "");
     klog("mainbus0 (root)");
-    if(fb_ok) klog("fb0 at mainbus0: VBE %ux%u, %u bpp, 10x20 bitmap font (%ux%u cells), pitch %u bytes",fb.width,fb.height,fb.depth,fb.width/10,fb.height/20,fb.pitch);
+    if(display) klog("fb0 at mainbus0: %s %ux%u, %u bpp, 10x20 bitmap font (%ux%u cells), pitch %u bytes",display,fb.width,fb.height,fb.depth,fb.width/10,fb.height/20,fb.pitch);
     else klog("console: %s",info->reserved[0]?"VBE unusable; serial console":"VGA text fallback");
+    const volatile uint16_t *vbe_diag=(const volatile uint16_t *)0x6300;
+    if(vbe_diag[0]==1){
+        klog("gm45: firmware vbe version 0x%x, %u modes queried",(unsigned)vbe_diag[1],(unsigned)vbe_diag[2]);
+        klog("gm45: firmware 1366x768 entries %u, 1360x768 entries %u, usable panel candidates %u",(unsigned)vbe_diag[3],(unsigned)vbe_diag[4],(unsigned)vbe_diag[5]);
+        if(display && display[0]=='V')klog("gm45: selected firmware mode 0x%x (%ux%u)",info->reserved[0],fb.width,fb.height);
+    }
     cpu_probe();
     klog("cpu0: supervisor write protection, null page and boot stack guard enabled");
     klog("cpu0: execute disable %s", info->flags&P9_BOOT_NX ? "enabled" : "not supported");
@@ -124,7 +132,7 @@ void kernel_main(const struct boot_info *info) {
     klog("boot mode: %s", info->mode==2 ? "ramdisk installer" : info->mode ? "single user requested" : "normal");
     if(!user_workspace_init(&allocator)){klog("user: workspace allocation failed");halt();}
     if(!user_test(&allocator,info->flags)) {klog("user: ring 3 self-test failed");halt();}
-    storage_probe(&allocator,info->mode);
+    storage_probe(&allocator,info->mode,info->flags);
     if(!user_shell(&allocator,info->flags,info->mode)) {klog("user: shell failed");halt();}
     user_workspace_free(&allocator);
     klog("kernel halted");

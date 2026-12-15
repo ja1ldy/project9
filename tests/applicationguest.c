@@ -18,6 +18,10 @@
 int shell_main(void){
     char b[64];struct stat st;CHECK(getuid()==0&&getgid()==0&&setuid(1)<0&&errno==EPERM);
     struct passwd *pw=getpwnam("root");CHECK(pw&&pw->pw_uid==0&&!strcmp(pw->pw_dir,"/root"));struct group *g=getgrgid(0);CHECK(g&&!strcmp(g->gr_name,"wheel"));
+    struct passwd record,*found;char pwspace[128];
+    CHECK(getpwuid_r(0,&record,pwspace,sizeof(pwspace),&found)==0&&found==&record&&!strcmp(record.pw_name,"root"));
+    CHECK(getpwnam_r("root",&record,pwspace,1,&found)==ERANGE&&!found);
+    CHECK(getpwnam_r("p9-no-such-user",&record,pwspace,sizeof(pwspace),&found)==0&&!found);
     CHECK(gethostname(b,sizeof(b))==0&&!strcmp(b,"project9")&&sysconf(_SC_OPEN_MAX)==32);
     CHECK(lstat("/hello-link",&st)==0&&S_ISLNK(st.st_mode));CHECK(readlink("/hello-link",b,sizeof(b))==5&&!memcmp(b,"hello",5));CHECK(stat("/hello-link",&st)==0&&S_ISREG(st.st_mode)&&st.st_size==6&&st.st_nlink>0);
     FILE *f=fopen("/hello-link","r");CHECK(f&&fgetc(f)=='h'&&ungetc('h',f)=='h'&&ftell(f)==0&&fgets(b,sizeof(b),f)&&!strcmp(b,"hello\n"));CHECK(fgetc(f)==EOF&&feof(f)&&!ferror(f));rewind(f);CHECK(!feof(f)&&fread(b,1,5,f)==5&&!memcmp(b,"hello",5)&&fclose(f)==0);

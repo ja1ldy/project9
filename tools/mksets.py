@@ -74,29 +74,33 @@ def archive(root, members, output):
                         raise ValueError(f'unsupported release file {name}')
 
 
+def prepare_tree(source, kernel, raw_kernel, boot, fonts, root):
+    shutil.copytree(source, root, symlinks=True)
+    shutil.copy2(kernel, root / 'p9')
+    mdec = root / 'usr/mdec'
+    mdec.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(raw_kernel, mdec / 'kernel.bin')
+    shutil.copy2(boot, mdec / 'boot.bin')
+    # use the native shell in release sets
+    sh = root / 'bin/sh'
+    if sh.is_file() and not sh.is_symlink():
+        sh.rename(root / 'bin/p9sh')
+        sh.symlink_to('ksh')
+    if not (root / 'bin/ksh').is_file():
+        raise ValueError('native ksh missing')
+    (root / 'etc/p9-desktop').write_text('desktop\n')
+    font_files(fonts, root / 'usr/X11/share/fonts')
+    # do not ship guest regression executables as normal commands
+    for path in (root / 'usr/libexec').glob('p9-*test'):
+        if path.is_file():
+            path.unlink()
+
+
 def make_sets(source, kernel, raw_kernel, boot, fonts, output):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         root = Path(temp) / 'tree'
-        shutil.copytree(source, root, symlinks=True)
-        shutil.copy2(kernel, root / 'p9')
-        mdec = root / 'usr/mdec'
-        mdec.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(raw_kernel, mdec / 'kernel.bin')
-        shutil.copy2(boot, mdec / 'boot.bin')
-        # use the native shell in release sets
-        sh = root / 'bin/sh'
-        if sh.is_file() and not sh.is_symlink():
-            sh.rename(root / 'bin/p9sh')
-            sh.symlink_to('ksh')
-        if not (root / 'bin/ksh').is_file():
-            raise ValueError('native ksh missing')
-        (root / 'etc/p9-desktop').write_text('desktop\n')
-        font_files(fonts, root / 'usr/X11/share/fonts')
-        # do not ship guest regression executables as normal commands
-        for path in (root / 'usr/libexec').glob('p9-*test'):
-            if path.is_file():
-                path.unlink()
+        prepare_tree(source, kernel, raw_kernel, boot, fonts, root)
         groups = {name: [] for name in SETS}
         for path in root.rglob('*'):
             name = path.relative_to(root).as_posix()

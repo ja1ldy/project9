@@ -84,6 +84,7 @@
 #define P9_SYS_MOUNT 79
 #define P9_SYS_UMOUNT 80
 #define P9_SYS_SYMLINK 81
+#define P9_SYS_DMESG 82
 struct p9_diskinfo {uint64_t sectors,first;uint32_t sector_size,writable,mounted,reserved;};
 #define P9_F_DUPFD 0
 #define P9_F_GETFD 1

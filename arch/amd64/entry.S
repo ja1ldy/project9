@@ -2,6 +2,8 @@
 .set INFO, 0x5000
 .set MAP, 0x5020
 .set VBE, 0x6000
+.set VBECTRL, 0x6100
+.set VBEDIAG, 0x6300
 .set PML4, 0x90000
 .set PDPT, 0x91000
 .set PD, 0x92000
@@ -30,6 +32,10 @@ boot16_start:
     movl $0, %es:INFO+20
     movl $0, %es:INFO+24
     movl $0, %es:INFO+28
+    movl $0, %es:VBEDIAG
+    movl $0, %es:VBEDIAG+4
+    movl $0, %es:VBEDIAG+8
+    movl $0, %es:VBEDIAG+12
     /* The disk signature selects the default image, not a BIOS menu. */
     cmpl $0x44523950, %es:0x7db8
     jne 1f
@@ -118,6 +124,15 @@ prompt_done:
     movw $(cmd_text-boot16_start), %si
     call command_eq
     je text_boot
+    movw $(cmd_gm45-boot16_start), %si
+    call command_eq
+    je gm45_boot
+    movw $(cmd_vbe-boot16_start), %si
+    call command_eq
+    je vbe_boot
+    movw $(cmd_write-boot16_start), %si
+    call command_eq
+    je write_boot
     movw $(cmd_reboot-boot16_start), %si
     call command_eq
     jne show_help
@@ -144,6 +159,15 @@ no_rd:
     movw $(rd_missing-boot16_start), %si
     call puts16
     jmp prompt
+gm45_boot:
+    movl $2, %es:INFO+28
+    jmp boot_selected
+vbe_boot:
+    movl $3, %es:INFO+28
+    jmp boot_selected
+write_boot:
+    orl $4, %es:INFO+12
+    jmp boot_selected
 text_boot:
     movl $1, %es:INFO+28
     jmp boot_selected
@@ -258,8 +282,8 @@ bss_region_ok:
     call ram_load
 enter_kernel:
     sti
-    cmpl $0, %es:INFO+28
-    jne 1f
+    cmpl $1, %es:INFO+28
+    je 1f
     call vbe_setup
 1:  cli
     /* Re-enable A20 after firmware video calls. */
@@ -278,19 +302,140 @@ unsupported:
     cli
 1:  hlt
     jmp 1b
-/* query mode info into a reserved low-memory buffer, then set linear mode */
+/* prefer the laptop panel mode when the intel gm45 firmware exposes it */
 vbe_setup:
+    movw $0xcf8, %dx
+    inl %dx, %eax
+    pushl %eax
+    movl $0x80001000, %eax
+    outl %eax, %dx
+    movw $0xcfc, %dx
+    inl %dx, %eax
+    movl %eax, %ecx
+    movw $0xcf8, %dx
+    popl %eax
+    outl %eax, %dx
+    cmpl $0x2a428086, %ecx
+    jne vbe_fixed
+    movw $1, %es:VBEDIAG
+    call vbe_panel
+    jnc vbe_done
+vbe_fixed:
     movw $(vbe_modes-boot16_start), %si
 vbe_try:
     lodsw
     testw %ax, %ax
     jz vbe_fail
     movw %ax, %cx
+    call vbe_query
+    jc vbe_try
+    call vbe_set
+    jc vbe_try
+vbe_done:
+    ret
+
+/* keep the controller response intact while querying individual modes */
+vbe_panel:
+    xorw %ax, %ax
+    movw $VBECTRL, %di
+    movw $256, %cx
+    cld
+    rep stosw
+    movl $0x32454256, %es:VBECTRL
+    movw $VBECTRL, %di
+    pushw %ds
+    pushw %es
+    movw $0x4f00, %ax
+    int $0x10
+    popw %es
+    popw %ds
+    cmpw $0x004f, %ax
+    jne vbe_panel_fail
+    cmpl $0x41534556, %es:VBECTRL
+    jne vbe_panel_fail
+    cmpw $0x0200, %es:VBECTRL+4
+    jb vbe_panel_fail
+    movw %es:VBECTRL+4, %ax
+    movw %ax, %es:VBEDIAG+2
+    movzwl %es:VBECTRL+16, %eax
+    shll $4, %eax
+    movzwl %es:VBECTRL+14, %ecx
+    addl %ecx, %eax
+    movl %eax, (vbe_list-boot16_start)
+    movw $1, %es:VBEDIAG+12
+    movw $512, (vbe_remaining-boot16_start)
+    movw $(vbe_candidates-boot16_start), %di
+    movw $6, %cx
+1:  movw $0xffff, (%di)
+    addw $2, %di
+    loop 1b
+vbe_panel_next:
+    cmpw $0, (vbe_remaining-boot16_start)
+    je vbe_panel_choose
+    decw (vbe_remaining-boot16_start)
+    movl (vbe_list-boot16_start), %eax
+    cmpl $0x400, %eax
+    jb vbe_panel_fail
+    cmpl $0xffffe, %eax
+    ja vbe_panel_fail
+    addl $2, (vbe_list-boot16_start)
+    movw %ax, %bx
+    andw $15, %bx
+    shrl $4, %eax
+    pushw %fs
+    movw %ax, %fs
+    movw %fs:(%bx), %cx
+    popw %fs
+    cmpw $0xffff, %cx
+    je vbe_panel_choose
+    testw $0xc000, %cx
+    jnz vbe_panel_next
+    call vbe_query
+    jc vbe_panel_next
+    cmpw $768, %es:VBE+20
+    jne vbe_panel_next
+    xorw %bx, %bx
+    cmpw $1366, %es:VBE+18
+    je vbe_candidate
+    movw $4, %bx
+    cmpw $1360, %es:VBE+18
+    je vbe_candidate
+    movw $8, %bx
+    cmpw $1280, %es:VBE+18
+    jne vbe_panel_next
+vbe_candidate:
+    cmpb $32, %es:VBE+25
+    je 1f
+    addw $2, %bx
+1:  movw %cx, (vbe_candidates-boot16_start)(%bx)
+    incw %es:VBEDIAG+10
+    jmp vbe_panel_next
+vbe_panel_choose:
+    movw $0, %es:VBEDIAG+12
+    movw $(vbe_candidates-boot16_start), %si
+vbe_candidate_try:
+    cmpw $(vbe_candidates_end-boot16_start), %si
+    jae vbe_panel_fail
+    lodsw
+    cmpw $0xffff, %ax
+    je vbe_candidate_try
+    movw %ax, %cx
+    call vbe_query
+    jc vbe_candidate_try
+    call vbe_set
+    jc vbe_candidate_try
+    ret
+vbe_panel_fail:
+    movw $0, %es:VBEDIAG+12
+    stc
+    ret
+
+/* query a linear direct color mode into the reserved low memory buffer */
+vbe_query:
     pushw %cx
     pushw %si
     pushw %ds
     pushw %es
-    /* clear stale extension fields from previous mode queries */
     xorw %ax, %ax
     movw $VBE, %di
     pushw %cx
@@ -306,26 +451,113 @@ vbe_try:
     popw %si
     popw %cx
     cmpw $0x004f, %ax
-    jne vbe_try
-    movw %es:VBE, %ax
+    jne vbe_query_fail
+    cmpw $0, %es:VBEDIAG+12
+    je 5f
+    incw %es:VBEDIAG+4
+    cmpw $768, %es:VBE+20
+    jne 5f
+    cmpw $1366, %es:VBE+18
+    jne 6f
+    incw %es:VBEDIAG+6
+    jmp 5f
+6:  cmpw $1360, %es:VBE+18
+    jne 5f
+    incw %es:VBEDIAG+8
+5:  /* linear extension fields are only defined in vbe 3 */
+    cmpw $0x0200, %es:VBEDIAG+2
+    jb 7f
+    cmpw $0x0300, %es:VBEDIAG+2
+    jae 7f
+    movw $0, %es:VBE+50
+    movl $0, %es:VBE+54
+    movw $0, %es:VBE+58
+7:  movw %es:VBE, %ax
     andw $0x0091, %ax
     cmpw $0x0091, %ax
-    jne vbe_try
+    jne vbe_query_fail
     cmpb $6, %es:VBE+27
-    jne vbe_try
+    jne vbe_query_fail
     cmpb $24, %es:VBE+25
     je vbe_depth_ok
     cmpb $32, %es:VBE+25
-    jne vbe_try
+    jne vbe_query_fail
 vbe_depth_ok:
-    cmpb $8, %es:VBE+31
-    jne vbe_try
-    cmpb $8, %es:VBE+33
-    jne vbe_try
-    cmpb $8, %es:VBE+35
-    jne vbe_try
-    cmpl $0, %es:VBE+40
-    je vbe_try
+    movzwl %es:VBE+18, %eax
+    cmpw $640, %ax
+    jb vbe_query_fail
+    cmpw $1366, %ax
+    ja vbe_query_fail
+    movzwl %es:VBE+20, %edx
+    cmpw $400, %dx
+    jb vbe_query_fail
+    cmpw $1024, %dx
+    ja vbe_query_fail
+    movzbl %es:VBE+25, %ebx
+    shrl $3, %ebx
+    imull %ebx, %eax
+    movzwl %es:VBE+50, %edx
+    testl %edx, %edx
+    jnz 1f
+    movzwl %es:VBE+16, %edx
+1:  cmpl %eax, %edx
+    jb vbe_query_fail
+    cmpl $8192, %edx
+    ja vbe_query_fail
+    cmpl $4, %ebx
+    jne 2f
+    testl $3, %edx
+    jnz vbe_query_fail
+2:  movzwl %es:VBE+20, %eax
+    imull %edx, %eax
+    cmpl $0x800000, %eax
+    ja vbe_query_fail
+    movl %es:VBE+40, %edx
+    cmpl $0x200000, %edx
+    jb vbe_query_fail
+    testl $4095, %edx
+    jnz vbe_query_fail
+    addl %edx, %eax
+    jnc 3f
+    testl %eax, %eax
+    jnz vbe_query_fail
+3:  movw $VBE+31, %di
+    movb %es:VBE+54, %al
+    orb %es:VBE+56, %al
+    orb %es:VBE+58, %al
+    jz 4f
+    movw $VBE+54, %di
+4:  cmpb $8, %es:(%di)
+    jne vbe_query_fail
+    cmpb $8, %es:2(%di)
+    jne vbe_query_fail
+    cmpb $8, %es:4(%di)
+    jne vbe_query_fail
+    movb %es:1(%di), %al
+    movb %es:3(%di), %dl
+    movb %es:5(%di), %bl
+    cmpb %dl, %al
+    je vbe_query_fail
+    cmpb %bl, %al
+    je vbe_query_fail
+    cmpb %bl, %dl
+    je vbe_query_fail
+    cmpb %es:VBE+25, %al
+    jae vbe_query_fail
+    cmpb %es:VBE+25, %dl
+    jae vbe_query_fail
+    cmpb %es:VBE+25, %bl
+    jae vbe_query_fail
+    orb %dl, %al
+    orb %bl, %al
+    testb $7, %al
+    jnz vbe_query_fail
+    clc
+    ret
+vbe_query_fail:
+    stc
+    ret
+vbe_set:
     movw %cx, %bx
     orw $0x4000, %bx
     pushw %cx
@@ -339,9 +571,10 @@ vbe_depth_ok:
     popw %si
     popw %cx
     cmpw $0x004f, %ax
-    jne vbe_try
+    jne vbe_query_fail
     movzwl %cx, %eax
     movl %eax, %es:INFO+24
+    clc
     ret
 vbe_fail:
     pushw %ds
@@ -352,6 +585,10 @@ vbe_fail:
     popw %ds
     ret
 vbe_modes: .word 0x144, 0x118, 0x143, 0x115, 0x142, 0x112, 0
+vbe_list: .long 0
+vbe_remaining: .word 0
+vbe_candidates: .word 0xffff,0xffff,0xffff,0xffff,0xffff,0xffff
+vbe_candidates_end:
 puts16:
     lodsb
     testb %al, %al
@@ -392,8 +629,11 @@ cmd_rd: .asciz "boot /p9.rd"
 cmd_normal: .asciz "boot /p9"
 cmd_single: .asciz "boot -s"
 cmd_text: .asciz "boot -t"
+cmd_gm45: .asciz "boot -g"
+cmd_vbe: .asciz "boot -v"
+cmd_write: .asciz "boot -w"
 cmd_reboot: .asciz "reboot"
-help: .asciz "boot | boot /p9 | boot /p9.rd | boot -s | boot -t | reboot | help\r\n"
+help: .asciz "boot | boot /p9 | boot /p9.rd | boot -s | boot -t | boot -g | boot -v | boot -w | reboot | help\r\n"
 rd_missing: .asciz "boot: no installer payload\r\n"
 newline: .asciz "\r\n"
 loading: .asciz "\r\nloading project9 kernel\r\n"

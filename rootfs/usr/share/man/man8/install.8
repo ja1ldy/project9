@@ -10,10 +10,12 @@ DESCRIPTION
      The BIOS installer menu offers I (install), U (upgrade, unavailable),
      A (autoinstall using /install.conf) and S (native ksh rescue shell).
      The native installer requires an unmounted spare disk and ERASE
-     confirmation. It creates an inactive MBR root partition, formats FFS2,
-     mounts it at /mnt and extracts base, etc, man, xbase, xfont, xserv,
-     xshare and kern archives. It unmounts and checks the target before
-     publishing the boot code. The root is limited to 1 GiB. Use only
+     confirmation. Existing disks require a second confirmation of the form
+     ERASE sd0 (using the selected disk name). Autoinstall remains blank-only.
+     Installer media are refused. It creates an inactive MBR root partition,
+     streams a prebuilt FFS2 image, flushes and verifies every byte, then
+     writes the kernel and publishes the boot code last. The root size is
+     fixed at media build time (64 MiB by default, up to 1 GiB). Use only
      disposable targets; a failure can leave a partially written disk.
      Physical installed roots remain read-only during development.
      User and network setup and upgrades are not implemented.

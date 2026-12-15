@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
+#include "kmsg.h"
 #include "user.h"
 #include "syscall.h"
 #include "storage.h"
@@ -426,6 +427,12 @@ int user_syscall(struct syscall_frame *f) {
         if(storage_disk_installing(v.dev)||raw_conflict(v.dev,1)){f->rax=(uint64_t)-16;break;}
         f->rax=(uint64_t)vfs_mount_add(&ns,path,&v,(int)f->rdx);break;
     }
+    case P9_SYS_DMESG: {
+        if(f->rsi>P9_KMSG_SIZE){f->rax=(uint64_t)-22;break;}
+        if(!f->rsi){f->rax=0;break;}
+        if(!user_access(f->rdi,f->rsi,PTE_W)){f->rax=(uint64_t)-14;break;}
+        f->rax=console_messages((char *)(uintptr_t)f->rdi,(size_t)f->rsi);break;
+    }
     case P9_SYS_DISKINFO: {
         unsigned id=descriptor(f->rdi);if(id<4||id>=PIPE_BASE||!files[id-4].disk.dev){f->rax=(uint64_t)-25;break;}
         if(!user_access(f->rsi,sizeof(struct p9_diskinfo),PTE_W)){f->rax=(uint64_t)-14;break;}
@@ -764,9 +771,9 @@ int user_syscall(struct syscall_frame *f) {
     case P9_SYS_WRITE: {
         unsigned id=descriptor(f->rdi);uint64_t requested=f->rdx;
         if(!id || (!is_socket(id) && id!=2 && id!=3 && !(id>=4 && id<PIPE_BASE && files[id-4].access!=0) && !(id>=DEV_BASE && id<SOCK_BASE && dev_mode(id)!=0) && !(id>=PIPE_BASE && id<DEV_BASE && (id-PIPE_BASE)%2))){f->rax=(uint64_t)-9;break;}
-        if(requested>SOCK_CAP){f->rax=(uint64_t)-22;break;}
-        /* use larger transactions for allocated regular files only */
-        int bulk=id>=4 && id<PIPE_BASE && !files[id-4].disk.dev && files[id-4].fs && files[id-4].fs->allocation && files[id-4].tmp;
+        int raw=id>=4 && id<PIPE_BASE && files[id-4].disk.dev;
+        if(requested>(raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP))requested=raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP;
+        int bulk=raw || (id>=4 && id<PIPE_BASE && files[id-4].fs && files[id-4].fs->allocation && files[id-4].tmp);
         if(!bulk && (!is_socket(id)||sockets[id-SOCK_BASE].tty_role)&&requested>1024)requested=1024;
         if(!user_access(f->rsi,requested,0)){f->rax=(uint64_t)-14;break;}
         if(!requested){f->rax=0;break;}
@@ -914,8 +921,9 @@ int user_syscall(struct syscall_frame *f) {
     case P9_SYS_READ: {
         if(!descriptor(f->rdi) || (descriptor(f->rdi)>1 && descriptor(f->rdi)<4) || (descriptor(f->rdi)>=PIPE_BASE && descriptor(f->rdi)<DEV_BASE && (descriptor(f->rdi)-PIPE_BASE)%2)) {f->rax=(uint64_t)-9;break;}
         unsigned id=descriptor(f->rdi);uint64_t requested=f->rdx;
-        if(requested>SOCK_CAP) {f->rax=(uint64_t)-22;break;}
-        if((!is_socket(id)||sockets[id-SOCK_BASE].tty_role)&&requested>1024)requested=1024;
+        int raw=id>=4 && id<PIPE_BASE && files[id-4].disk.dev;
+        if(requested>(raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP))requested=raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP;
+        if(!raw && (!is_socket(id)||sockets[id-SOCK_BASE].tty_role)&&requested>1024)requested=1024;
         if(!user_access(f->rsi,requested,PTE_W)) {f->rax=(uint64_t)-14;break;}
         if(!requested) {f->rax=0;break;}
         if(is_socket(id)){socket_gc();struct local_socket *s=&sockets[id-SOCK_BASE];if(s->state!=SOCK_CONNECTED){f->rax=(uint64_t)-107;break;}

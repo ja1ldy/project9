@@ -15,3 +15,13 @@ make check tests pixel formats, pitch, ownership, console restore and input deco
 ## remaining xbase prerequisites
 
 larger user virtual address spaces, dynamic page tables and elf loading; fpu/simd context; local stream sockets and poll/select; signal handlers and termios; fuller libc and file allocation; fonts and x protocol libraries; tinyx source port and native xbase build. no x protocol or x clients are included here. full block allocation is still deferred.
+
+## gm45 panel support
+
+the bios loader identifies intel gm45 at pci 00:02.0 and prefers the 1366x768 firmware mode when available. normal boot retains the existing vbe mode selection. boot -t bypasses graphics.
+
+boot -g enables the experimental gm45 register level backend. it requires a working 32 bit linear firmware framebuffer and an already active 1366x768 lvds timing. the driver checks the active pipe and plane, reads the existing gtt mappings, validates contiguous stolen graphics backing outside usable ram, and refuses unsupported scanout configurations. it does not allocate or rewrite gtt entries. it preserves firmware clocks, lvds power and backlight settings. the source size and stride are changed and panel fitting is disabled after the plane is disabled. the new framebuffer is attached only after a frame boundary and register checks. a failed attempt restores the original register values and falls back to vbe.
+
+this is not a complete independent modesetting driver. firmware must already configure the native panel timing and enough contiguous graphics memory. there is no edid or vbt parsing, new pll programming, panel power sequencing, gtt allocator, acceleration or external output setup. register restoration is best effort if hardware stops responding. use normal boot if the display is blank and boot -t if the firmware framebuffer is unusable. dmesg reports the timing and the reason for fallback.
+
+make check-gm45 tests mocked register access, successful takeover, rejection and rollback on the host. the native backend requires physical gm45 testing. register definitions were checked against intel g45 display documentation and public i915 register definitions; no linux driver implementation was imported.

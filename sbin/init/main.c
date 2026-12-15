@@ -55,7 +55,7 @@ static _Noreturn void installer(void) {
         t.c_oflag=OPOST|ONLCR;
         p9_call(P9_SYS_TTYCTL,0,P9_TTY_SETFLUSH,(long)(uintptr_t)&t);
     }
-    puts9("\nWelcome to the Project9/amd64 0.13a installation program.\n");
+    puts9("\nWelcome to the Project9/amd64 0.14b installation program.\n");
     for(;;){
         puts9("(I)nstall, (U)pgrade, (A)utoinstall or (S)hell? ");
         if(!line(buf,sizeof(buf)))continue;
@@ -71,6 +71,6 @@ int shell_main(void) {
     if(mode==P9_RD_MODE)installer();
     struct p9_stat st;
     int desktop=p9_call(P9_SYS_STAT,(long)(uintptr_t)"/etc/p9-desktop",(long)(uintptr_t)&st,0)==0;
-    if(desktop)puts9("\n\nProject9/amd64 0.13a\n");
+    if(desktop)puts9("\n\nProject9/amd64 0.14b\n");
     return run_shell(desktop || mode==1);
 }

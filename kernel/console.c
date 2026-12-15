@@ -2,6 +2,10 @@
 #include "p9.h"
 #include "fb.h"
 #include "term.h"
+#include "kmsg.h"
+static struct kmsg_ring messages;
+static unsigned capture;
+size_t console_messages(char *out,size_t cap) {return kmsg_copy(&messages,out,cap);}
 #include <stdarg.h>
 #define COM 0x3f8
 static volatile uint16_t *const vga = (volatile uint16_t *)0xb8000;
@@ -22,6 +26,7 @@ static void serial_char(char c) {
 }
 static void put(char c) {
     static int previous_cr;
+    if(capture)kmsg_append(&messages,c);
     if (c == '\n' && !previous_cr) serial_char('\r');
     serial_char(c);
     previous_cr=c=='\r';
@@ -80,7 +85,9 @@ void console_init(void) {
     if (row >= 25) { row = 0; col = 0; }
 }
 void kprintf(const char *fmt, ...) {
+    ++capture;
     va_list ap; va_start(ap, fmt); print(fmt, ap); va_end(ap);
+    --capture;
 }
 void clock_init(uint32_t flags) {
     if (!(flags & P9_BOOT_TSC)) return;
@@ -106,6 +113,7 @@ uint64_t clock_ns(void) {
     return (delta/hz)*UINT64_C(1000000000)+((delta%hz)*UINT64_C(10000000)/hz)*100;
 }
 void klog(const char *fmt, ...) {
+    ++capture;
     if (hz) {
         uint64_t now = ticks();
         uint64_t delta = now >= origin ? now-origin : 0;
@@ -116,6 +124,7 @@ void klog(const char *fmt, ...) {
     } else str("[    early] ");
     va_list ap; va_start(ap, fmt); print(fmt, ap); va_end(ap);
     put('\n');
+    --capture;
 }
 
 void console_write(const char *s,size_t n) {

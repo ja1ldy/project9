@@ -11,7 +11,7 @@ int fb_parse(const uint8_t *p, struct fb_mode *m) {
     if(p[54] || p[56] || p[58]) mask=54;
     unsigned r=p[mask+1],g=p[mask+3],b=p[mask+5];
     if((attr&0x91)!=0x91 || p[27]!=6 || (depth!=24 && depth!=32) ||
-        w<640 || w>1280 || h<400 || h>1024 || pitch<w*(depth/8) ||
+        w<640 || w>1366 || h<400 || h>1024 || pitch<w*(depth/8) ||
         pitch>8192 || !base || base<0x200000 || (base&4095) ||
         (depth==32 && (pitch&3)) || p[mask]!=8 || p[mask+2]!=8 || p[mask+4]!=8 || r%8 || g%8 || b%8 ||
         r>=depth || g>=depth || b>=depth || r==g || r==b || g==b) return 0;

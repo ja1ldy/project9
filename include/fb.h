@@ -10,6 +10,9 @@ struct fb_mode {
     unsigned red, green, blue;
 };
 int fb_parse(const uint8_t *, struct fb_mode *);
+struct boot_info;
+const char *display_attach(const struct boot_info *,struct fb_mode *);
+int gm45_attach(const struct boot_info *,struct fb_mode *);
 int fb_attach(const struct fb_mode *);
 void fb_put(char);
 int fb_active(void);

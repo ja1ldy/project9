@@ -62,7 +62,11 @@ blocking syscalls yield and retry rather than sleep on wait queues
 
 no user accounts signal handlers job control or native pksh yet
 
-poweroff and reboot are limited to recognized qemu acpi platforms
+poweroff supports fixed system io acpi s5 with a static dsdt package
+
+reboot supports acpi system io reset and firmware indicated keyboard controller reset
+
+other acpi power models and dynamic aml methods are not implemented
 
 halt stops the processor and shutdown supports immediate shutdown only
 

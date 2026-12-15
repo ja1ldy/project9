@@ -76,4 +76,27 @@ static void acpi_tests(void) {
     b[45]=7;checksum(b,sizeof(b));assert(!madt_parse(b,sizeof(b),&r));
     assert(!madt_parse(b,20,&r));puts("acpi: MADT checksum, xAPIC/x2APIC, I/O APIC, override, malformed record bounds PASS");
 }
-int main(void) {pmm_tests();expanded_tracking();allocator_stress();acpi_tests();return 0;}
+static void power_tests(void) {
+    uint8_t f[196]={0},d[64]={0};struct acpi_power a;
+    memcpy(f,"FACP",4);f[4]=sizeof(f);f[8]=3;
+    f[40]=0x20;f[41]=0x10;f[48]=0xb2;f[52]=0xa1;
+    f[64]=4;f[65]=4;f[68]=8;f[69]=4;f[89]=2;f[109]=2;f[113]=4;
+    f[116]=1;f[117]=8;f[119]=1;f[120]=0xf9;f[121]=0x0c;f[128]=6;
+    checksum(f,sizeof(f));assert(acpi_fadt(f,sizeof(f),&a));
+    assert(a.dsdt==0x1020&&a.pm1a==0x404&&a.pm1b==0x408&&a.smi==0xb2&&a.enable==0xa1&&a.reset==0xcf9&&a.reset_value==6&&a.kbc);
+    f[172]=1;f[173]=16;f[175]=2;f[176]=0x14;f[177]=4;
+    f[140]=0x80;f[144]=1;checksum(f,sizeof(f));assert(acpi_fadt(f,sizeof(f),&a));assert(a.pm1a==0x414&&a.dsdt==0x100000080ULL);
+    f[172]=0;checksum(f,sizeof(f));assert(acpi_fadt(f,sizeof(f),&a)&&!a.pm1a);
+    f[114]=0x10;checksum(f,sizeof(f));assert(acpi_fadt(f,sizeof(f),&a)&&!a.pm1a&&a.reset);
+    f[116]=0;checksum(f,sizeof(f));assert(acpi_fadt(f,sizeof(f),&a)&&!a.reset);
+    f[9]++;assert(!acpi_fadt(f,sizeof(f),&a));assert(!acpi_fadt(f,100,&a));
+    memcpy(d,"DSDT",4);d[4]=sizeof(d);
+    const uint8_t pkg[]={8,'\\','_','S','5','_',0x12,5,2,0x0a,5,1};
+    memcpy(d+36,pkg,sizeof(pkg));checksum(d,sizeof(d));assert(acpi_s5(d,sizeof(d),&a)&&a.s5&&a.type_a==5&&a.type_b==1);
+    d[43]=63;checksum(d,sizeof(d));assert(!acpi_s5(d,sizeof(d),&a)&&!a.s5);
+    d[43]=5;d[46]=8;checksum(d,sizeof(d));assert(!acpi_s5(d,sizeof(d),&a));
+    memcpy(d+36,pkg,sizeof(pkg));memcpy(d+48,pkg,sizeof(pkg));d[58]=4;checksum(d,sizeof(d));assert(!acpi_s5(d,sizeof(d),&a));
+    memset(d+36,0,28);memcpy(d+36,pkg,sizeof(pkg));checksum(d,sizeof(d));d[9]++;assert(!acpi_s5(d,sizeof(d),&a));
+    puts("acpi: fixed power registers reset gas static s5 package bounds and ambiguous package rejection PASS");
+}
+int main(void) {pmm_tests();expanded_tracking();allocator_stress();acpi_tests();power_tests();return 0;}

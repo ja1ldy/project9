@@ -49,3 +49,34 @@ stage-ffs-license:
 	mkdir -p $(BUILD)/root/usr/share/doc
 	cp rootfs/usr/share/doc/zlib-LICENSE.txt $(BUILD)/root/usr/share/doc/
 root-tree: stage-ffs-license
+
+$(BUILD)/ffs-tool/usr/sbin/ffs/install.o: usr/sbin/ffs/install_target.h usr/sbin/ffs/install_hostname.h
+$(BUILD)/install-target-test: tests/install_target.c usr/sbin/ffs/install_target.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
+.PHONY: check-install-target
+check-install-target: $(BUILD)/install-target-test
+	$(BUILD)/install-target-test
+check: check-install-target
+
+$(BUILD)/ffs-tool/usr/sbin/ffs/install.o: usr/sbin/ffs/extract.h usr/sbin/ffs/install_target.h
+.PHONY: check-fast-install
+$(BUILD)/fast-image-test: tests/fast_image.c usr/sbin/ffs/extract.c usr/sbin/ffs/extract.h $(FFS_ZSRC) $(wildcard $(FFS_ZLIB)/*.h)
+	@mkdir -p $(@D)
+	$(HOSTCC) -D_POSIX_C_SOURCE=200809L -DZ_SOLO -std=c11 -O2 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
+$(BUILD)/block-bulk-test: tests/block_bulk.c drivers/block/block.c include/storage.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude $(filter %.c,$^) -o $@
+check-fast-install: $(BUILD)/fast-image-test $(BUILD)/block-bulk-test $(BUILD)/ffs-host/fsck_ffs
+	$(PYTHON) tests/fast_image.py $(BUILD)/fast-image-test
+	$(BUILD)/block-bulk-test
+	$(PYTHON) tests/fast_root.py $(BUILD)/ffs-host/fsck_ffs
+check: check-fast-install
+
+$(BUILD)/install-hostname-test: tests/install_hostname.c usr/sbin/ffs/install_hostname.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
+.PHONY: check-install-hostname
+check-install-hostname: $(BUILD)/install-hostname-test
+	$(BUILD)/install-hostname-test
+check: check-install-hostname

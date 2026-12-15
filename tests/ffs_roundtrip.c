@@ -9,7 +9,7 @@ struct image {uint8_t *data;uint64_t sectors;unsigned fail;};
 static int rd(void *arg,uint64_t lba,uint8_t *out){struct image *i=arg;if(lba>=i->sectors)return 0;memcpy(out,i->data+lba*512,512);return 1;}
 static int wr(void *arg,uint64_t lba,const uint8_t *in){struct image *i=arg;if(lba>=i->sectors||(i->fail&&!--i->fail))return 0;memcpy(i->data+lba*512,in,512);return 1;}
 static int fl(void *arg){(void)arg;return 1;}
-static struct blockdev disk(struct image *i,unsigned mib){i->sectors=(uint64_t)mib*2048;i->data=calloc(1,i->sectors*512);assert(i->data);return (struct blockdev){i->sectors,rd,i,wr,fl};}
+static struct blockdev disk(struct image *i,unsigned mib){i->sectors=(uint64_t)mib*2048;i->data=calloc(1,i->sectors*512);assert(i->data);return (struct blockdev){i->sectors,rd,i,wr,fl,0,0};}
 int main(void){
     struct image ri={0},ai={0},bi={0};struct blockdev r=disk(&ri,4),a=disk(&ai,48),b=disk(&bi,48);
     struct volume rv={&r,0,r.sectors},av={&a,0,a.sectors},bv={&b,0,b.sectors};struct ffs_report report;

@@ -15,6 +15,11 @@ int volume_read(const struct volume *v,uint64_t off,void *buf,size_t n) {
     uint8_t *dst=buf;
     while(n) {
         uint64_t lba=v->first+off/512;size_t pos=off%512,len=512-pos;
+        if(!pos && n>=1024 && v->dev->read_many) {
+            unsigned sectors=n/512>BLOCK_BULK_SECTORS?BLOCK_BULK_SECTORS:(unsigned)(n/512);
+            if(!v->dev->read_many(v->dev->arg,lba,sectors,dst))return 0;
+            size_t bytes=(size_t)sectors*512;off+=bytes;dst+=bytes;n-=bytes;continue;
+        }
         if(len>n) len=n;
         struct cache_entry *c=cache_slot(lba);
         if(c->dev!=v->dev || c->lba!=lba) {
@@ -34,6 +39,12 @@ int volume_write(const struct volume *v,uint64_t off,const void *buf,size_t n) {
     const uint8_t *src=buf;uint8_t sector[512];
     while(n) {
         uint64_t lba=v->first+off/512;size_t pos=off%512,len=512-pos;
+        if(!pos && n>=1024 && v->dev->write_many) {
+            unsigned sectors=n/512>BLOCK_BULK_SECTORS?BLOCK_BULK_SECTORS:(unsigned)(n/512);
+            for(unsigned i=0;i<sectors;++i){struct cache_entry *c=cache_slot(lba+i);if(c->dev==v->dev && c->lba==lba+i)c->dev=0;}
+            if(!v->dev->write_many(v->dev->arg,lba,sectors,src))return 0;
+            size_t bytes=(size_t)sectors*512;off+=bytes;src+=bytes;n-=bytes;continue;
+        }
         if(len>n)len=n;
         if((pos || len<512) && !volume_read(v,off-pos,sector,512))return 0;
         for(size_t i=0;i<len;++i)sector[pos+i]=src[i];

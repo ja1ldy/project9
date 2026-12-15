@@ -3,12 +3,15 @@
 #define P9_STORAGE_H
 #include <stdint.h>
 #include <stddef.h>
+#define BLOCK_BULK_SECTORS 128u
 struct blockdev {
     uint64_t sectors;
     int (*read)(void *,uint64_t,uint8_t *);
     void *arg;
     int (*write)(void *,uint64_t,const uint8_t *);
     int (*flush)(void *);
+    int (*read_many)(void *,uint64_t,unsigned,uint8_t *);
+    int (*write_many)(void *,uint64_t,unsigned,const uint8_t *);
 };
 struct volume { const struct blockdev *dev; uint64_t first,count; };
 uint16_t disk16(const uint8_t *);
@@ -75,7 +78,7 @@ int fs_readlink(const struct filesystem *,const struct fsnode *,char *,size_t);
 int fs_resolve(const struct filesystem *,const char *,struct fsnode *,int);
 int fs_lookup(const struct filesystem *,const char *,struct fsnode *);
 struct pmm;
-void storage_probe(struct pmm *,unsigned);
+void storage_probe(struct pmm *,unsigned,unsigned);
 int storage_disk_installing(const struct blockdev *);
 int storage_raw_writable(const struct volume *);
 extern struct filesystem rootfs;

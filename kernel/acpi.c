@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: ISC */
 #include "p9.h"
 struct topology topology;
-#define TABLE_MAX 65536
+#define TABLE_MAX (192*1024)
 static uint8_t root[16384], table[TABLE_MAX];
 extern void power_platform(unsigned);
 static int eq(const uint8_t *p,const char *s,unsigned n) {
@@ -52,6 +52,18 @@ void acpi_probe(void) {
         if(eq(table,"FACP",4)){
             size_t len=load(p,table,sizeof(table));
             if(len>=90 && eq(r+9,"BOCHS ",6) && le32(table+64)==0x604 && table[89]==2){power_platform(1);klog("acpi0: qemu power control available");}
+            struct acpi_power power;
+            if(acpi_fadt(table,len,&power)) {
+                if(power.pm1a && power.dsdt) {
+                    size_t dsdt_len=load(power.dsdt,table,sizeof(table));
+                    if(acpi_s5(table,dsdt_len,&power))
+                        klog("acpi0: s5 poweroff available (pm1a 0x%x, pm1b 0x%x)",(unsigned)power.pm1a,(unsigned)power.pm1b);
+                    else klog("acpi0: static s5 package unavailable");
+                }
+                if(power.reset)klog("acpi0: reset port 0x%x value 0x%x",(unsigned)power.reset,(unsigned)power.reset_value);
+                if(power.kbc)klog("acpi0: keyboard controller reset fallback");
+                power_configure(&power);
+            }
             continue;
         }
         if(!eq(table,"APIC",4) || found)continue;

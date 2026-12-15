@@ -23,8 +23,8 @@ _Noreturn void _exit(int s){call(P9_SYS_EXIT,s,0,0);for(;;)__asm__ volatile("ud2
 int pipe(int f[2]){return (int)call(P9_SYS_PIPE,PTR(f),0,0);}
 int kill(pid_t p,int s){return (int)call(P9_SYS_KILL,p,s,0);}
 int sched_yield(void){return (int)call(P9_SYS_YIELD,0,0,0);}
-ssize_t read(int fd,void *b,size_t n){if(n>8192)n=8192;return call(P9_SYS_READ,fd,PTR(b),(long)n);}
-ssize_t write(int fd,const void *b,size_t n){if(n>8192)n=8192;return call(P9_SYS_WRITE,fd,PTR(b),(long)n);}
+ssize_t read(int fd,void *b,size_t n){if(n>65536)n=65536;return call(P9_SYS_READ,fd,PTR(b),(long)n);}
+ssize_t write(int fd,const void *b,size_t n){if(n>65536)n=65536;return call(P9_SYS_WRITE,fd,PTR(b),(long)n);}
 int open(const char *p,int f,...){unsigned mode=0;if(f&O_CREAT){va_list ap;va_start(ap,f);mode=va_arg(ap,unsigned);va_end(ap);}return (int)call(P9_SYS_OPEN,PTR(p),f,mode);}
 int close(int fd){return (int)call(P9_SYS_CLOSE,fd,0,0);}
 _Static_assert(sizeof(struct stat)==sizeof(struct p9_stat),"stat ABI");

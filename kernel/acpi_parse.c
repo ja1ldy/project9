@@ -48,3 +48,72 @@ int madt_topology(const uint8_t *p,size_t n,struct topology *out) {
     if(!t.lapic || (t.lapic&4095)) return 0;
     *out=t;return 1;
 }
+
+/* fixed hardware system io only */
+static int io_gas(const uint8_t *p,unsigned width,uint16_t *port) {
+    uint64_t a=le64(p+4);
+    if(p[0]!=1 || p[1]!=width || p[2] || (p[3] && p[3]!=(width==8?1:2)) ||
+       !a || a>UINT16_MAX-(width/8-1)) return 0;
+    *port=(uint16_t)a;return 1;
+}
+static uint16_t pm_port(const uint8_t *p,size_t n,size_t legacy,size_t ext) {
+    uint16_t port=0;
+    if(n>=ext+12 && le64(p+ext+4)) return io_gas(p+ext,16,&port)?port:0;
+    uint32_t a=le32(p+legacy);
+    return a && a<UINT16_MAX?(uint16_t)a:0;
+}
+int acpi_fadt(const uint8_t *p,size_t n,struct acpi_power *out) {
+    struct acpi_power a={0};
+    if(n<116 || p[0]!='F'||p[1]!='A'||p[2]!='C'||p[3]!='P'||le32(p+4)!=n||!acpi_checksum(p,n)) return 0;
+    uint32_t flags=le32(p+112),smi=le32(p+48);
+    a.kbc=p[8]<3 || (p[109]&2)!=0;
+    if(n>=129 && (flags&(1u<<10)) && io_gas(p+116,8,&a.reset)) a.reset_value=p[128];
+    if(!(flags&(1u<<20)) && p[89]>=2) {
+        a.pm1a=pm_port(p,n,64,172);a.pm1b=pm_port(p,n,68,184);
+        /* do not silently omit an unsupported second control register */
+        if(!a.pm1b && (le32(p+68)||(n>=196&&le64(p+188)))) a.pm1a=0;
+        if(a.pm1a && a.pm1a==a.pm1b) a.pm1a=0;
+        if(smi<=UINT16_MAX){a.smi=(uint16_t)smi;a.enable=p[52];}
+        a.dsdt=n>=148?le64(p+140):0;
+        if(!a.dsdt)a.dsdt=le32(p+40);
+    }
+    *out=a;return 1;
+}
+static int aml_int(const uint8_t **pos,const uint8_t *end,unsigned *v) {
+    const uint8_t *p=*pos;unsigned n=0;uint64_t x=0;
+    if(p==end)return 0;
+    switch(*p++) {
+    case 0:case 1:x=p[-1];break;
+    case 0x0a:n=1;break;case 0x0b:n=2;break;case 0x0c:n=4;break;case 0x0e:n=8;break;
+    default:return 0;
+    }
+    if((size_t)(end-p)<n)return 0;
+    for(unsigned i=0;i<n;++i)x|=(uint64_t)p[i]<<(8*i);
+    if(x>7)return 0;
+    *v=(unsigned)x;*pos=p+n;return 1;
+}
+/* static name package subset used by legacy firmware */
+int acpi_s5(const uint8_t *p,size_t n,struct acpi_power *a) {
+    a->s5=0;
+    if(n<36 || p[0]!='D'||p[1]!='S'||p[2]!='D'||p[3]!='T'||le32(p+4)!=n||!acpi_checksum(p,n))return 0;
+    unsigned found=0,ta=0,tb=0;
+    const uint8_t *end=p+n;
+    for(const uint8_t *q=p+36;q<end;++q) {
+        if(*q!=8)continue;
+        const uint8_t *s=q+1;
+        if(s<end&&*s=='\\')++s;
+        if(end-s<6||s[0]!='_'||s[1]!='S'||s[2]!='5'||s[3]!='_'||s[4]!=0x12)continue;
+        s+=5;
+        unsigned extra=*s>>6, len=*s&(extra?15u:63u);
+        if((size_t)(end-s)<extra+1 || (extra&&(*s&0x30)))continue;
+        for(unsigned i=0;i<extra;++i)len|=(unsigned)s[i+1]<<(4+8*i);
+        if(len<=extra+1||len>(size_t)(end-s))continue;
+        const uint8_t *last=s+len;s+=extra+1;
+        unsigned x,y;
+        if(*s++<2||!aml_int(&s,last,&x)||!aml_int(&s,last,&y))continue;
+        if(found&&(ta!=x||tb!=y))return 0;
+        found=1;ta=x;tb=y;
+    }
+    if(!found)return 0;
+    a->type_a=(uint8_t)ta;a->type_b=(uint8_t)tb;a->s5=1;return 1;
+}
