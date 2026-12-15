@@ -25,6 +25,7 @@ static const char *product(uint32_t id,unsigned c,unsigned s) {
     case 0x71138086: return "Intel 82371AB PIIX4 ACPI controller";
     case 0x100e8086: return "Intel 82540EM Gigabit Ethernet";
     case 0x29228086: return "Intel ICH9 AHCI controller";
+    case 0x29298086: return "Intel ICH9M AHCI controller";
     case 0x11111234: return "QEMU standard VGA";
     case 0x813910ec: return "Realtek RTL8139 Ethernet";
     default: return class_name(c,s);
@@ -59,6 +60,8 @@ void pci_probe(void) {
                 uint32_t cls=readcfg(bus,slot,fn,8);unsigned c=cls>>24,s=(cls>>16)&255;
                 klog("pci%u dev %u function %u: %s (vendor 0x%x product 0x%x rev 0x%x)",bus,slot,fn,product(id,c,s),id&65535,id>>16,cls&255);
                 ++devices;
+                if(c==1 && (s==1 || s==4 || s==6))
+                    klog("pci%u: storage class 0x%x subclass 0x%x interface 0x%x command 0x%x bar5 0x%x",bus,c,s,(cls>>8)&255,readcfg(bus,slot,fn,4)&65535u,readcfg(bus,slot,fn,0x24));
                 if(c==1 && s==6 && ((cls>>8)&255)==1 && !ahci_cfg) ahci_cfg=0x80000000u|(bus<<16)|(slot<<11)|(fn<<8);
                 if(c==1 && s==1 && !(cls&0x100) && (readcfg(bus,slot,fn,4)&1)) ata_compat=1;
                 if(c==6 && s==4 && ((readcfg(bus,slot,fn,12)>>16)&0x7f)==1) {

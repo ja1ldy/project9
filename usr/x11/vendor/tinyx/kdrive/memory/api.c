@@ -975,6 +975,7 @@ tinyx_status
 tinyx_server_take_damage(tinyx_server *server, tinyx_damage_rect *rects,
                          size_t capacity, size_t *outCount)
 {
+    TinyXDamageRect local[64];
     TinyXDamageRect *internal = NULL;
     tinyx_status status;
     size_t count, i;
@@ -988,7 +989,7 @@ tinyx_server_take_damage(tinyx_server *server, tinyx_damage_rect *rects,
     if (status != TINYX_OK)
         return status;
     if (capacity) {
-        internal = malloc(capacity * sizeof(*internal));
+        internal = capacity <= 64 ? local : malloc(capacity * sizeof(*internal));
         if (!internal) {
             server->inCall = 0;
             return TINYX_ERROR_OUT_OF_MEMORY;
@@ -1001,7 +1002,7 @@ tinyx_server_take_damage(tinyx_server *server, tinyx_damage_rect *rects,
         rects[i].width = internal[i].width;
         rects[i].height = internal[i].height;
     }
-    free(internal);
+    if (internal != local) free(internal);
     *outCount = count;
     server->inCall = 0;
     return TINYX_OK;

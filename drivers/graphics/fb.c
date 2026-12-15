@@ -96,15 +96,40 @@ int fb_release(unsigned pid) {
     for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<cols;++x)draw(y,x,y==row && x==col);
     return 1;
 }
+/* Preserve the RGBX ABI: clear unused high bytes. For the usual packed
+ * depth-24 screen, use a single dword string copy when no masking is needed. */
+static void rgb32(volatile uint32_t *dst,const uint32_t *src,unsigned n) {
+#if defined(__x86_64__) || defined(__i386__)
+    uint32_t upper=0;for(unsigned i=0;i<n;++i)upper|=src[i];
+    if(!(upper&0xff000000u)) {
+        __asm__ volatile("cld; rep movsl":"+D"(dst),"+S"(src),"+c"(n)::"memory");
+        return;
+    }
+#endif
+    for(unsigned i=0;i<n;++i)dst[i]=src[i]&0xffffffu;
+}
+static int native_rgb(void){return mode.depth==32&&mode.red==16&&mode.green==8&&mode.blue==0;}
+static void rgb_row(unsigned x,unsigned y,const uint32_t *src,unsigned n) {
+    volatile uint8_t *p=pixels+y*mode.pitch+x*(mode.depth/8);
+    if(native_rgb()) {
+        rgb32((volatile uint32_t *)(void *)p,src,n);
+    } else if(mode.depth==32) {
+        volatile uint32_t *d=(volatile uint32_t *)(void *)p;
+        for(unsigned i=0;i<n;++i){uint32_t v=src[i];d[i]=((v>>16&255)<<mode.red)|((v>>8&255)<<mode.green)|((v&255)<<mode.blue);}
+    } else {
+        for(unsigned i=0;i<n;++i,p+=3){uint32_t v=src[i];p[mode.red/8]=v>>16;p[mode.green/8]=v>>8;p[mode.blue/8]=v;}
+    }
+}
 int fb_span(unsigned pid,uint64_t start,const uint32_t *src,unsigned n) {
     uint64_t total=(uint64_t)mode.width*mode.height;
     if(!fb_owned(pid) || start>total || n>total-start || n>1024)return 0;
-    for(unsigned i=0;i<n;++i){
-        unsigned x=(unsigned)((start+i)%mode.width),y=(unsigned)((start+i)/mode.width);
-        volatile uint8_t *p=pixels+y*mode.pitch+x*(mode.depth/8);
-        uint32_t rgb=src[i];unsigned r=(rgb>>16)&255,g=(rgb>>8)&255,b=rgb&255;
-        if(mode.depth==32)*(volatile uint32_t *)(void *)p=(r<<mode.red)|(g<<mode.green)|(b<<mode.blue);
-        else {p[mode.red/8]=r;p[mode.green/8]=g;p[mode.blue/8]=b;}
-    }
+    while(n){unsigned x=start%mode.width,y=start/mode.width,m=mode.width-x;if(m>n)m=n;rgb_row(x,y,src,m);start+=m;src+=m;n-=m;}
+    return 1;
+}
+int fb_rect(unsigned pid,const struct p9_fbrect *r,const uint32_t *src) {
+    if(!fb_owned(pid)||!r->width||!r->height||r->width>P9_FB_RECT_WIDTH||r->height>P9_FB_RECT_ROWS||r->stride<r->width||r->stride>P9_FB_RECT_WIDTH||r->reserved||r->x>=mode.width||r->y>=mode.height||r->width>mode.width-r->x||r->height>mode.height-r->y)return 0;
+    if(native_rgb()&&!r->x&&r->width==mode.width&&r->stride==mode.width&&mode.pitch==mode.width*4u)
+        rgb32((volatile uint32_t *)(void *)(pixels+r->y*mode.pitch),src,r->width*r->height);
+    else for(unsigned j=0;j<r->height;++j)rgb_row(r->x,r->y+j,src+j*r->stride,r->width);
     return 1;
 }

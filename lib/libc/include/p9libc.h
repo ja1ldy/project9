@@ -25,6 +25,7 @@ extern int errno;
 #define ESRCH 3
 #define ENOTTY 25
 #define EIO 5
+#define ENODEV 19
 #define ENOMEM 12
 #define EACCES 13
 #define EINVAL 22

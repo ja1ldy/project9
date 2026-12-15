@@ -28,7 +28,7 @@
 #define NAME_MAX 255
 #define LOGIN_NAME_MAX 32
 #define OPEN_MAX 32
-#define CHILD_MAX 7
+#define CHILD_MAX 63
 #define SSIZE_MAX LONG_MAX
 #define MB_LEN_MAX 1
 #endif

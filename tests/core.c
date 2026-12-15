@@ -41,7 +41,7 @@ static void expanded_tracking(void) {
     for(unsigned i=PMM_MAX_ALLOCS;i>0;--i)assert(pmm_free(&p,m.base+(i-1)*PAGE_SIZE));
     assert(p.available==m.length && p.nallocated==0 && p.nfree==1);
     assert(!pmm_free(&p,m.base));
-    puts("pmm: tracking expansion, 16384 allocations and full release PASS");
+    puts("pmm: tracking expansion, 32768 allocations and full release PASS");
 }
 static uint32_t rng=0x12345678;
 static uint32_t random32(void) {rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}

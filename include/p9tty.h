@@ -39,6 +39,7 @@
 #define P9_TTY_CTTY 7u
 #define P9_TTY_GETPGRP 8u
 #define P9_TTY_SETPGRP 9u
+#define P9_TTY_SETDRAIN 10u
 #define TIOCSCTTY 0x540eu
 typedef uint32_t tcflag_t;
 typedef uint32_t speed_t;

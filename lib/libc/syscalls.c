@@ -23,8 +23,8 @@ _Noreturn void _exit(int s){call(P9_SYS_EXIT,s,0,0);for(;;)__asm__ volatile("ud2
 int pipe(int f[2]){return (int)call(P9_SYS_PIPE,PTR(f),0,0);}
 int kill(pid_t p,int s){return (int)call(P9_SYS_KILL,p,s,0);}
 int sched_yield(void){return (int)call(P9_SYS_YIELD,0,0,0);}
-ssize_t read(int fd,void *b,size_t n){if(n>1024)n=1024;return call(P9_SYS_READ,fd,PTR(b),(long)n);}
-ssize_t write(int fd,const void *b,size_t n){if(n>1024)n=1024;return call(P9_SYS_WRITE,fd,PTR(b),(long)n);}
+ssize_t read(int fd,void *b,size_t n){if(n>8192)n=8192;return call(P9_SYS_READ,fd,PTR(b),(long)n);}
+ssize_t write(int fd,const void *b,size_t n){if(n>8192)n=8192;return call(P9_SYS_WRITE,fd,PTR(b),(long)n);}
 int open(const char *p,int f,...){unsigned mode=0;if(f&O_CREAT){va_list ap;va_start(ap,f);mode=va_arg(ap,unsigned);va_end(ap);}return (int)call(P9_SYS_OPEN,PTR(p),f,mode);}
 int close(int fd){return (int)call(P9_SYS_CLOSE,fd,0,0);}
 _Static_assert(sizeof(struct stat)==sizeof(struct p9_stat),"stat ABI");
@@ -57,6 +57,7 @@ int stat(const char *p,struct stat *s){return (int)call(P9_SYS_STAT,PTR(p),PTR(s
 int p9_fb_info(struct p9_fbinfo *p){return (int)call(P9_SYS_FB_INFO,PTR(p),0,0);}
 int p9_fb_claim(void){return (int)call(P9_SYS_FB_CLAIM,1,0,0);}
 int p9_fb_release(void){return (int)call(P9_SYS_FB_CLAIM,0,0,0);}
+int p9_fb_rect(const struct p9_fbrect *r){return call(P9_SYS_FB_RECT,PTR(r),0,0);}
 ssize_t p9_fb_span(uint64_t first,const uint32_t *p,size_t n){if(first>INT64_MAX || n>1024){errno=EINVAL;return -1;}return call(P9_SYS_FB_SPAN,(long)first,PTR(p),(long)n);}
 int p9_input_poll(struct p9_input *e){return (int)call(P9_SYS_INPUT,PTR(e),0,0);}
 void *mmap(void *addr,size_t n,int prot,int flags,int fd,off_t off){
@@ -110,7 +111,12 @@ void *sbrk(intptr_t delta){long cur=call(P9_SYS_BRK,0,0,0);if(cur<0)return (void
 #include "pty.h"
 #include "sys/ioctl.h"
 int tcgetattr(int fd,struct termios *a){return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_GET,PTR(a));}
-int tcsetattr(int fd,int how,const struct termios *a){if(how!=TCSANOW && how!=TCSAFLUSH){errno=EINVAL;return -1;}return (int)call(P9_SYS_TTYCTL,fd,how==TCSAFLUSH?P9_TTY_SETFLUSH:P9_TTY_SET,PTR(a));}
+int tcsetattr(int fd,int how,const struct termios *a){
+    unsigned op;
+    switch(how){case TCSANOW:op=P9_TTY_SET;break;case TCSADRAIN:op=P9_TTY_SETDRAIN;break;
+    case TCSAFLUSH:op=P9_TTY_SETFLUSH;break;default:errno=EINVAL;return -1;}
+    return (int)call(P9_SYS_TTYCTL,fd,op,PTR(a));
+}
 int tcflush(int fd,int how){if(how!=TCIFLUSH){errno=EINVAL;return -1;}return (int)call(P9_SYS_TTYCTL,fd,P9_TTY_FLUSHIN,0);}
 void cfmakeraw(struct termios *a){a->c_iflag=a->c_oflag=a->c_lflag=0;a->c_cflag=CREAD|CS8;a->c_cc[VMIN]=1;a->c_cc[VTIME]=0;}
 speed_t cfgetispeed(const struct termios *a){return a->c_ispeed;}

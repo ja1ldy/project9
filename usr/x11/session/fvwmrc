@@ -1,21 +1,48 @@
-# Project9 contributions are under ISC. See LICENSE for scope and upstream terms.
-
+# SPDX-License-Identifier: ISC
+# classic fvwm 2 appearance, inspired by the openbsd desktop
 ExecUseSHELL /bin/ksh
-DeskTopSize 1x1
+DeskTopSize 2x2
+EdgeScroll 0 0
+OpaqueMoveSize 0
 WindowFont fixed
 IconFont fixed
-Style "*" ClickToFocus, BorderWidth 4, HandleWidth 5
+Style "*" ClickToFocus, BorderWidth 5, HandleWidth 5, Color white/#900000
+HilightColor white #0000c0
+MenuStyle * FVWM, Foreground black, Background #c0c0c0, Greyed #808080, Font fixed, HilightBack #a0a0a0
 
-AddToFunc "InitFunction" "I" Exec exec /usr/X11/bin/xbase-client
+AddToFunc "InitFunction" "I" Exec exec /usr/X11/bin/xterm -geometry 80x24+0+0 -bg white -fg black -fn fixed -sb -e /bin/ksh
++ "I" Exec exec /usr/X11/bin/xclock -geometry 64x64-0+0 -bg white -fg black
 
-AddToMenu "Project9" "Project9" Title
-+ "&X11 test window" Exec exec /usr/X11/bin/xbase-client
+AddToMenu "RootMenu" "Root Menu" Title
++ "&XTerm" Exec exec /usr/X11/bin/xterm -bg white -fg black -fn fixed -sb -e /bin/ksh
++ "&Utilities" Popup Utilities
++ "Fvwm &Window Ops" Popup WindowOps
 + "" Nop
-+ "&End X session" Quit
++ "&Refresh Screen" Refresh
++ "Window &List" WindowList
++ "(Re)Start" Restart /usr/X11/bin/fvwm
++ "E&xit" Quit
 
-Mouse 1 R A Menu Project9
+AddToMenu "Utilities" "Utilities" Title
++ "XClock" Exec exec /usr/X11/bin/xclock
++ "XEyes" Exec exec /usr/X11/bin/xeyes +shape -bg white -fg black
++ "X11 Test Window" Exec exec /usr/X11/bin/xbase-client
++ "" Nop
++ "Classic Background" Exec exec /usr/X11/bin/xsetroot -gray
++ "Black Background" Exec exec /usr/X11/bin/xsetroot -solid black
+
+AddToMenu "WindowOps" "Window Ops" Title
++ "Move" Move
++ "Resize" Resize
++ "Iconify" Iconify
++ "Maximize" Maximize
++ "Raise" Raise
++ "Lower" Lower
++ "Close" Close
+
+Mouse 1 R A Menu RootMenu
 Mouse 1 T A Move
 Mouse 1 S A Resize
 Mouse 1 1 A Close
 Mouse 3 T A Iconify
-Key F12 A C Menu Project9
+Key F12 A C Menu RootMenu

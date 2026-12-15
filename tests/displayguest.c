@@ -20,7 +20,8 @@ int shell_main(int argc,char **argv,char **envp){
     CHECK(p9_fb_span(0,p,1)<0);CHECK(p9_fb_claim()>=0);CHECK(p9_fb_claim()<0);
     for(unsigned i=0;i<1024;++i)p[i]=0xff0080;
     CHECK(p9_fb_span(0,p,1024)==1024);CHECK(p9_fb_span((uint64_t)info.width*info.height,p,1)<0);CHECK(p9_fb_span(0,(void *)4,1)<0);
-    child=fork();CHECK(child>=0);if(!child){_exit(p9_fb_span(0,p,1)<0 && p9_fb_release()<0?0:1);}CHECK(waitpid(child,&status,0)==child && status==0);
+    struct p9_fbrect rect={1,1,8,4,16,0,(uintptr_t)p};CHECK(p9_fb_rect(&rect)==0);rect.x=info.width;CHECK(p9_fb_rect(&rect)<0);rect.x=1;rect.pixels=4;CHECK(p9_fb_rect(&rect)<0);rect.pixels=(uintptr_t)p;rect.height=33;CHECK(p9_fb_rect(&rect)<0);rect.height=4;
+    child=fork();CHECK(child>=0);if(!child){_exit(p9_fb_rect(&rect)<0 && p9_fb_span(0,p,1)<0 && p9_fb_release()<0?0:1);}CHECK(waitpid(child,&status,0)==child && status==0);
     CHECK(p9_fb_release()==0);CHECK(munmap(p,4096)==0);
     child=fork();CHECK(child>=0);if(!child){_exit(p9_fb_claim()>=0?0:1);}CHECK(waitpid(child,&status,0)==child && status==0);
     CHECK(p9_fb_claim()>=0 && p9_fb_release()==0);

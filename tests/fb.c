@@ -71,6 +71,12 @@ int main(void) {
     assert(fb_span(2,639,rgb,2) && !fb_span(3,0,rgb,2) && !fb_span(2,640*400,rgb,1));
     assert(fb_test_pixels[639*3]==0x56 && fb_test_pixels[639*3+1]==0x34 && fb_test_pixels[639*3+2]==0x12);
     assert(fb_test_pixels[PITCH]==0xef && fb_test_pixels[PITCH+1]==0xcd && fb_test_pixels[PITCH+2]==0xab);
+    uint32_t rectpix[]={0x112233,0x445566,0,0x778899,0xaabbcc,0};
+    struct p9_fbrect rect={5,2,2,2,3,0,0};
+    assert(!fb_rect(3,&rect,rectpix) && fb_rect(2,&rect,rectpix));
+    assert(fb_test_pixels[2*PITCH+15]==0x33 && fb_test_pixels[2*PITCH+20]==0x44);
+    assert(fb_test_pixels[3*PITCH+15]==0x99 && fb_test_pixels[3*PITCH+20]==0xaa);
+    memcpy(before,fb_test_pixels,sizeof before);rect.x=639;assert(!fb_rect(2,&rect,rectpix));rect.x=5;rect.height=33;assert(!fb_rect(2,&rect,rectpix));assert(!memcmp(before,fb_test_pixels,sizeof before));
     fb_put('X');assert(fb_test_pixels[PITCH]==0xef);assert(!fb_release(3) && fb_release(2));
     assert(ink(2,1)==200 && fb_test_pixels[1920]==0xa5);
     /* Synthetic VBE 3 mode: use linear rather than banked pitch/masks. */
@@ -102,6 +108,18 @@ int main(void) {
     }
     for(unsigned i=PITCH32*400;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
     assert(fb_claim(7) && fb_span(7,0,rgb,2));assert(fb_test_pixels[0]==0x12 && fb_test_pixels[1]==0x34 && fb_test_pixels[2]==0x56 && fb_test_pixels[3]==0);
+    rect=(struct p9_fbrect){5,2,2,2,3,0,0};assert(fb_rect(7,&rect,rectpix));
+    assert(fb_test_pixels[2*PITCH32+20]==0x11 && fb_test_pixels[2*PITCH32+26]==0x66);
+    assert(fb_test_pixels[3*PITCH32+20]==0x77 && fb_test_pixels[3*PITCH32+26]==0xcc);
     assert(fb_release(7));
+    /* common packed 32-bit BGRX: fast full-width copy and high-byte masking */
+    p[55]=16;p[57]=8;p[59]=0;word(p+50,2560);assert(fb_parse(p,&m));
+    mapped=0;memset(fb_test_pixels,0xa5,sizeof fb_test_pixels);assert(fb_attach(&m)&&fb_claim(8));
+    static uint32_t stripe[640*2];for(unsigned i=0;i<640*2;++i)stripe[i]=0x123456u+i;
+    rect=(struct p9_fbrect){0,2,640,2,640,0,0};assert(fb_rect(8,&rect,stripe));
+    for(unsigned i=0;i<640*2;++i){uint32_t v;memcpy(&v,fb_test_pixels+2*2560+4*i,4);assert(v==stripe[i]);}
+    stripe[639]|=0xa5000000u;assert(fb_rect(8,&rect,stripe));
+    uint32_t v;memcpy(&v,fb_test_pixels+2*2560+4*639,4);assert(v==(stripe[639]&0xffffffu));
+    assert(fb_release(8));
     puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling, silent BEL and pitch bounds PASS");
 }

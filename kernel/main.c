@@ -12,7 +12,7 @@ unsigned cpu_phys_bits(void) {
 }
 static struct pmm allocator;
 /* permanent supervisor-only tracking storage, adjacent to the user workspace */
-#define TRACK_VA (VM_BASE+UINT64_C(0x4100000))
+#define TRACK_VA (VM_BASE+UINT64_C(0x4400000))
 #define TRACK_PAGES (PMM_MAX_ALLOCS*sizeof(uint64_t)/PAGE_SIZE)
 _Static_assert(PMM_MAX_ALLOCS*sizeof(uint64_t)%PAGE_SIZE==0,"tracking alignment");
 static int expand_allocator(void) {
@@ -74,7 +74,7 @@ void kernel_main(const struct boot_info *info) {
         if(safe) fb_ok=fb_attach(&fb);
     }
     clock_init(info->flags);
-    klog("Project9/amd64 0.12a.1 (GENERIC) #23: " BUILD_DATE);
+    klog("Project9/amd64 0.13a (GENERIC) #28: " BUILD_DATE);
 
     klog("BIOS usable memory = %q MiB (%u map entries%s)", memory_usable(info->map, info->count)/1048576u,
         info->count, info->incomplete ? ", incomplete" : "");
@@ -121,10 +121,10 @@ void kernel_main(const struct boot_info *info) {
     } else klog("lapic0: unavailable; legacy PIC/PIT fallback");
     klog("cpu: %u processors online (APs idle; BSP scheduler)",online);
     klog("boot device: BIOS drive 0x%x", info->drive);
-    klog("boot mode: %s", info->mode ? "single user requested" : "normal");
+    klog("boot mode: %s", info->mode==2 ? "ramdisk installer" : info->mode ? "single user requested" : "normal");
     if(!user_workspace_init(&allocator)){klog("user: workspace allocation failed");halt();}
     if(!user_test(&allocator,info->flags)) {klog("user: ring 3 self-test failed");halt();}
-    storage_probe(&allocator);
+    storage_probe(&allocator,info->mode);
     if(!user_shell(&allocator,info->flags,info->mode)) {klog("user: shell failed");halt();}
     user_workspace_free(&allocator);
     klog("kernel halted");

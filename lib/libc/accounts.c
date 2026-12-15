@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: ISC */
 #include <pwd.h>
+#include "syscall.h"
 #include <grp.h>
 #include <unistd.h>
 #include <string.h>
@@ -31,7 +32,7 @@ static char *members[17];
 static struct group *findgr(const char *name,gid_t gid){FILE *f=fopen("/etc/group","r");if(!f)return 0;char *v[4];uint32_t g;struct group *p=0;while(record(f,grbuf,sizeof(grbuf))){if(!fields(grbuf,v,4)||!*v[0]||!idnum(v[2],&g)||(name?strcmp(name,v[0]):gid!=g))continue;unsigned n=0;char *save=0,*m=strtok_r(v[3],",",&save);while(m&&n<16){members[n++]=m;m=strtok_r(0,",",&save);}if(m)continue;members[n]=0;gr=(struct group){v[0],v[1],g,members};p=&gr;break;}fclose(f);return p;}
 struct group *getgrnam(const char *n){return n?findgr(n,0):0;}struct group *getgrgid(gid_t g){return findgr(0,g);}
 int gethostname(char *p,size_t n){if(!p||!n){errno=EINVAL;return -1;}int fd=open("/etc/hostname",O_RDONLY);if(fd<0)return -1;char buf[256];ssize_t k=read(fd,buf,sizeof(buf)-1);close(fd);if(k<0)return -1;while(k>0&&(buf[k-1]=='\n'||buf[k-1]=='\r'))--k;if((size_t)k>=n){errno=ENAMETOOLONG;return -1;}memcpy(p,buf,(size_t)k);p[k]=0;return 0;}
-long sysconf(int n){switch(n){case _SC_PAGESIZE:return 4096;case _SC_OPEN_MAX:return 32;case _SC_CLK_TCK:return 100;case _SC_CHILD_MAX:return 7;default:errno=EINVAL;return -1;}}
+long sysconf(int n){switch(n){case _SC_PAGESIZE:return 4096;case _SC_OPEN_MAX:return 32;case _SC_CLK_TCK:return 100;case _SC_CHILD_MAX:return P9_PROC_MAX-1;default:errno=EINVAL;return -1;}}
 
 char *getlogin(void){static char name[]="root";return name;}
 size_t confstr(int n,char *p,size_t cap){static const char path[]="/bin:/sbin:/usr/bin:/usr/sbin";if(n!=_CS_PATH){errno=EINVAL;return 0;}if(p&&cap)strlcpy(p,path,cap);return sizeof(path);}

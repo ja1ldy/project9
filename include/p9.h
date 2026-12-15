@@ -17,6 +17,7 @@ struct boot_info {
 };
 _Static_assert(offsetof(struct boot_info, map) == 32, "boot ABI");
 _Static_assert(sizeof(struct memory_range) == 24, "e820 ABI");
+#if defined(__x86_64__) || defined(__i386__)
 static inline void out8(uint16_t p, uint8_t v) {
     __asm__ volatile("outb %0,%1" :: "a"(v), "Nd"(p));
 }
@@ -32,6 +33,7 @@ static inline uint32_t in32(uint16_t p) {
 static inline void cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
     __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
 }
+#endif
 void console_init(void);
 void kprintf(const char *, ...);
 void clock_init(uint32_t);
@@ -44,7 +46,7 @@ _Noreturn void halt(void);
 #define PAGE_SIZE UINT64_C(4096)
 #define PMM_MAX_EXTENTS (P9_MAP_MAX*2+2)
 #define PMM_BOOT_ALLOCS 256u
-#define PMM_MAX_ALLOCS 16384u
+#define PMM_MAX_ALLOCS 32768u
 struct phys_extent { uint64_t start, end; };
 struct pmm {
     struct phys_extent free[PMM_MAX_EXTENTS];

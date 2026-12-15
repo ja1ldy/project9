@@ -78,6 +78,8 @@
 #define P9_SYS_UMASK 73
 #define P9_SYS_TTYNAME 74
 #define P9_SYS_FIONREAD 75
+#define P9_SYS_FB_RECT 76
+#define P9_SYS_INSTALL 77
 #define P9_F_DUPFD 0
 #define P9_F_GETFD 1
 #define P9_F_SETFD 2
@@ -100,7 +102,7 @@ struct p9_fsinfo {uint64_t free_blocks,free_frags,free_inodes;uint32_t first_blo
 #define P9_WNOHANG 1
 #define P9_WUNTRACED 2
 #define P9_WCONTINUED 4
-#define P9_PROC_MAX 8
+#define P9_PROC_MAX 64
 struct p9_procinfo {uint32_t pid,ppid,state;};
 struct p9_stat {uint64_t size;uint32_t mode,ino,uid,gid,nlink,dev;uint64_t blocks;int64_t atime,ansec,mtime,mnsec,ctime,cnsec;};
 struct p9_dirent {uint32_t ino;char name[256];};

@@ -35,7 +35,7 @@ def send(line):
     return start
 try:
     await_marker(b'# ')
-    assert b'Project9/amd64 0.12a.1\r\n# ' in output
+    assert b'Project9/amd64 0.13a\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
         assert b'fb0 at mainbus0: VBE ' in output
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
@@ -48,6 +48,10 @@ try:
         for line,marker in ((b'ls /dev\r',b'\r\ntty\r\n'),(b'ps\r',b'pid ppid state\r\n'),(b'/usr/libexec/p9-proctest\r',b'procguest: fork exec wait pipe isolation preemption signal and devfs PASS\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'/usr/libexec/p9-libctest\r');await_marker(b'libcguest: allocation coalescing overflow strings and stdio PASS\r\n',start);await_marker(b'# ',start)
+        if os.environ.get("P9_CURSES_TEST")=="1":
+            start=send(b'/usr/libexec/p9-cursestest\r');await_marker(b'cursesguest: OpenBSD curses terminal rendering and input PASS',start,timeout=120);await_marker(b'# ',start)
+        if os.environ.get("P9_CAPACITY_TEST")=="1":
+            start=send(b'/usr/libexec/p9-capacitytest\r');await_marker(b'capacityguest: 24 processes and PTYs PASS',start,timeout=180);await_marker(b'# ',start)
         if os.environ.get("P9_PLATFORM_TEST")=="1":
             start=send(b'/usr/libexec/p9-platformtest\r');await_marker(b'platformguest: large ELF VM heap protection SSE fork local sockets poll select PASS',start,timeout=180);await_marker(b'# ',start)
         if os.environ.get("P9_TERMINAL_TEST")=="1":
@@ -73,6 +77,20 @@ try:
         if os.environ.get("P9_XBASE_TEST")=="1":
             start=send(b'/usr/X11/bin/xbase --check\r');await_marker(b'xbase: X11 setup PASS',start,timeout=180);await_marker(b'# ',start)
             start=send(b'/usr/X11/bin/xinit /usr/X11/bin/xbase-client --check -- /usr/X11/bin/xbase :0 --headless\r');await_marker(b'xbase-client: Xlib window rendering and pixel readback PASS',start,timeout=180);await_marker(b'# ',start,timeout=180)
+        if os.environ.get("P9_XSTRESS_TEST")=="1":
+            start=send(b'/usr/X11/bin/xinit /usr/X11/bin/xbase-client --stress -- /usr/X11/bin/xbase :0\r')
+            await_marker(b'xbase-client: full framebuffer pixmaps fonts and multi-client PASS',start,timeout=240)
+            await_marker(b'# ',start,timeout=180)
+            assert b'xbase: present x=' not in output[start:] and b'xbase: damage query failed' not in output[start:] and b'xbase: framebuffer presentation failed' not in output[start:]
+        if os.environ.get("P9_XT_TIMER_TEST")=="1":
+            start=send(b'/usr/X11/bin/xinit /usr/libexec/p9-xttimertest -- /usr/X11/bin/xbase :0 --headless\r')
+            await_marker(b'xttimer: subsecond Xt deadlines PASS',start,timeout=120)
+            await_marker(b'# ',start,timeout=120)
+        if os.environ.get("P9_XTERM_TEST")=="1":
+            start=send(b'/usr/X11/bin/xterm -version\r');await_marker(b'XTerm(412)',start,timeout=120);await_marker(b'# ',start)
+            start=send(b'/usr/X11/bin/xinit /usr/X11/bin/xterm -fn fixed -e /usr/libexec/p9-xtermtest -- /usr/X11/bin/xbase :0 --headless\r')
+            await_marker(b'xtermguest: native xterm child PTY termios winsize and session PASS',start,timeout=180)
+            await_marker(b'# ',start,timeout=180)
         if os.environ.get("P9_FVWM_TEST")=="1":
             start=send(b'/usr/X11/bin/xinit /usr/X11/bin/fvwm -f /etc/X11/xinit/fvwm-exec-test.rc -- /usr/X11/bin/xbase :0 --headless\r')
             await_marker(b'fvwm: native shell command PASS',start,timeout=180)
@@ -96,8 +114,8 @@ try:
                 for line,marker in ((b'/usr/libexec/p9-fsalloctest\r',b'fsallocguest: create truncate mkdir unlink rmdir and open flags PASS'),(b'mkdir /tmp/demo\r',b'\r\n# '),(b'echo project9 > /tmp/demo/hello.txt\r',b'\r\n# '),(b'cat /tmp/demo/hello.txt\r',b'\r\nproject9\r\n'),(b'cp /tmp/demo/hello.txt /tmp/demo/copy.txt\r',b'\r\n# '),(b'cat /tmp/demo/copy.txt\r',b'\r\nproject9\r\n'),(b'rm /tmp/demo/copy.txt\r',b'\r\n# '),(b'touch /tmp/demo/empty\r',b'\r\n# '),(b'sync\r',b'\r\n# ')):
                     start=send(line);await_marker(marker,start,timeout=120);await_marker(b'# ',start)
         else: assert b'read-only)' in output
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.12a.1\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.12a.1\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.13a\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.13a\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

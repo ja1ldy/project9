@@ -47,7 +47,7 @@ int vm_page_test(uint64_t addr) {
 }
 
 /* BSP-owned kernel mapping arena. Page tables remain identity mapped. */
-#define TABLE_COUNT 12u
+#define TABLE_COUNT 32u
 #define ADDR_MASK UINT64_C(0x000ffffffffff000)
 static uint64_t tables[TABLE_COUNT][512] __attribute__((aligned(4096)));
 static unsigned used;

@@ -65,6 +65,6 @@ int fs_readlink(const struct filesystem *,const struct fsnode *,char *,size_t);
 int fs_resolve(const struct filesystem *,const char *,struct fsnode *,int);
 int fs_lookup(const struct filesystem *,const char *,struct fsnode *);
 struct pmm;
-void storage_probe(struct pmm *);
+void storage_probe(struct pmm *,unsigned);
 extern struct filesystem rootfs;
 #endif

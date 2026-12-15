@@ -83,9 +83,10 @@ uint64_t pmm_alloc(struct pmm *p, uint64_t min, uint64_t limit) {
     return 0;
 }
 int pmm_free(struct pmm *p, uint64_t a) {
-    size_t k=0,i=0;
-    while(k<p->nallocated && p->allocated[k]!=a) ++k;
-    if(k==p->nallocated) return 0;
+    size_t k=p->nallocated,i=0;
+    while(k && p->allocated[k-1]!=a) --k;
+    if(!k) return 0;
+    --k;
     while(i<p->nfree && p->free[i].start<a) ++i;
     int left=i && p->free[i-1].end==a;
     int right=i<p->nfree && p->free[i].start==a+PAGE_SIZE;

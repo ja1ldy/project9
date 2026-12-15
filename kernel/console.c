@@ -21,8 +21,10 @@ static void serial_char(char c) {
     }
 }
 static void put(char c) {
-    if (c == '\n') serial_char('\r');
+    static int previous_cr;
+    if (c == '\n' && !previous_cr) serial_char('\r');
     serial_char(c);
+    previous_cr=c=='\r';
     if(fb_active()) {fb_put(c);return;}
     int esc=term_byte(&term,(unsigned char)c);
     if(esc) {

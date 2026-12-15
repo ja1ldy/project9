@@ -28,11 +28,15 @@ int shell_main(void){
     CHECK(mprotect(m+4096,4096,PROT_READ)==0 && m[4096]==1);
     CHECK(mprotect(m+4096,4096,PROT_READ|PROT_WRITE)==0);
     CHECK(munmap(m,len)==0);
-    /* 1024x768 rgbx framebuffer plus existing executable and heap pages. */
-    len=3*1024*1024;m=mmap(0,len,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+    /* Full-size X11 screen and several large pixmaps in one process. */
+    len=12*1024*1024;m=mmap(0,len,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
     CHECK(m!=MAP_FAILED && m[0]==0 && m[len-1]==0);
     for(size_t i=0;i<len;i+=4096)m[i]=0x5a;
-    CHECK(m[len-4096]==0x5a && munmap(m,len)==0);
+    CHECK(m[len-4096]==0x5a);pid_t bigchild=fork();CHECK(bigchild>=0);
+    if(!bigchild){m[0]=0x33;m[len-4096]=0x44;_exit(sched_yield()==0?0:1);}
+    int bigstatus;CHECK(waitpid(bigchild,&bigstatus,0)==bigchild&&bigstatus==0&&m[0]==0x5a&&m[len-4096]==0x5a);
+    char *badargv[]={"missing",0};CHECK(execve("/missing",badargv,badargv)<0&&m[0]==0x5a&&m[len-4096]==0x5a);
+    CHECK(munmap(m,len)==0);
     unsigned char *big=malloc(256*1024);CHECK(big);
     big[0]=0x42;big[256*1024-1]=0x43;big=realloc(big,384*1024);CHECK(big && big[0]==0x42 && big[256*1024-1]==0x43);free(big);
     uint16_t cw;__asm__ volatile("fnstcw %0":"=m"(cw));CHECK(cw==0x037f);
@@ -50,6 +54,12 @@ int shell_main(void){
     struct pollfd p={f[0],POLLIN|POLLOUT,0};CHECK(poll(&p,1,0)==1 && p.revents==POLLOUT);
     CHECK(write(f[1],"a",1)==1);fd_set r;FD_ZERO(&r);FD_SET(f[0],&r);struct timeval tv={0,0};CHECK(select(f[0]+1,&r,0,0,&tv)==1 && FD_ISSET(f[0],&r));
     CHECK(read(f[0],&ch,1)==1 && ch=='a');CHECK(close(f[1])==0);CHECK(read(f[0],&ch,1)==0);CHECK(write(f[0],"b",1)==-1 && errno==EPIPE);CHECK(close(f[0])==0);
+    /* One full-capacity transfer plus a wraparound read/write. */
+    static unsigned char sendbuf[8192],recvbuf[8192];for(unsigned i=0;i<sizeof(sendbuf);++i)sendbuf[i]=(unsigned char)(i*17u+3u);
+    CHECK(socketpair(AF_UNIX,SOCK_STREAM,0,f)==0);
+    CHECK(write(f[0],sendbuf,8192)==8192&&read(f[1],recvbuf,6144)==6144&&!memcmp(sendbuf,recvbuf,6144));
+    CHECK(write(f[0],sendbuf,6144)==6144&&read(f[1],recvbuf,8192)==8192&&!memcmp(sendbuf+6144,recvbuf,2048)&&!memcmp(sendbuf,recvbuf+2048,6144));
+    CHECK(close(f[0])==0&&close(f[1])==0);
     int listener=socket(AF_UNIX,SOCK_STREAM,0);CHECK(listener>=0);
     struct sockaddr_un addr={AF_UNIX,"/tmp/.X11-unix/X0"};
     CHECK(bind(listener,(struct sockaddr *)&addr,sizeof(addr))==0 && listen(listener,4)==0);

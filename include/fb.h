@@ -18,4 +18,5 @@ int fb_claim(unsigned);
 int fb_owned(unsigned);
 int fb_release(unsigned);
 int fb_span(unsigned,uint64_t,const uint32_t *,unsigned);
+int fb_rect(unsigned,const struct p9_fbrect *,const uint32_t *);
 #endif

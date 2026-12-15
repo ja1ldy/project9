@@ -21,6 +21,12 @@ mode_t umask(mode_t);
 #define S_ISUID 04000u
 #define S_ISGID 02000u
 #define S_ISVTX 01000u
+#define S_IRUSR 0400u
+#define S_IWUSR 0200u
+#define S_IRGRP 0040u
+#define S_IWGRP 0020u
+#define S_IROTH 0004u
+#define S_IWOTH 0002u
 #define S_IXUSR 0100u
 #define S_IXGRP 0010u
 #define S_IXOTH 0001u

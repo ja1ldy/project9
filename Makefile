@@ -403,3 +403,52 @@ check-calendar: $(BUILD)/calendar-test
 check: check-calendar
 
 include usr/x11/build.mk
+
+$(BUILD)/root/usr/libexec/p9-capacitytest: tests/capacityguest.c $(BUILD)/root/usr/lib/libc.a $(BUILD)/user/crt.o user/user.ld
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -fno-builtin -Ilib/libc/include -c $< -o $(BUILD)/user/capacityguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/capacityguest.o $(BUILD)/root/usr/lib/libc.a
+root-tree: $(BUILD)/root/usr/libexec/p9-capacitytest
+.PHONY: smoke-capacity smoke-capacity-ahci
+smoke-capacity: all rootfs
+	P9_CAPACITY_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+smoke-capacity-ahci: all rootfs
+	P9_AHCI=1 P9_CAPACITY_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+
+include usr/curses/amd64-build.mk
+include usr/editors/nvi/amd64-build.mk
+
+# Standalone installer uses the genuine native shell, a small base UFS1 image,
+# and BIOS reads rather than any native USB storage driver.
+.PHONY: install-media run-installer smoke-installer smoke-installer-usb check-install-image
+install-media: all native-pksh
+	rm -rf $(BUILD)/root-install
+	mkdir -p $(addprefix $(BUILD)/root-install/,bin sbin dev etc home root tmp usr/bin var)
+	cp $(BUILD)/root/bin/* $(BUILD)/root-install/bin/
+	cp $(BUILD)/root/sbin/* $(BUILD)/root-install/sbin/
+	cp -a $(BUILD)/root/etc/. $(BUILD)/root-install/etc/
+	chmod 1777 $(BUILD)/root-install/tmp
+	mv $(BUILD)/root-install/bin/sh $(BUILD)/root-install/bin/p9sh
+	ln -s ksh $(BUILD)/root-install/bin/sh
+	printf 'base\n' > $(BUILD)/root-install/etc/p9-desktop
+	printf 'hello\n' > $(BUILD)/root-install/hello
+	if test -n "$(INSTALL_CONF)"; then cp "$(INSTALL_CONF)" $(BUILD)/root-install/install.conf; fi
+	rm -f $(BUILD)/rootfs-install.img $(BUILD)/install.img $(BUILD)/installed-reference.img
+	makefs -t ffs -f 64 -o version=1,bsize=8192,fsize=1024 -s 8m $(BUILD)/rootfs-install.img $(BUILD)/root-install
+	$(PYTHON) tools/mkinstall.py $(BUILD)/project9.img $(BUILD)/rootfs-install.img $(BUILD)/install.img --installed $(BUILD)/installed-reference.img
+run-installer: install-media
+	test ! -e $(BUILD)/installer-target.img || { echo 'remove disposable installer-target.img first'; exit 1; }
+	truncate -s 64M $(BUILD)/installer-target.img
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/install.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/installer-target.img,format=raw,if=ide,index=1 -serial stdio
+smoke-installer: install-media
+	$(PYTHON) tests/installer.py $(BUILD)/install.img $(BUILD)/installed-reference.img
+smoke-installer-usb: install-media
+	P9_INSTALL_USB=1 $(PYTHON) tests/installer.py $(BUILD)/install.img $(BUILD)/installed-reference.img
+check: check-install-image
+$(BUILD)/kernel/storage.o $(BUILD)/kernel/user.o $(BUILD)/root/sbin/init: include/ramdisk.h
+$(BUILD)/installcopy-test: tests/installcopy.c kernel/storage.c include/ramdisk.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections -Iinclude $< -o $@
+check-install-image: $(BUILD)/installcopy-test
+	$(PYTHON) tests/installimage.py
+	$(BUILD)/installcopy-test

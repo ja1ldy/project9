@@ -9,7 +9,7 @@ sysmodmap=XINITDIR/.Xmodmap
 XCOMM merge in defaults and keymaps
 
 if [ -f $sysresources ]; then
-    XRDB -merge $sysresources
+    XRDB XRDBFLAGS -merge $sysresources
 fi
 
 if [ -f $sysmodmap ]; then
@@ -17,7 +17,7 @@ if [ -f $sysmodmap ]; then
 fi
 
 if [ -f $userresources ]; then
-    XRDB -merge $userresources
+    XRDB XRDBFLAGS -merge $userresources
 fi
 
 if [ -f $usermodmap ]; then
@@ -72,6 +72,7 @@ XCOMM This is the fallback case if nothing else is executed above
 PATH=/usr/X11/bin:/bin:/sbin
 SHELL=/bin/ksh
 export PATH SHELL
+XSETROOT -gray
 exec FVWM
 #else
 TWM &

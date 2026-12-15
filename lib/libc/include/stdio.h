@@ -6,6 +6,7 @@ int sscanf(const char *,const char *,...);
 void perror(const char *);
 #include <stddef.h>
 #include <stdarg.h>
+int vsscanf(const char *,const char *,va_list);
 #define EOF (-1)
 #include <p9libc.h>
 typedef struct p9_file FILE;

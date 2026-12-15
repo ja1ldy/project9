@@ -30,60 +30,46 @@ boot16_start:
     movl $0, %es:INFO+20
     movl $0, %es:INFO+24
     movl $0, %es:INFO+28
-    movw $(menu-boot16_start), %si
+    /* The disk signature selects the default image, not a BIOS menu. */
+    cmpl $0x44523950, %es:0x7db8
+    jne 1f
+    movl $2, %es:INFO+4
+1:  movl %es:INFO+4, %eax
+    movb %al, (default_mode-boot16_start)
+    movw $(banner-boot16_start), %si
+    call puts16
+    movw $(prompt_text-boot16_start), %si
     call puts16
     xorw %ax, %ax
     int $0x1a
     movw %dx, %bp
-menu_wait:
+boot_wait:
     movb $1, %ah
     int $0x16
-    jnz menu_key
+    jnz first_key
     xorw %ax, %ax
     int $0x1a
     subw %bp, %dx
     cmpw $91, %dx
-    jb menu_wait
-    jmp normal
-menu_key:
+    jb boot_wait
+    jmp boot_selected
+first_key:
     xorw %ax, %ax
     int $0x16
-    cmpb $'4', %al
-    je text_boot
-    cmpb $'2', %al
-    je single
-    cmpb $'3', %al
-    je prompt
-    cmpb $'1', %al
-    je normal
-    cmpb $13, %al
-    je normal
-    cmpb $' ', %al
-    jne menu_wait
-    movw $(paused-boot16_start), %si
-    call puts16
-menu_paused:
-    xorw %ax, %ax
-    int $0x16
-    cmpb $'4', %al
-    je text_boot
-    cmpb $'2', %al
-    je single
-    cmpb $'3', %al
-    je prompt
-    cmpb $'1', %al
-    je normal
-    cmpb $13, %al
-    jne menu_paused
-    jmp normal
+    jmp prompt_first
 prompt:
     movw $(prompt_text-boot16_start), %si
     call puts16
+    xorw %ax, %ax
+    int $0x16
+prompt_first:
     movw $(command-boot16_start), %di
     xorw %cx, %cx
+    jmp prompt_char
 prompt_read:
     xorw %ax, %ax
     int $0x16
+prompt_char:
     cmpb $13, %al
     je prompt_done
     cmpb $8, %al
@@ -92,7 +78,7 @@ prompt_read:
     jb prompt_read
     cmpb $126, %al
     ja prompt_read
-    cmpw $15, %cx
+    cmpw $31, %cx
     jae prompt_read
     movb %al, (%di)
     incw %di
@@ -115,12 +101,28 @@ prompt_done:
     movb $0, (%di)
     movw $(newline-boot16_start), %si
     call puts16
+    cmpb $0, (command-boot16_start)
+    je boot_selected
     movw $(cmd_boot-boot16_start), %si
+    call command_eq
+    je boot_selected
+    movw $(cmd_rd-boot16_start), %si
+    call command_eq
+    je rescue
+    movw $(cmd_normal-boot16_start), %si
     call command_eq
     je normal
     movw $(cmd_single-boot16_start), %si
     call command_eq
     je single
+    movw $(cmd_text-boot16_start), %si
+    call command_eq
+    je text_boot
+    movw $(cmd_reboot-boot16_start), %si
+    call command_eq
+    jne show_help
+    int $0x19
+show_help:
     movw $(help-boot16_start), %si
     call puts16
     jmp prompt
@@ -133,12 +135,24 @@ command_eq:
     testb %al, %al
     jnz 1b
 2:  ret
+rescue:
+    cmpb $2, (default_mode-boot16_start)
+    jne no_rd
+    movl $2, %es:INFO+4
+    jmp boot_selected
+no_rd:
+    movw $(rd_missing-boot16_start), %si
+    call puts16
+    jmp prompt
 text_boot:
     movl $1, %es:INFO+28
-    jmp normal
+    jmp boot_selected
 single:
     movl $1, %es:INFO+4
+    jmp boot_selected
 normal:
+    movl $0, %es:INFO+4
+boot_selected:
     movw $(loading-boot16_start), %si
     call puts16
     /* collect the bios memory map before leaving real mode */
@@ -203,10 +217,6 @@ bad_memory:
 1:  hlt
     jmp 1b
 bss_region_ok:
-    cmpl $0, %es:INFO+28
-    jne vbe_done
-    call vbe_setup
-vbe_done:
     /* verify cpuid and long mode support */
     pushfl
     popl %eax
@@ -238,6 +248,21 @@ vbe_done:
     jz 2f
     orl $2, %es:INFO+12
 2:  cli
+    inb $0x92, %al
+    orb $2, %al
+    andb $0xfe, %al
+    outb %al, $0x92
+    cmpl $2, %es:INFO+4
+    jne enter_kernel
+    sti
+    call ram_load
+enter_kernel:
+    sti
+    cmpl $0, %es:INFO+28
+    jne 1f
+    call vbe_setup
+1:  cli
+    /* Re-enable A20 after firmware video calls. */
     inb $0x92, %al
     orb $2, %al
     andb $0xfe, %al
@@ -355,21 +380,151 @@ gdt:
     .quad 0x00cf9b000000ffff
     .quad 0x00cf93000000ffff
     .quad 0x00af9b000000ffff
+    .quad 0x00009b010000ffff
 gdt_end:
 gdt_ptr:
     .word gdt_end-gdt-1
     .long gdt
-menu: .asciz "\r\n>> Project9/amd64 BIOS Boot, Revision 0.7\r\n\r\n1. Boot normally\r\n2. Boot single user\r\n3. Drop to boot prompt\r\n4. Boot with VGA text console\r\n\r\nChoose an option; RETURN for default; SPACE to stop countdown.\r\nOption 1 will be chosen after 5 seconds.\r\n"
-paused: .asciz "Countdown stopped.\r\n"
+banner: .asciz "\r\n>> Project9/amd64 BOOT [0.1]\r\n"
 prompt_text: .asciz "boot> "
 cmd_boot: .asciz "boot"
-cmd_single: .asciz "single"
-help: .asciz "commands: boot, single, help\r\n"
+cmd_rd: .asciz "boot /p9.rd"
+cmd_normal: .asciz "boot /p9"
+cmd_single: .asciz "boot -s"
+cmd_text: .asciz "boot -t"
+cmd_reboot: .asciz "reboot"
+help: .asciz "boot | boot /p9 | boot /p9.rd | boot -s | boot -t | reboot | help\r\n"
+rd_missing: .asciz "boot: no installer payload\r\n"
 newline: .asciz "\r\n"
-loading: .asciz "Loading project9 kernel ...\r\n"
+loading: .asciz "\r\nloading project9 kernel\r\n"
 bad_ram: .asciz "boot: kernel bss requires usable extended memory\r\n"
 bad_cpu: .asciz "boot: amd64 long mode required\r\n"
-command: .space 16
+default_mode: .byte 0
+command: .space 32
+/* BIOS payload is a complete 24 MiB installation disk at LBA 32768.
+ * Reserve [4,28) MiB only after checking the firmware map. Each read uses
+ * a 32 KiB conventional-memory bounce buffer; protected mode copies it. */
+ram_load:
+    movl %es:INFO+16, %ecx
+    cmpl $128, %ecx
+    jae ram_fail
+    movw $MAP, %di
+    xorl %ebp, %ebp
+ram_check:
+    testl %ecx, %ecx
+    jz ram_checked
+    testl $1, %es:20(%di)
+    jz ram_next
+    cmpl $0, %es:4(%di)
+    jne ram_next
+    movl %es:8(%di), %eax
+    movl %es:12(%di), %edx
+    orl %eax, %edx
+    jz ram_next
+    cmpl $0x1c00000, %es:(%di)
+    jae ram_next
+    movl %es:12(%di), %edx
+    addl %es:(%di), %eax
+    adcl $0, %edx
+    jc ram_fail
+    testl %edx, %edx
+    jnz ram_overlap
+    cmpl $0x400000, %eax
+    jbe ram_next
+ram_overlap:
+    cmpl $1, %es:16(%di)
+    jne ram_fail
+    cmpl $0x400000, %es:(%di)
+    ja ram_next
+    testl %edx, %edx
+    jnz ram_cover
+    cmpl $0x1c00000, %eax
+    jb ram_next
+ram_cover:
+    movl $1, %ebp
+ram_next:
+    addw $24, %di
+    decl %ecx
+    jmp ram_check
+ram_checked:
+    testl %ebp, %ebp
+    jz ram_fail
+    movl $0x400000, %es:(%di)
+    movl $0, %es:4(%di)
+    movl $0x1800000, %es:8(%di)
+    movl $0, %es:12(%di)
+    movl $2, %es:16(%di)
+    movl $1, %es:20(%di)
+    incl %es:INFO+16
+    movw $(rd_loading-boot16_start), %si
+    call puts16
+    movl $0x400000, (rd_dest-boot16_start)
+    movl $32768, (rd_dap+8-boot16_start)
+ram_read:
+    movw $64, (rd_dap+2-boot16_start)
+    movw $(rd_dap-boot16_start), %si
+    movb %es:INFO+8, %dl
+    pushw %ds
+    pushw %es
+    movb $0x42, %ah
+    int $0x13
+    popw %es
+    popw %ds
+    jc ram_fail
+    cmpw $64, (rd_dap+2-boot16_start)
+    jne ram_fail
+    cli
+    lgdt (gdt_ptr-boot16_start)
+    movl %cr0, %eax
+    orl $1, %eax
+    movl %eax, %cr0
+    ljmpl $0x08, $ram_copy_pm
+.code32
+ram_copy_pm:
+    movw $0x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movl rd_dest, %edi
+    movl $0x8000, %esi
+    movl $8192, %ecx
+    cld
+    rep movsl
+    movl %edi, rd_dest
+    ljmp $0x20, $(ram_copy_16-boot16_start)
+.code16
+ram_copy_16:
+    /* 16-bit protected code segment based at 0x10000 */
+    movl %cr0, %eax
+    andl $~1, %eax
+    movl %eax, %cr0
+    ljmp $0x1000, $(ram_copy_real-boot16_start)
+ram_copy_real:
+    movw %cs, %ax
+    movw %ax, %ds
+    xorw %ax, %ax
+    movw %ax, %es
+    sti
+    addl $64, (rd_dap+8-boot16_start)
+    cmpl $0x1c00000, (rd_dest-boot16_start)
+    jb ram_read
+    movw $(rd_loaded-boot16_start), %si
+    call puts16
+    ret
+ram_fail:
+    movw $(rd_failed-boot16_start), %si
+    call puts16
+    cli
+1:  hlt
+    jmp 1b
+rd_loading: .asciz "loading ramdisk\r\n"
+rd_loaded: .asciz "ramdisk loaded\r\n"
+rd_failed: .asciz "boot: ramdisk read or memory validation failed\r\n"
+.balign 4
+rd_dest: .long 0
+rd_dap:
+    .byte 16,0
+    .word 64,0,0x800
+    .quad 32768
 .code32
 pm_entry:
     movw $0x10, %ax

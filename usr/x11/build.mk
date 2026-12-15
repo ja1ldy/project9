@@ -4,7 +4,7 @@ XDIR := usr/x11
 XV := $(XDIR)/vendor/tinyx
 XP := $(XDIR)/vendor/xorgproto/include
 XD := include dix fb mi Xext render randr xfixes damageext dbe Xi miext/damage miext/shadow kdrive/src kdrive/memory os
-XC := -O1 -std=gnu99 -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-builtin -m64 -mno-red-zone -msse2 -fcommon -ffunction-sections -fdata-sections -Ilib/libc/include -I$(XDIR)/include -I$(XP) $(addprefix -I$(XV)/,$(XD)) -Iinclude -include $(XDIR)/include/compat.h
+XC := -O2 -std=gnu99 -ffreestanding -fno-pie -fno-pic -fno-stack-protector -fno-builtin -m64 -mno-red-zone -msse2 -fcommon -ffunction-sections -fdata-sections -Ilib/libc/include -I$(XDIR)/include -I$(XP) $(addprefix -I$(XV)/,$(XD)) -Iinclude -include $(XDIR)/include/compat.h
 XDEFS := -D_XSERVER64 -DHAVE_CONFIG_H -DHAVE_DIX_CONFIG_H -DHAVE_KDRIVE_CONFIG_H -DTINYX_MEMORY_ONLY -DTINYX_NO_MITSHM -DVENDOR_STRING='"Project9"' -DVENDOR_RELEASE=1
 XO := $(patsubst %.c,$(BUILD)/xbase/%.o,$(TINYX_SOURCES))
 $(XO): $(BUILD)/xbase/%.o: $(XV)/%.c
@@ -86,8 +86,9 @@ $(BUILD)/xbase/startx: usr/x11/apps/vendor/xinit/startx.cpp tools/xsession.py
 	$(PYTHON) tools/xsession.py $(CC) $< $@
 $(BUILD)/xbase/xinitrc: usr/x11/apps/vendor/xinit/xinitrc.cpp tools/xsession.py
 	$(PYTHON) tools/xsession.py $(CC) $< $@
+include usr/x11/widgets.mk
 .PHONY: native-x11 stage-xbase xbase-package rootfs-xbase smoke-xbase smoke-xbase-ahci run-xbase smoke-fvwm
-native-x11: native-xbase native-fvwm native-xinit $(BUILD)/xbase/xbase-client $(BUILD)/xbase/startx $(BUILD)/xbase/xinitrc native-pksh
+native-x11: native-xbase native-fvwm native-xinit native-desktop $(BUILD)/xbase/xbase-client $(BUILD)/xbase/startx $(BUILD)/xbase/xinitrc native-pksh
 	$(BUILD)/elf-test $(BUILD)/xbase/xbase-client
 	@sh -n $(BUILD)/xbase/startx && sh -n $(BUILD)/xbase/xinitrc
 stage-xbase: native-x11
@@ -97,6 +98,9 @@ stage-xbase: native-x11
 	chmod 1777 $(BUILD)/root-xbase/tmp/.X11-unix
 	cp $(BUILD)/xbase/xbase $(BUILD)/xbase/xinit $(BUILD)/xbase/xbase-client $(BUILD)/xbase/startx $(BUILD)/root-xbase/usr/X11/bin/
 	cp $(BUILD)/fvwm/fvwm.bin $(BUILD)/root-xbase/usr/X11/bin/fvwm
+	cp $(DESKTOP_BINS) $(BUILD)/root-xbase/usr/X11/bin/
+	cp $(WLIBS) $(BUILD)/root-xbase/usr/X11/lib/
+	$(AR) rcs $(BUILD)/root-xbase/usr/X11/lib/libXcompat.a $(WB)/native.o
 	cp $(BUILD)/xbase/startx $(BUILD)/root-xbase/bin/startx
 	cp $(BUILD)/xbase/xinitrc $(BUILD)/root-xbase/etc/X11/xinit/xinitrc
 	cp $(BUILD)/xbase/xinitrc $(BUILD)/root-xbase/etc/X11/Xsession
@@ -114,9 +118,15 @@ stage-xbase: native-x11
 	mkdir -p $(BUILD)/root-xbase/usr/X11/include/X11
 	cp -a $(XP)/X11/. $(BUILD)/root-xbase/usr/X11/include/X11/
 	cp -a $(XL)/include/X11/. $(BUILD)/root-xbase/usr/X11/include/X11/
+	for l in $(WH); do cp -a $(WV)/$$l/include/X11/. $(BUILD)/root-xbase/usr/X11/include/X11/; done
+	for l in $(WH) xterm; do cp $(WV)/$$l/COPYING $(BUILD)/root-xbase/usr/X11/share/licenses/$$l.txt; done
+	for a in $(APPS); do cp $(AV)/$$a/COPYING $(BUILD)/root-xbase/usr/X11/share/licenses/$$a.txt; done
+	cp $(AV)/xbitmaps.LICENSE $(BUILD)/root-xbase/usr/X11/share/licenses/xbitmaps.txt
+	cp $(AV)/libXau.LICENSE $(BUILD)/root-xbase/usr/X11/share/licenses/libXau.txt
 xbase-package: stage-xbase
 	tar -czf $(BUILD)/xbase.tgz -C $(BUILD)/root-xbase usr/X11 etc/X11 etc/system.fvwmrc bin/startx
-rootfs-xbase: stage-xbase
+rootfs-xbase: stage-xbase $(BUILD)/widgets/p9-xtermtest $(BUILD)/widgets/p9-xttimertest
+	cp $(BUILD)/widgets/p9-xtermtest $(BUILD)/widgets/p9-xttimertest $(BUILD)/root-xbase/usr/libexec/
 	cp tests/fvwm-exec-test.rc tests/fvwm-exec-test.ksh $(BUILD)/root-xbase/etc/X11/xinit/
 	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-xbase.img $(BUILD)/root-xbase
 smoke-xbase: all rootfs-xbase
@@ -125,5 +135,39 @@ smoke-xbase-ahci: all rootfs-xbase
 	P9_AHCI=1 P9_XBASE_TEST=1 P9_PKSH_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
 smoke-fvwm: all rootfs-xbase
 	P9_FVWM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
-run-xbase: all rootfs-xbase
-	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-xbase.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
+# The interactive desktop boots into native ksh; smoke tests retain the bootstrap shell.
+.PHONY: rootfs-desktop
+rootfs-desktop: stage-xbase
+	mv $(BUILD)/root-xbase/bin/sh $(BUILD)/root-xbase/bin/p9sh
+	ln -s ksh $(BUILD)/root-xbase/bin/sh
+	printf "desktop\n" > $(BUILD)/root-xbase/etc/p9-desktop
+	makefs -t ffs -f 128 -o version=1,bsize=8192,fsize=1024 -s 32m $(BUILD)/rootfs-desktop.img $(BUILD)/root-xbase
+run-xbase: all rootfs-desktop
+	qemu-system-x86_64 -m 512 -smp 2 -drive file=$(BUILD)/project9.img,format=raw,if=ide,index=0,snapshot=on -drive file=$(BUILD)/rootfs-desktop.img,format=raw,if=ide,index=1,snapshot=on -serial stdio
+
+.PHONY: smoke-xterm smoke-xterm-ahci
+smoke-xterm: all rootfs-xbase
+	P9_XTERM_TEST=1 P9_XBASE_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+smoke-xterm-ahci: all rootfs-xbase
+	P9_AHCI=1 P9_XTERM_TEST=1 P9_XBASE_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+$(BUILD)/widgets/p9-xtermtest: tests/xtermguest.c $(BUILD)/root/usr/lib/crt0.o $(BUILD)/root/usr/lib/libc.a user/user.ld $(BUILD)/elf-test
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Ilib/libc/include -c $< -o $(BUILD)/widgets/xtermguest.o
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/root/usr/lib/crt0.o $(BUILD)/widgets/xtermguest.o $(BUILD)/root/usr/lib/libc.a
+	$(BUILD)/elf-test $@
+
+.PHONY: smoke-xstress smoke-xstress-ahci
+smoke-xstress: all rootfs-xbase
+	P9_REQUIRE_FB=1 P9_XSTRESS_TEST=1 P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+smoke-xstress-ahci: all rootfs-xbase
+	P9_AHCI=1 P9_REQUIRE_FB=1 P9_XSTRESS_TEST=1 P9_PLATFORM_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
+
+$(WB)/xttimer.o: tests/xttimer.c $(XB)/include/config.h $(XB)/include/X11/Xpoll.h
+	@mkdir -p $(@D)
+	$(CC) $(WC) -c $< -o $@
+$(WB)/p9-xttimertest: $(WB)/xttimer.o $(WDEPS) $(WB)/native.o $(BUILD)/elf-test
+	$(LD) -m elf_x86_64 -s -nostdlib --gc-sections -T user/user.ld -o $@ $(filter %.o,$^) --start-group $(filter %.a,$^) --end-group
+	$(BUILD)/elf-test $@
+.PHONY: smoke-xttimer
+smoke-xttimer: all rootfs-xbase
+	P9_XT_TIMER_TEST=1 P9_ROOT_IMAGE=$(BUILD)/rootfs-xbase.img $(PYTHON) tests/smoke.py $(BUILD)/project9.img
