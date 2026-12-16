@@ -205,7 +205,9 @@ cl_read(SCR *sp, u_int32_t flags, char *bp, size_t blen, int *nrp,
 		if (LF_ISSET(EC_QUOTED)) {
 			term2 = term1;
 			term2.c_lflag &= ~ISIG;
+#ifdef IXON
 			term2.c_iflag &= ~(IXON);
+#endif
 			(void)tcsetattr(STDIN_FILENO,
 			    TCSASOFT | TCSADRAIN, &term2);
 		} else

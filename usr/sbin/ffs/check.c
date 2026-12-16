@@ -2,12 +2,10 @@
 #include "ffs_tools.h"
 #include <stdlib.h>
 #include <string.h>
-#define MAX_FRAGS 1048576u
-#define MAX_INODES 262144u
-struct cginfo {uint64_t off;uint32_t count,imap,bmap,end,initialized;};
 struct ino_info {uint32_t mode,refs,parent,dotdot;uint16_t links;};
+struct cginfo {uint64_t off;uint32_t count,imap,bmap,end,initialized;uint8_t *used;struct ino_info *info;};
 struct check {
-    struct filesystem f;uint8_t sb[8192];uint8_t *used,*inode_blocks;struct ino_info *info;
+    struct filesystem f;uint8_t sb[8192];uint8_t *inode_blocks;
     uint8_t *tree;struct cginfo *cg;struct ffs_report report;
     uint32_t sblk,cblk,dblk,cgsize,cssize;uint64_t csaddr;unsigned width,wide;
 };
@@ -18,30 +16,46 @@ static uint64_t ptr(const struct check *c,const uint8_t *p){return c->wide?disk6
 static uint64_t sb_off(const struct check *c){return c->f.super_offset;}
 static int getbit(const uint8_t *p,uint64_t n){return (p[n/8]>>(n%8))&1;}
 static void setbit(uint8_t *p,uint64_t n){p[n/8]|=(uint8_t)(1u<<(n%8));}
+/* keep ownership maps only for groups with referenced file data */
 static int reserve(struct check *c,uint64_t first,uint64_t count){
-    if(first>=c->f.blocks||count>c->f.blocks-first)return 0;
-    for(uint64_t n=first;n<first+count;++n){if(getbit(c->used,n))return 0;setbit(c->used,n);}return 1;
+    if(!count||first>=c->f.blocks||count>c->f.blocks-first)return 0;
+    unsigned g=(unsigned)(first/c->f.fpg),local=(unsigned)(first%c->f.fpg);
+    struct cginfo *a=&c->cg[g];
+    if(local>=a->count||count>a->count-local||
+       (local<c->dblk&&(uint64_t)local+count>(g?c->sblk:0))||
+       (first<c->csaddr+c->cssize/c->f.frag&&c->csaddr<first+count))return 0;
+    if(!a->used){a->used=calloc((a->count+7)/8,1);if(!a->used)return 0;}
+    for(unsigned n=local;n<local+count;++n){if(getbit(a->used,n))return 0;setbit(a->used,n);}return 1;
+}
+static struct ino_info *inode_info(struct check *c,uint32_t ino){
+    if((uint64_t)ino>=(uint64_t)c->f.groups*c->f.ipg)return 0;
+    struct cginfo *a=&c->cg[ino/c->f.ipg];
+    unsigned local=ino%c->f.ipg;
+    return a->info&&local<a->initialized?&a->info[local]:0;
 }
 static int load_geometry(struct check *c,const struct volume *v){
     if(!ufs_mount(&c->f,v))return 0;
     struct filesystem *f=&c->f;c->wide=f->type==FS_UFS2;c->width=c->wide?8:4;c->report.format=c->wide?2:1;
-    if(f->blocks>MAX_FRAGS||(uint64_t)f->groups*f->ipg>MAX_INODES||f->frags!=8||f->block!=8192||f->frag!=1024||f->cgo||f->fpg%8)return 0;
+    if((!c->wide&&f->blocks>FFS1_TOOL_MAX_FRAGS)||(uint64_t)f->groups*f->ipg>UINT32_MAX||f->fpg>65536||f->ipg>65536||f->frags!=8||f->block!=8192||f->frag!=1024||f->cgo||f->fpg%8)return 0;
     if(!volume_read(v,sb_off(c),c->sb,sizeof(c->sb)))return 0;
     const uint8_t *s=c->sb;c->sblk=disk32(s+8);c->cblk=disk32(s+12);c->dblk=disk32(s+20);c->cgsize=disk32(s+160);c->cssize=disk32(s+156);c->csaddr=c->wide?disk64(s+1096):disk32(s+152);
-    if(!c->sblk||c->sblk%8||c->cblk<c->sblk+8||f->iblk<c->cblk+8||c->dblk<f->iblk+(uint64_t)f->ipg*f->inode_size/f->frag||c->dblk>=f->fpg||c->cgsize<168||c->cgsize>f->block||c->cssize<(uint64_t)f->groups*16||c->csaddr<c->dblk||c->csaddr>=f->fpg||c->cssize%f->frag||c->cssize>f->block||c->csaddr+c->cssize/f->frag>f->fpg||disk32(s+1308)||disk32(s+1312)||disk64(s+1104)||disk32(s+1112))return 0;
+    if(!c->sblk||c->sblk%8||c->cblk<c->sblk+8||f->iblk<c->cblk+8||c->dblk<f->iblk+(uint64_t)f->ipg*f->inode_size/f->frag||c->dblk>=f->fpg||c->cgsize<168||c->cgsize>f->block||c->cssize<(uint64_t)f->groups*16||c->csaddr<c->dblk||c->csaddr>=f->fpg||c->cssize%f->frag||c->csaddr+c->cssize/f->frag>f->fpg||disk32(s+1308)||disk32(s+1312)||disk64(s+1104)||disk32(s+1112))return 0;
     if(!c->wide&&(s[211]!=128||disk32(s+180)!=1||disk32(s+1360)!=1))return 0;
     for(unsigned i=0;i<20;++i)if(disk32(s+1116+4*i))return 0;
-    c->used=calloc((size_t)((f->blocks+7)/8),1);c->info=calloc((size_t)f->groups*f->ipg,sizeof(*c->info));c->cg=calloc(f->groups,sizeof(*c->cg));c->tree=malloc(3*f->block);c->inode_blocks=malloc(f->block);
-    if(!c->used||!c->info||!c->cg||!c->tree||!c->inode_blocks)return 0;
-    uint8_t h[168];
-    for(unsigned g=0;g<f->groups;++g){struct cginfo *a=&c->cg[g];uint64_t base=(uint64_t)g*f->fpg,remain=f->blocks-base;a->count=(uint32_t)(remain>f->fpg?f->fpg:remain);a->off=(base+c->cblk)*f->frag;
-        if(c->dblk>=a->count||!reserve(c,base+(g?c->sblk:0),c->dblk-(g?c->sblk:0))||!volume_read(v,a->off,h,sizeof(h))||disk32(h+4)!=0x90255||disk32(h+12)!=g||disk32(h+20)!=a->count)return 0;
-        a->imap=disk32(h+92);a->bmap=disk32(h+96);a->end=disk32(h+100);a->initialized=c->wide?disk32(h+120):f->ipg;
-        if(a->imap<168||a->imap>a->bmap||a->bmap>a->end||a->end>c->cgsize||(f->ipg+7)/8>a->bmap-a->imap||(f->fpg+7)/8>a->end-a->bmap||a->initialized>f->ipg||a->initialized%(f->block/f->inode_size)||(c->wide&&disk32(h+116)!=f->ipg))return 0;
-        if(c->wide){uint8_t map[8192];if(!volume_read(v,a->off+a->imap,map,(f->ipg+7)/8))return 0;for(unsigned i=a->initialized;i<f->ipg;++i)if(getbit(map,i))return 0;}
-        if(!c->wide&&(disk16(h+18)!=f->ipg||disk32(h+84)<168||disk32(h+84)>a->imap-4||disk32(h+88)<168||disk32(h+88)>a->imap-2))return 0;
-    }
-    return reserve(c,c->csaddr,c->cssize/f->frag);
+    c->cg=calloc(f->groups,sizeof(*c->cg));c->tree=malloc(3*f->block);c->inode_blocks=malloc(65536);
+    if(!c->cg||!c->tree||!c->inode_blocks)return 0;
+    for(unsigned g=0;g<f->groups;++g){struct cginfo *a=&c->cg[g];uint64_t base=(uint64_t)g*f->fpg,remain=f->blocks-base;a->count=(uint32_t)(remain>f->fpg?f->fpg:remain);a->off=(base+c->cblk)*f->frag;if(c->dblk>=a->count)return 0;}
+    return c->csaddr+c->cssize/f->frag<=c->cg[0].count;
+}
+// load each group immediately before its initialized inode blocks
+static int load_group(struct check *c,unsigned g){
+    struct filesystem *f=&c->f;struct cginfo *a=&c->cg[g];uint8_t h[8192];
+    if(!volume_read(&f->vol,a->off,h,c->cgsize)||disk32(h+4)!=0x90255||disk32(h+12)!=g||disk32(h+20)!=a->count)return 0;
+    a->imap=disk32(h+92);a->bmap=disk32(h+96);a->end=disk32(h+100);a->initialized=c->wide?disk32(h+120):f->ipg;
+    if(a->imap<168||a->imap>a->bmap||a->bmap>a->end||a->end>c->cgsize||(f->ipg+7)/8>a->bmap-a->imap||(f->fpg+7)/8>a->end-a->bmap||a->initialized>f->ipg||a->initialized%(f->block/f->inode_size)||(c->wide&&disk32(h+116)!=f->ipg))return 0;
+    if(c->wide){for(unsigned i=a->initialized;i<f->ipg;++i)if(getbit(h+a->imap,i))return 0;}
+    else if(disk16(h+18)!=f->ipg||disk32(h+84)<168||disk32(h+84)>a->imap-4||disk32(h+88)<168||disk32(h+88)>a->imap-2)return 0;
+    return 1;
 }
 /* mark a referenced data extent and reject shared or out of range fragments */
 static int data_block(struct check *c,uint64_t p,uint64_t lbn,uint64_t size,uint64_t *sectors){
@@ -62,16 +76,19 @@ static int tree_walk(struct check *c,uint64_t p,unsigned depth,uint64_t base,uin
     return 1;
 }
 static int scan_inodes(struct check *c){
-    struct filesystem *f=&c->f;unsigned step=f->block/f->inode_size;uint64_t count=f->block/c->width,limit=(12+count+count*count+count*count*count)*f->block;
-    for(unsigned g=0;g<f->groups;++g)for(unsigned local=0;local<c->cg[g].initialized;local+=step){
+    struct filesystem *f=&c->f;unsigned step=65536/f->inode_size;uint64_t count=f->block/c->width,limit=(12+count+count*count+count*count*count)*f->block;
+    for(unsigned g=0;g<f->groups;++g){if(!load_group(c,g))return 0;for(unsigned local=0;local<c->cg[g].initialized;local+=step){
+        unsigned n=c->cg[g].initialized-local;if(n>step)n=step;
         uint64_t off=((uint64_t)g*f->fpg+f->iblk)*f->frag+(uint64_t)local*f->inode_size;
-        if(!volume_read(&f->vol,off,c->inode_blocks,f->block))return 0;
-        for(unsigned i=0;i<step;++i){uint32_t ino=g*f->ipg+local+i;if(ino<2)continue;const uint8_t *b=c->inode_blocks+i*f->inode_size;unsigned mode=disk16(b);if(!(mode&FS_TYPE))continue;
+        if(!volume_read(&f->vol,off,c->inode_blocks,(size_t)n*f->inode_size))return 0;
+        for(unsigned i=0;i<n;++i){uint32_t ino=g*f->ipg+local+i;if(ino<2)continue;const uint8_t *b=c->inode_blocks+i*f->inode_size;unsigned mode=disk16(b);if(!(mode&FS_TYPE))continue;
             unsigned type=mode&FS_TYPE;uint16_t links=disk16(b+2);uint64_t size=disk64(b+(c->wide?16:8)),stored=ptr(c,b+(c->wide?24:104));
             if((type!=FS_REG&&type!=FS_DIR&&type!=FS_LNK)||!links||size>limit||size>INT64_MAX)return 0;
             if(c->wide?(disk32(b+88)||disk32(b+92)||disk64(b+96)||disk64(b+104)):disk32(b+100))return 0;
             if(type==FS_DIR&&(!size||size%512))return 0;
-            c->info[ino].mode=mode;c->info[ino].links=links;++c->report.inodes;if(type==FS_DIR)++c->report.dirs;else ++c->report.files;
+            struct cginfo *a=&c->cg[g];
+            if(!a->info){a->info=calloc(a->initialized,sizeof(*a->info));if(!a->info)return 0;}
+            struct ino_info *record=inode_info(c,ino);record->mode=mode;record->links=links;++c->report.inodes;if(type==FS_DIR)++c->report.dirs;else ++c->report.files;
             if(type==FS_LNK&&!stored){if(!size||size>15*c->width)return 0;continue;}
             const uint8_t *p=b+(c->wide?112:40);uint64_t sectors=0,base=12,span=count;
             for(unsigned j=0;j<12;++j){uint64_t a=ptr(c,p+j*c->width);if(a&&!data_block(c,a,j,size,&sectors))return 0;}
@@ -79,59 +96,75 @@ static int scan_inodes(struct check *c){
             if(stored!=sectors)return 0;
         }
     }
-    return (c->info[2].mode&FS_TYPE)==FS_DIR;
+    }
+    struct ino_info *root=inode_info(c,2);return root&&(root->mode&FS_TYPE)==FS_DIR;
 }
 static int scan_dirs(struct check *c){
-    struct filesystem *f=&c->f;uint32_t total=f->groups*f->ipg;c->info[2].parent=2;
-    for(uint32_t ino=2;ino<total;++ino)if((c->info[ino].mode&FS_TYPE)==FS_DIR){
+    struct filesystem *f=&c->f;uint32_t total=f->groups*f->ipg;inode_info(c,2)->parent=2;
+    for(unsigned g=0;g<f->groups;++g)if(c->cg[g].info)for(unsigned i=0;i<c->cg[g].initialized;++i){
+        uint32_t ino=g*f->ipg+i;struct ino_info *a=&c->cg[g].info[i];
+        if((a->mode&FS_TYPE)!=FS_DIR)continue;
         struct fsnode n;if(!ufs_inode(f,ino,&n))return 0;uint64_t off=0;struct fsdent d;unsigned dots=0;int r;
-        while((r=fs_next(f,&n,&off,&d))==1){if(d.ino<2||d.ino>=total||!c->info[d.ino].mode||c->info[d.ino].refs==UINT32_MAX)return 0;++c->info[d.ino].refs;
+        while((r=fs_next(f,&n,&off,&d))==1){struct ino_info *b=inode_info(c,d.ino);
+            if(d.ino<2||!b||!b->mode||b->refs==UINT32_MAX)return 0;
+            ++b->refs;
             if(!strcmp(d.name,".")){if((dots&1)||d.ino!=ino)return 0;dots|=1;}
-            else if(!strcmp(d.name,"..")){if((dots&2)||(c->info[d.ino].mode&FS_TYPE)!=FS_DIR)return 0;dots|=2;c->info[ino].dotdot=d.ino;}
-            else if((c->info[d.ino].mode&FS_TYPE)==FS_DIR){if(c->info[d.ino].parent)return 0;c->info[d.ino].parent=ino;}}
+            else if(!strcmp(d.name,"..")){if((dots&2)||(b->mode&FS_TYPE)!=FS_DIR)return 0;dots|=2;a->dotdot=d.ino;}
+            else if((b->mode&FS_TYPE)==FS_DIR){if(b->parent)return 0;b->parent=ino;}}
         if(r<0||dots!=3)return 0;
     }
-    for(uint32_t ino=2;ino<total;++ino)if(c->info[ino].mode){struct ino_info *a=&c->info[ino];if(!a->refs||a->refs>32767)return 0;
+    for(unsigned g=0;g<f->groups;++g)if(c->cg[g].info)for(unsigned i=0;i<c->cg[g].initialized;++i){
+        uint32_t ino=g*f->ipg+i;struct ino_info *a=&c->cg[g].info[i];if(!a->mode)continue;
+        if(!a->refs||a->refs>32767)return 0;
         if(a->refs!=a->links)++c->report.errors;
         if((a->mode&FS_TYPE)==FS_DIR){if(!a->parent||a->parent!=a->dotdot)return 0;uint32_t p=ino,hops=0;
-            while(p!=2){p=c->info[p].parent;if(p<2||p>=total||++hops>total)return 0;}}
+            while(p!=2){struct ino_info *b=inode_info(c,p);if(!b||!b->mode)return 0;p=b->parent;if(p<2||p>=total||++hops>total)return 0;}}
     }
     return 1;
 }
 /* reconstruct allocation counters from inode ownership instead of trusting the bitmaps */
-static int compare_group(struct check *c,unsigned g,uint8_t *data,uint64_t *totals,int repair){
+static int compare_group(struct check *c,unsigned g,uint8_t *data,const uint8_t *current,uint64_t *totals,int repair){
     struct filesystem *f=&c->f;struct cginfo *a=&c->cg[g];const struct volume *v=&f->vol;
-    if(!volume_read(v,a->off,data,c->cgsize))return 0;
     uint8_t *expected=calloc(c->cgsize,1);if(!expected)return 0;memcpy(expected,data,c->cgsize);
     memset(expected+a->imap,0,(f->ipg+7)/8);memset(expected+a->bmap,0,(f->fpg+7)/8);
-    uint32_t cs[4]={0},runs[8]={0};uint64_t base=(uint64_t)g*f->fpg;
-    for(unsigned i=0;i<f->ipg;++i){uint32_t ino=g*f->ipg+i;if(ino<2||c->info[ino].mode){setbit(expected+a->imap,i);if((c->info[ino].mode&FS_TYPE)==FS_DIR)++cs[0];}else ++cs[2];}
-    for(unsigned i=0;i<a->count;++i)if(!getbit(c->used,base+i))setbit(expected+a->bmap,i);
+    uint32_t cs[4]={0},runs[8]={0};
+    cs[2]=f->ipg;
+    if(!g){expected[a->imap]=3;cs[2]-=2;}
+    if(a->info)for(unsigned i=0;i<a->initialized;++i)if(a->info[i].mode){setbit(expected+a->imap,i);--cs[2];if((a->info[i].mode&FS_TYPE)==FS_DIR)++cs[0];}
+    /* reconstruct whole free bytes and mask metadata and referenced fragments */
+    memset(expected+a->bmap,255,a->count/8);
+    for(unsigned i=a->count&~7u;i<a->count;++i)setbit(expected+a->bmap,i);
+    for(unsigned i=g?c->sblk:0;i<c->dblk;++i)expected[a->bmap+i/8]&=(uint8_t)~(1u<<(i%8));
+    if(!g)for(uint64_t i=c->csaddr;i<c->csaddr+c->cssize/f->frag;++i)expected[a->bmap+i/8]&=(uint8_t)~(1u<<(i%8));
+    if(a->used)for(unsigned i=0;i<(a->count+7)/8;++i)expected[a->bmap+i]&=(uint8_t)~a->used[i];
     for(unsigned i=0;i<a->count;i+=8){unsigned b=expected[a->bmap+i/8];if(b==255){++cs[1];continue;}
         for(unsigned j=0;j<8;){if(!(b&(1u<<j))){++j;continue;}unsigned n=0;while(j<8&&(b&(1u<<j))){++n;++j;}++runs[n];cs[3]+=n;}}
     for(unsigned i=0;i<8;++i)p32(expected+52+4*i,runs[i]);
     for(unsigned i=0;i<4;++i){p32(expected+24+4*i,cs[i]);totals[i]+=cs[i];}
     if(!c->wide){p32(expected+disk32(data+84),cs[1]);p16(expected+disk32(data+88),(uint16_t)cs[1]);}
-    uint8_t sum[16],current[16];for(unsigned i=0;i<4;++i)p32(sum+4*i,cs[i]);uint64_t so=c->csaddr*f->frag+16ull*g;
-    if(!volume_read(v,so,current,16)){free(expected);return 0;}
+    uint8_t sum[16];for(unsigned i=0;i<4;++i)p32(sum+4*i,cs[i]);uint64_t so=c->csaddr*f->frag+16ull*g;
     int changed=memcmp(expected,data,c->cgsize)!=0,summary_changed=memcmp(sum,current,16)!=0;if(changed)++c->report.errors;if(summary_changed)++c->report.errors;
     int ok=!repair||((!changed||volume_write(v,a->off,expected,c->cgsize))&&(!summary_changed||volume_write(v,so,sum,16)));free(expected);return ok;
 }
 static int accounting(struct check *c,int repair){
-    struct filesystem *f=&c->f;const struct volume *v=&f->vol;uint64_t totals[4]={0};uint8_t *data=malloc(f->block);if(!data)return 0;
-    int ok=0;
-    for(unsigned g=0;g<f->groups;++g){if(!compare_group(c,g,data,totals,repair))goto done;}
+    struct filesystem *f=&c->f;const struct volume *v=&f->vol;uint64_t totals[4]={0};
+    uint8_t *data=malloc(2*f->block),*summary=malloc(f->block);if(!data||!summary){free(data);free(summary);return 0;}
+    int ok=0;unsigned per=f->block/16;
+    for(unsigned g=0;g<f->groups;++g){
+        if(g%per==0){unsigned n=f->groups-g;if(n>per)n=per;if(!volume_read(v,c->csaddr*f->frag+16ull*g,summary,(size_t)n*16))goto done;}
+        uint64_t off=((uint64_t)g*f->fpg+c->sblk)*f->frag;
+        if(c->cg[g].off==off+f->block){if(!volume_read(v,off,data,f->block+c->cgsize))goto done;}
+        else if(!volume_read(v,off,data,f->block)||!volume_read(v,c->cg[g].off,data+f->block,c->cgsize))goto done;
+        int bad=disk32(data+1372)!=disk32(c->sb+1372)||memcmp(data+8,c->sb+8,24)||memcmp(data+44,c->sb+44,16)||memcmp(data+184,c->sb+184,8);
+        if(bad)++c->report.errors;
+        if(!compare_group(c,g,data+f->block,summary+(g%per)*16,totals,repair))goto done;
+    }
     for(unsigned i=0;i<4;++i){if(disk64(c->sb+1008+8*i)!=totals[i]||(!c->wide&&disk32(c->sb+192+4*i)!=totals[i]))++c->report.errors;
         if(repair){p64(c->sb+1008+8*i,totals[i]);if(!c->wide)p32(c->sb+192+4*i,(uint32_t)totals[i]);}}
     if(!(c->sb[209]&1))++c->report.errors;
-    for(unsigned g=0;g<f->groups;++g){uint64_t off=((uint64_t)g*f->fpg+c->sblk)*f->frag;
-        if(!volume_read(v,off,data,f->block))goto done;
-        int bad=disk32(data+1372)!=disk32(c->sb+1372)||memcmp(data+8,c->sb+8,24)||memcmp(data+44,c->sb+44,16)||memcmp(data+184,c->sb+184,8);
-        if(bad)++c->report.errors;
-        if(repair&&!volume_write(v,off,c->sb,sizeof(c->sb)))goto done;
-    }
+    if(repair)for(unsigned g=0;g<f->groups;++g){uint64_t off=((uint64_t)g*f->fpg+c->sblk)*f->frag;if(!volume_write(v,off,c->sb,sizeof(c->sb)))goto done;}
     ok=1;
- done:free(data);return ok;
+ done:free(data);free(summary);return ok;
 }
 int ffs_check(const struct volume *v,int repair,struct ffs_report *report){
     int ok=0;
@@ -142,14 +175,17 @@ int ffs_check(const struct volume *v,int repair,struct ffs_report *report){
     c.report.fragments=c.f.blocks;
     if(repair&&c.report.errors){uint8_t dirty=0;
         if(!volume_write(v,sb_off(&c)+209,&dirty,1)||!volume_flush(v))goto out;
-        for(uint32_t i=2;i<c.f.groups*c.f.ipg;++i)if(c.info[i].mode&&c.info[i].links!=c.info[i].refs){uint64_t off;uint8_t b[2];p16(b,(uint16_t)c.info[i].refs);if(!ufs_inode_offset(&c.f,i,&off)||!volume_write(v,off+2,b,2))goto out;}
+        for(unsigned g=0;g<c.f.groups;++g)if(c.cg[g].info)for(unsigned i=0;i<c.cg[g].initialized;++i){
+            struct ino_info *a=&c.cg[g].info[i];if(!a->mode||a->links==a->refs)continue;
+            uint64_t off;uint8_t b[2];p16(b,(uint16_t)a->refs);if(!ufs_inode_offset(&c.f,g*c.f.ipg+i,&off)||!volume_write(v,off+2,b,2))goto out;
+        }
         c.sb[209]=1;
         if(!accounting(&c,1)||!volume_flush(v)||!volume_write(v,sb_off(&c),c.sb,sizeof(c.sb))||!volume_flush(v))goto out;
         /* a separate fresh scan is required before reporting successful repair */
         ok=2;
     }else ok=c.report.errors==0;
  out:
-    *report=c.report;free(c.used);free(c.info);free(c.cg);free(c.tree);free(c.inode_blocks);free(state);
+    *report=c.report;if(c.cg)for(unsigned g=0;g<c.f.groups;++g){free(c.cg[g].used);free(c.cg[g].info);}free(c.cg);free(c.tree);free(c.inode_blocks);free(state);
 #undef c
     if(ok==2){struct ffs_report verify;if(!ffs_check(v,0,&verify))return 0;*report=verify;return 1;}
     return ok;

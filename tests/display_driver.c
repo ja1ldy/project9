@@ -14,7 +14,6 @@ int main(void){
     i.reserved[1]=P9_DISPLAY_VBE;assert(!strcmp(display_attach(&i,&f),"VBE") && calls==2 && vbe==2);
     i.reserved[1]=P9_DISPLAY_TEXT;assert(!display_attach(&i,&f) && calls==2 && vbe==2);
     i.reserved[1]=P9_DISPLAY_NATIVE;vgood=0;assert(!display_attach(&i,&f) && calls==3 && vbe==3);
-    assert(!p9_installed_root_write(0,0,0)&&p9_installed_root_write(0,P9_BOOT_WRITE_ROOT,0));
-    assert(p9_installed_root_write(0,0,1)&&!p9_installed_root_write(1,P9_BOOT_WRITE_ROOT,1)&&!p9_installed_root_write(2,P9_BOOT_WRITE_ROOT,1));
+    assert(p9_installed_root_write(0)&&!p9_installed_root_write(1)&&!p9_installed_root_write(2));
     puts("display: auto probe fallback forced vbe and text passed");return 0;
 }

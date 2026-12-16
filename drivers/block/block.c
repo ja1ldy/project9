@@ -17,7 +17,14 @@ int volume_read(const struct volume *v,uint64_t off,void *buf,size_t n) {
         uint64_t lba=v->first+off/512;size_t pos=off%512,len=512-pos;
         if(!pos && n>=1024 && v->dev->read_many) {
             unsigned sectors=n/512>BLOCK_BULK_SECTORS?BLOCK_BULK_SECTORS:(unsigned)(n/512);
-            if(!v->dev->read_many(v->dev->arg,lba,sectors,dst))return 0;
+            // keep frequently reused metadata in the sector cache
+            unsigned cached=sectors<=8;
+            if(cached)for(unsigned i=0;i<sectors;++i){struct cache_entry *c=cache_slot(lba+i);if(c->dev!=v->dev||c->lba!=lba+i){cached=0;break;}}
+            if(cached){for(unsigned i=0;i<sectors;++i){struct cache_entry *c=cache_slot(lba+i);for(unsigned j=0;j<512;++j)dst[i*512+j]=c->data[j];}}
+            else {
+                if(!v->dev->read_many(v->dev->arg,lba,sectors,dst))return 0;
+                if(sectors<=8)for(unsigned i=0;i<sectors;++i){struct cache_entry *c=cache_slot(lba+i);c->dev=v->dev;c->lba=lba+i;for(unsigned j=0;j<512;++j)c->data[j]=dst[i*512+j];}
+            }
             size_t bytes=(size_t)sectors*512;off+=bytes;dst+=bytes;n-=bytes;continue;
         }
         if(len>n) len=n;

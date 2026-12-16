@@ -12,10 +12,15 @@ DESCRIPTION
      boot             start the default image
      boot /p9         start the normal kernel
      boot /p9.rd      start the RAM installer on installation media
-     boot -s          start in single-user mode
-     boot -t          select the VGA text console
+     boot -s          start in single-user read-only mode
+     boot -t          retain the 80x25 VGA text console
+     boot -v          select the 1024x768 firmware framebuffer
+     boot -w          compatibility alias for normal installed writes
      help             list commands
      reboot           restart the system
+
+     Normal boot prints early logs in VGA text mode before graphics
+     selection and replays them on the selected console.
 
      The names /p9 and /p9.rd select fixed images. They are not arbitrary
      filesystem paths. Reading /etc/boot.conf is not implemented.

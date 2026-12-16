@@ -10,19 +10,23 @@ static int bit(const struct filesystem *f,uint64_t off,uint32_t i,int *v) {
     uint8_t b;if(!volume_read(&f->vol,off+i/8,&b,1))return 0;
     *v=(b>>(i%8))&1;return 1;
 }
-static int cg_view(const struct filesystem *f,uint32_t g,struct cgview *c) {
-    uint8_t s[1376],b[104];
-    if(!isufs(f) || g>=f->groups || !volume_read(&f->vol,superoff(f),s,sizeof(s)))return 0;
+static int cg_view_read(const struct filesystem *f,const uint8_t *s,uint32_t g,struct cgview *c,uint8_t *b,unsigned capacity) {
+    if(!isufs(f) || g>=f->groups || capacity<104)return 0;
     uint32_t cgsize=disk32(s+160),cblk=disk32(s+12),dblk=disk32(s+20),sblk=disk32(s+8);
     uint64_t base=(uint64_t)g*f->fpg,skew=(uint64_t)f->cgo*(g&~f->mask);
     uint64_t limit=f->blocks-base;if(limit>f->fpg)limit=f->fpg;
     if(cgsize<104 || cgsize>f->block || skew>=limit || cblk>=limit-skew || dblk>=limit-skew || sblk>cblk || cblk>=f->iblk || f->iblk>=dblk || (uint64_t)f->ipg*f->inode_size>(dblk-f->iblk)*(uint64_t)f->frag || cgsize>(f->iblk-cblk)*(uint64_t)f->frag)return 0;
     c->group=g;c->off=(base+skew+cblk)*f->frag;c->firstdata=(uint32_t)skew+dblk;c->firstmeta=g?(uint32_t)skew+sblk:0;
-    if(!volume_read(&f->vol,c->off,b,sizeof(b)) || disk32(b+4)!=0x90255 || disk32(b+12)!=g)return 0;
+    unsigned len=capacity>=cgsize?cgsize:104;
+    if(!volume_read(&f->vol,c->off,b,len) || disk32(b+4)!=0x90255 || disk32(b+12)!=g)return 0;
     c->count=disk32(b+20);c->imap=disk32(b+92);c->bmap=disk32(b+96);uint32_t end=disk32(b+100);
     if(c->count!=limit || c->imap<104 || c->imap>c->bmap || c->bmap>end || end>cgsize || ((uint64_t)f->ipg+7)/8>c->bmap-c->imap || ((uint64_t)c->count+7)/8>end-c->bmap)return 0;
     for(unsigned i=0;i<4;++i)c->cs[i]=disk32(b+24+4*i);
     return 1;
+}
+static int cg_view(const struct filesystem *f,uint32_t g,struct cgview *c) {
+    uint8_t s[1376],b[104];
+    return volume_read(&f->vol,superoff(f),s,sizeof(s))&&cg_view_read(f,s,g,c,b,sizeof(b));
 }
 /* read maps in bounded chunks instead of issuing one volume read per bit */
 struct map_scan {uint64_t off;uint32_t bytes,start;uint8_t data[512];};
@@ -36,48 +40,94 @@ static int map_byte(const struct filesystem *f,struct map_scan *m,uint32_t at,ui
     *out=m->data[at-start];return 1;
 }
 static int map_runs(const struct filesystem *f,const struct cgview *c,int *counts);
-static int map_dirs(const struct filesystem *f,const struct cgview *c,uint32_t init,unsigned *dirs){
+static int map_dirs_read(const struct filesystem *f,const struct cgview *c,uint32_t init,unsigned *dirs,const uint8_t *map){
     struct map_scan m;map_init(&m,c->off+c->imap,f->ipg);*dirs=0;
-    for(uint32_t i=0;i<f->ipg;){uint8_t b;if(!map_byte(f,&m,i/8,&b))return 0;
+    // filesystem operations are serialized on the bsp
+    static uint8_t inodes[4096];uint64_t cached=UINT64_MAX;
+    for(uint32_t i=0;i<f->ipg;){uint8_t b;if(map)b=map[i/8];else if(!map_byte(f,&m,i/8,&b))return 0;
+        if(!b){i+=8;continue;}
         for(unsigned j=0;j<8 && i<f->ipg;++j,++i)if((b&(1u<<j)) && (c->group || i>=2)){
-            struct fsnode n;if(i>=init || !ufs_inode(f,c->group*f->ipg+i,&n))return 0;
-            if((n.mode&FS_TYPE)==FS_DIR)++*dirs;}}
+            uint64_t off;if(i>=init||!ufs_inode_offset(f,c->group*f->ipg+i,&off))return 0;
+            // read a run of initialized inodes rather than seeking for each inode
+            uint32_t local=i*f->inode_size,at=local%sizeof(inodes);uint64_t start=off-at;
+            if(start!=cached){unsigned len=(init-i)*f->inode_size+at;if(len>sizeof(inodes))len=sizeof(inodes);
+                if(!volume_read(&f->vol,start,inodes,len))return 0;
+                cached=start;}
+            unsigned mode=disk16(inodes+at);if(!(mode&FS_TYPE)||!disk16(inodes+at+2))return 0;
+            if((mode&FS_TYPE)==FS_DIR)++*dirs;}}
     return 1;
 }
-int ufs_audit(const struct filesystem *f,struct ufs_space *out) {
-    uint8_t s[1376],summary[16];struct ufs_space a={0};uint64_t totals[4]={0};
-    if(!isufs(f) || !volume_read(&f->vol,superoff(f),s,sizeof(s)))return 0;
+static int map_dirs(const struct filesystem *f,const struct cgview *c,uint32_t init,unsigned *dirs){return map_dirs_read(f,c,init,dirs,0);}
+static void runs(unsigned,int *);
+static int audit_geometry(const struct filesystem *f,const uint8_t *s){
     uint64_t csaddr=summary_addr(f,s);uint32_t cssize=disk32(s+156);
-    if(!f->frags || f->frags>8 || 8%f->frags || f->fpg%f->frags || !csaddr || csaddr>=f->blocks || (uint64_t)f->groups*16>cssize || cssize>(f->blocks-csaddr)*f->frag)return 0;
-    /* bound the audit of an untrusted image */
-    if(f->blocks>1048576 || (uint64_t)f->groups*f->ipg>1048576)return 0;
-    for(uint32_t g=0;g<f->groups;++g) {
-        struct cgview c;if(!cg_view(f,g,&c))return 0;
-        uint64_t ni=0,nb=0,nf=0;struct map_scan m;
+    if(!isufs(f)||!f->frags||f->frags>8||8%f->frags||!f->fpg||f->fpg%f->frags||!csaddr||csaddr>=f->blocks||(uint64_t)f->groups*16>cssize||cssize>(f->blocks-csaddr)*f->frag)return 0;
+    if(f->type==FS_UFS2&&f->frag==1024&&f->block==8192)
+        return f->fpg<=65536&&f->ipg<=65536&&(uint64_t)f->groups*f->ipg<=UINT32_MAX;
+    return f->blocks<=UFS_WRITE_MAX_FRAGS&&(uint64_t)f->groups*f->ipg<=UFS_WRITE_MAX_INODES;
+}
+static int audit_group_read(const struct filesystem *f,const uint8_t *s,uint32_t g,struct ufs_space *a,uint64_t *totals,const uint8_t *cached,int wide){
+    uint8_t summary[16];uint64_t csaddr=summary_addr(f,s);uint32_t cssize=disk32(s+156);
+        struct cgview c;static uint8_t group[8192];
+        unsigned cgsize=disk32(s+160);
+        int bulk=cgsize<=sizeof(group);
+        if(!cg_view_read(f,s,g,&c,group,bulk?sizeof(group):104))return 0;
+        if(wide&&(!bulk||c.count%8||c.imap<124||disk32(group+116)!=f->ipg))return 0;
+        uint64_t ni=0,nb=0,nf=0;struct map_scan m;int counts[8]={0};
         map_init(&m,c.off+c.imap,f->ipg);
-        for(uint32_t i=0;i<f->ipg;){uint8_t b;if(!map_byte(f,&m,i/8,&b))return 0;
-            for(unsigned j=0;j<8 && i<f->ipg;++j,++i)if(!(b&(1u<<j))){if(!g && i<3)return 0;++ni;if(!a.first_inode)a.first_inode=g*f->ipg+i;}}
+        for(uint32_t i=0;i<f->ipg;){uint8_t b;if(bulk)b=group[c.imap+i/8];else if(!map_byte(f,&m,i/8,&b))return 0;
+            unsigned n=f->ipg-i;if(n>8)n=8;
+            if(!b&&n==8&&(g||i>=3)){ni+=8;if(!a->first_inode)a->first_inode=g*f->ipg+i;i+=8;continue;}
+            for(unsigned j=0;j<n;++j,++i)if(!(b&(1u<<j))){if(!g && i<3)return 0;++ni;if(!a->first_inode)a->first_inode=g*f->ipg+i;}}
         map_init(&m,c.off+c.bmap,c.count);
         uint64_t summary_end=csaddr+((uint64_t)cssize+f->frag-1)/f->frag,base=(uint64_t)g*f->fpg;
         for(uint32_t i=0;i<c.count;){unsigned free=0,n=f->frags;if(n>c.count-i)n=c.count-i;
-            uint8_t b;if(!map_byte(f,&m,i/8,&b))return 0;
+            // account for eight completely free or occupied blocks at once
+            if(bulk&&f->frags==8&&c.count-i>=64){
+                uint64_t bits=disk64(group+c.bmap+i/8);
+                if(!bits){i+=64;continue;}
+                if(bits==UINT64_MAX&&!reserved(&c,i,64)&&(base+i>=summary_end||base+i+64<=csaddr)){
+                    nb+=8;
+                    if(!a->first_block&&i+64>c.firstdata){unsigned first=i<c.firstdata?(c.firstdata+7u)&~7u:i;if(first<i+64)a->first_block=base+first;}
+                    i+=64;continue;
+                }
+            }
+            uint8_t b;if(bulk)b=group[c.bmap+i/8];else if(!map_byte(f,&m,i/8,&b))return 0;
+            if(wide&&b&&b!=255)runs(b,counts);
             unsigned mask=(1u<<n)-1,avail=(b>>(i%8))&mask;
             if(avail==mask && n==f->frags && !reserved(&c,i,n) && (base+i>=summary_end || base+i+n<=csaddr)){
-                ++nb;if(!a.first_block && i>=c.firstdata)a.first_block=base+i;
+                ++nb;if(!a->first_block && i>=c.firstdata)a->first_block=base+i;
             }else{
                 for(unsigned j=0;j<n;++j)if(avail&(1u<<j)){
                     uint64_t frag=base+i+j;if(reserved(&c,i+j,1) || (frag>=csaddr && frag<summary_end))return 0;++free;}
-                if(free==f->frags){++nb;if(!a.first_block && i>=c.firstdata)a.first_block=base+i;}
+                if(free==f->frags){++nb;if(!a->first_block && i>=c.firstdata)a->first_block=base+i;}
                 else nf+=free;
             }
             i+=n;
         }
         if(nb!=c.cs[1] || ni!=c.cs[2] || nf!=c.cs[3])return 0;
-        if(!volume_read(&f->vol,(uint64_t)csaddr*f->frag+16*(uint64_t)g,summary,16))return 0;
-        for(unsigned i=0;i<4;++i){if(disk32(summary+4*i)!=c.cs[i])return 0;totals[i]+=c.cs[i];}
+        if(wide){unsigned inopb=f->block/256,dirs=0;uint32_t init=disk32(group+120);
+            if(!inopb||init>f->ipg||init%inopb)return 0;
+            for(unsigned i=1;i<8;++i)if((unsigned)counts[i]!=disk32(group+52+4*i))return 0;
+            if(!map_dirs_read(f,&c,init,&dirs,group+c.imap)||dirs!=c.cs[0])return 0;}
+        if(!cached){if(!volume_read(&f->vol,(uint64_t)csaddr*f->frag+16*(uint64_t)g,summary,16))return 0;cached=summary;}
+        for(unsigned i=0;i<4;++i){if(disk32(cached+4*i)!=c.cs[i])return 0;totals[i]+=c.cs[i];}
+    return 1;
+}
+static int audit_all(const struct filesystem *f,const uint8_t *s,struct ufs_space *out,int wide) {
+    struct ufs_space a={0};uint64_t totals[4]={0};
+    if(!audit_geometry(f,s))return 0;
+    // read a full summary block before visiting the next set of groups
+    static uint8_t summary[8192];unsigned per=sizeof(summary)/16;
+    for(uint32_t g=0;g<f->groups;++g){
+        if(g%per==0){unsigned n=f->groups-g;if(n>per)n=per;if(!volume_read(&f->vol,summary_addr(f,s)*f->frag+16ull*g,summary,(size_t)n*16))return 0;}
+        if(!audit_group_read(f,s,g,&a,totals,summary+(g%per)*16,wide))return 0;
     }
     for(unsigned i=0;i<4;++i)if(totals[i]!=(f->type==FS_UFS2?disk64(s+1008+8*i):disk32(s+192+4*i)))return 0;
     a.free_blocks=totals[1];a.free_inodes=totals[2];a.free_frags=totals[3];*out=a;return 1;
+}
+int ufs_audit(const struct filesystem *f,struct ufs_space *out){
+    uint8_t s[1376];return isufs(f)&&volume_read(&f->vol,superoff(f),s,sizeof(s))&&audit_all(f,s,out,0);
 }
 /* the first metadata write experiment is restricted to immediate children of tmp */
 int ufs_tmp_path(const char *p) {
@@ -166,7 +216,21 @@ static int tx_stage(const struct filesystem *f,uint64_t off,const void *buf,size
     const uint8_t *src=buf;
     while(len){uint64_t base=off-off%512;unsigned j=0,at=off%512;size_t n=512-at;if(n>len)n=len;
         while(j<ntx && tx[j].off!=base)++j;
-        if(j==ntx){if(ntx==TX_MAX || !volume_read(&f->vol,base,tx[j].old,512))return 0;tx[j].off=base;for(unsigned k=0;k<512;++k)tx[j].next[k]=tx[j].old[k];++ntx;}
+        if(j==ntx){
+            // read contiguous rollback sectors in one transfer
+            static uint8_t old[8192];
+            unsigned count=1;
+            if(ntx==TX_MAX)return 0;
+            while(count<sizeof(old)/512 && count<TX_MAX-ntx && (size_t)count*512-at<len){
+                unsigned k=0;while(k<ntx&&tx[k].off!=base+512ull*count)++k;
+                if(k<ntx)break;
+                ++count;
+            }
+            if(!volume_read(&f->vol,base,old,count*512u))return 0;
+            for(unsigned i=0;i<count;++i){tx[ntx+i].off=base+512ull*i;
+                for(unsigned k=0;k<512;++k)tx[ntx+i].next[k]=tx[ntx+i].old[k]=old[i*512+k];}
+            ntx+=count;
+        }
         for(size_t k=0;k<n;++k)tx[j].next[at+k]=src[k];
         src+=n;off+=n;len-=n;
     }return 1;
@@ -174,8 +238,9 @@ static int tx_stage(const struct filesystem *f,uint64_t off,const void *buf,size
 static int tx_read(const struct filesystem *f,uint64_t off,void *buf,size_t len) {
     uint8_t *b=buf;
     while(len){size_t take=512-off%512;if(take>len)take=len;
-        if(!volume_read(&f->vol,off,b,take))return 0;
-        for(unsigned j=0;j<ntx;++j)if(off-off%512==tx[j].off)for(size_t k=0;k<take;++k)b[k]=tx[j].next[off%512+k];
+        unsigned j=0;while(j<ntx&&tx[j].off!=off-off%512)++j;
+        if(j<ntx){for(size_t k=0;k<take;++k)b[k]=tx[j].next[off%512+k];}
+        else if(!volume_read(&f->vol,off,b,take))return 0;
         off+=take;b+=take;len-=take;
     }return 1;
 }
@@ -187,12 +252,57 @@ static int tx_delta(const struct filesystem *f,uint64_t off,int delta,unsigned b
 /* mark the primary superblock dirty before commit an interrupted transaction needs offline repair rollback handles reported io errors not power loss */
 static int alloc_check(const struct filesystem *,int);
 static int wide_ready(const struct filesystem *,int);
+/* retain the global audit at mount time and validate only changed groups per transaction */
+struct tx_audit {uint32_t group[TX_MAX*2];unsigned count;uint64_t before[4],global[4];};
+static int audit_touch(struct tx_audit *a,uint32_t group){
+    for(unsigned i=0;i<a->count;++i)if(a->group[i]==group)return 1;
+    if(a->count==TX_MAX*2)return 0;
+    a->group[a->count++]=group;return 1;
+}
+static int tx_audit_begin(const struct filesystem *f,struct tx_audit *a){
+    uint8_t s[1376];struct ufs_space space={0};
+    if(!volume_read(&f->vol,superoff(f),s,sizeof(s))||!audit_geometry(f,s))return 0;
+    a->count=0;for(unsigned k=0;k<4;++k){a->before[k]=0;a->global[k]=disk64(s+1008+8*k);}
+    uint64_t cs=summary_addr(f,s)*f->frag,end=cs+16ull*f->groups;
+    for(unsigned i=0;i<ntx;++i){
+        uint64_t off=tx[i].off,g=off/f->frag/f->fpg;
+        if(g>=f->groups||!audit_touch(a,(uint32_t)g))return 0;
+        if(off<end&&off+512>cs){
+            unsigned start=off<cs?(unsigned)(cs-off):0;
+            unsigned stop=end-off<512?(unsigned)(end-off):512;
+            for(unsigned j=start;j<stop;j+=16){unsigned changed=0;
+                for(unsigned k=0;k<16;++k)changed|=tx[i].old[j+k]!=tx[i].next[j+k];
+                if(changed&&!audit_touch(a,(uint32_t)((off+j-cs)/16)))return 0;
+            }
+        }
+    }
+    for(unsigned i=0;i<a->count;++i)if(!audit_group_read(f,s,a->group[i],&space,a->before,0,1))return 0;
+    return 1;
+}
+static int tx_audit_end(const struct filesystem *f,const struct tx_audit *a){
+    uint8_t s[1376];struct ufs_space space={0};uint64_t after[4]={0};
+    if(!volume_read(&f->vol,superoff(f),s,sizeof(s))||!audit_geometry(f,s))return 0;
+    for(unsigned i=0;i<a->count;++i)if(!audit_group_read(f,s,a->group[i],&space,after,0,1))return 0;
+    for(unsigned k=0;k<4;++k){
+        if(a->before[k]>a->global[k]||after[k]>UINT64_MAX-(a->global[k]-a->before[k])||disk64(s+1008+8*k)!=a->global[k]-a->before[k]+after[k])return 0;
+    }
+    return 1;
+}
 static int tx_commit(struct filesystem *f) {
     uint8_t clean,dirty=0;unsigned attempted=0;int ok=0;uint64_t sb=superoff(f);
+    struct tx_audit audit;
+    int local=f->type==FS_UFS2&&(f->blocks>UFS_WRITE_MAX_FRAGS||(uint64_t)f->groups*f->ipg>UFS_WRITE_MAX_INODES);
     if(!volume_read(&f->vol,sb+209,&clean,1) || !(clean&1))return 0;
+    if(local&&!tx_audit_begin(f,&audit))return 0;
     if(!volume_write(&f->vol,sb+209,&dirty,1) || !volume_flush(&f->vol))goto fail;
-    for(unsigned i=0;i<ntx;++i){if(tx[i].off==sb)tx[i].next[209]=0;attempted=i+1;if(!volume_write(&f->vol,tx[i].off,tx[i].next,512))goto fail;}
-    if(volume_flush(&f->vol) && alloc_check(f,0) && volume_write(&f->vol,sb+209,&clean,1) && volume_flush(&f->vol))return 1;
+    // batch adjacent staged sectors while preserving the rollback boundary
+    static uint8_t batch[BLOCK_BULK_SECTORS*512u];
+    for(unsigned i=0;i<ntx;){unsigned n=1;
+        while(n<BLOCK_BULK_SECTORS&&i+n<ntx&&tx[i+n].off==tx[i].off+512ull*n)++n;
+        for(unsigned j=0;j<n;++j){if(tx[i+j].off==sb)tx[i+j].next[209]=0;for(unsigned k=0;k<512;++k)batch[j*512+k]=tx[i+j].next[k];}
+        attempted=i+n;if(!volume_write(&f->vol,tx[i].off,batch,n*512u))goto fail;i+=n;
+    }
+    if(volume_flush(&f->vol) && (local?tx_audit_end(f,&audit):alloc_check(f,0)) && volume_write(&f->vol,sb+209,&clean,1) && volume_flush(&f->vol))return 1;
  fail:
     ok=volume_write(&f->vol,sb+209,&dirty,1) && volume_flush(&f->vol);while(attempted){--attempted;if(tx[attempted].off==sb)tx[attempted].old[209]=0;if(!volume_write(&f->vol,tx[attempted].off,tx[attempted].old,512))ok=0;}
     if(!volume_flush(&f->vol))ok=0;
@@ -202,6 +312,7 @@ static int tx_commit(struct filesystem *f) {
 static void runs(unsigned,int *);
 static int alloc_check(const struct filesystem *f,int clean) {
     if(f->type==FS_UFS2)return wide_ready(f,clean);
+    if(f->blocks>UFS_WRITE_MAX_FRAGS || (uint64_t)f->groups*f->ipg>UFS_WRITE_MAX_INODES)return 0;
     uint8_t s[1376];struct ufs_space a;
     if(f->type!=FS_UFS1 || !f->metadata || !f->writable || f->frags!=8 || f->frag>1024 || !volume_read(&f->vol,8192,s,sizeof(s)) || (clean && !(s[209]&1)) || s[211]!=128 || disk32(s+1308) || disk32(s+1312) || disk64(s+1080)!=f->blocks || disk64(s+1096)!=disk32(s+152) || disk64(s+1104) || disk32(s+1112) || !ufs_audit(f,&a))return 0;
     for(unsigned i=0;i<4;++i)if(disk64(s+1008+8*i)!=disk32(s+192+4*i))return 0;
@@ -261,12 +372,17 @@ static int fragment_bit(const struct filesystem *f,const struct cgview *c,uint32
 }
 static uint32_t free_run(const struct filesystem *f,const struct cgview *c,unsigned count) {
     if(!count || count>8)return 0;
-    for(unsigned pass=0;pass<2;++pass)for(uint32_t p=c->group?1:c->firstdata;p<c->count;){
-        if(p>=c->firstmeta&&p<c->firstdata){p=c->firstdata;continue;}
-        uint8_t b;if(!tx_read(f,c->off+c->bmap+p/8,&b,1))return 0;
-        if((b==255)==(pass!=0))for(unsigned j=p%8;j+count<=8 && p-p%8+j+count<=c->count;++j){
-            unsigned mask=((1u<<count)-1)<<j;if((b&mask)==mask&&!reserved(c,p-p%8+j,count))return p-p%8+j;}
-        p+=8-p%8;
+    uint8_t map[512];
+    for(unsigned pass=count==8?1:0;pass<2;++pass){uint32_t start=UINT32_MAX;
+        for(uint32_t p=c->group?1:c->firstdata;p<c->count;){
+            if(p>=c->firstmeta&&p<c->firstdata){p=c->firstdata;continue;}
+            uint32_t at=p/8,base=at&~511u;
+            if(base!=start){unsigned n=(c->count+7)/8-base;if(n>sizeof(map))n=sizeof(map);if(!tx_read(f,c->off+c->bmap+base,map,n))return 0;start=base;}
+            unsigned b=map[at-base];
+            if(b&&(b==255)==(pass!=0))for(unsigned j=p%8;j+count<=8 && p-p%8+j+count<=c->count;++j){
+                unsigned mask=((1u<<count)-1)<<j;if((b&mask)==mask&&!reserved(c,p-p%8+j,count))return p-p%8+j;}
+            p+=8-p%8;
+        }
     }return 0;
 }
 static uint32_t free_fragment(const struct filesystem *f,const struct cgview *c) {return free_run(f,c,1);}
@@ -334,7 +450,7 @@ int ufs_create(struct filesystem *f,const char *path,unsigned mode,struct fsnode
     return ufs_inode(f,a.first_inode,out);
 }
 static int zero_range(const struct filesystem *f,uint64_t off,uint64_t len) {
-    uint8_t zero[512]={0};
+    static const uint8_t zero[8192]={0};
     while(len){size_t n=len>sizeof(zero)?sizeof(zero):(size_t)len;if(!tx_stage(f,off,zero,n))return 0;off+=n;len-=n;}
     return 1;
 }
@@ -413,19 +529,11 @@ int ufs_move(struct filesystem *f,const char *from,const char *to) {
 
 /* only the audited layout can enter the experimental writer */
 static int wide_ready(const struct filesystem *f,int clean) {
-    uint8_t s[1376],h[124];struct ufs_space a;
-    if(!f->writable || !f->metadata || f->frags!=8 || f->block>8192 || f->frag>1024 || !volume_read(&f->vol,superoff(f),s,sizeof(s)) || (clean && !(s[209]&1)) || disk32(s+1308) || disk32(s+1312) || disk64(s+1104) || disk32(s+1112) || !ufs_audit(f,&a))return 0;
+    uint8_t s[1376];struct ufs_space a;
+    if(!f->writable || !f->metadata || f->frags!=8 || f->block>8192 || f->frag>1024 || !volume_read(&f->vol,superoff(f),s,sizeof(s)) || (clean && !(s[209]&1)) || disk32(s+1308) || disk32(s+1312) || disk64(s+1104) || disk32(s+1112))return 0;
     for(unsigned i=0;i<20;++i)if(disk32(s+1116+4*i))return 0;
-    unsigned inopb=f->block/256;
-    for(uint32_t g=0;g<f->groups;++g){
-        struct cgview c;int counts[8]={0};unsigned dirs=0;
-        if(!cg_view(f,g,&c) || c.count%8 || !volume_read(&f->vol,c.off,h,sizeof(h)) || c.imap<124 || disk32(h+116)!=f->ipg)return 0;
-        uint32_t init=disk32(h+120);if(init>f->ipg || init%inopb)return 0;
-        if(!map_runs(f,&c,counts))return 0;
-        for(unsigned i=1;i<8;++i)if((unsigned)counts[i]!=disk32(h+52+4*i))return 0;
-        if(!map_dirs(f,&c,init,&dirs) || dirs!=c.cs[0])return 0;
-    }
-    return 1;
+    // validate each cylinder group once in disk order
+    return audit_all(f,s,&a,1);
 }
 
 /* use the same pointer tree for both inode widths */
@@ -647,9 +755,28 @@ static int tree_parent_links(const struct filesystem *f,const struct fsnode *d,i
     uint8_t b[2];uint64_t off;if(!ufs_inode_offset(f,d->ino,&off) || !tx_read(f,off+2,b,2))return 0;
     unsigned n=disk16(b);if(n<2 || n>32766 || (n==2 && delta<0))return 0;put16(b,n+delta);return tx_stage(f,off+2,b,2);
 }
+static uint32_t first_free_inode(const struct filesystem *f){
+    uint8_t s[1376],sum[16];
+    if(!volume_read(&f->vol,superoff(f),s,sizeof(s))||!audit_geometry(f,s))return 0;
+    uint64_t cs=summary_addr(f,s)*f->frag;
+    for(uint32_t g=0;g<f->groups;++g){
+        if(!volume_read(&f->vol,cs+16ull*g,sum,sizeof(sum)))return 0;
+        if(!disk32(sum+8))continue;
+        struct cgview c;struct map_scan m;if(!cg_view(f,g,&c)||c.cs[2]!=disk32(sum+8))return 0;
+        map_init(&m,c.off+c.imap,f->ipg);
+        for(uint32_t i=0;i<f->ipg;){uint8_t b;if(!map_byte(f,&m,i/8,&b))return 0;
+            for(unsigned j=0;j<8&&i<f->ipg;++j,++i)if(!(b&(1u<<j))&&(g||i>=3))return g*f->ipg+i;
+        }
+        return 0;
+    }
+    return 0;
+}
 static int create_tree(const struct filesystem *f,const char *path,unsigned mode,unsigned type,const char *target,uint32_t *result) {
-    struct fsnode d,other;const char *name;struct ufs_space a;struct cgview c;uint64_t off;uint8_t inode[256]={0};
-    if(!f->allocation || !tree_parent(f,path,&d,&name) || fs_lookup(f,path,&other) || !ufs_audit(f,&a) || !a.first_inode || !cg_view(f,a.first_inode/f->ipg,&c) || !ufs_inode_offset(f,a.first_inode,&off))return 0;
+    struct fsnode d,other;const char *name;struct ufs_space a={0};struct cgview c;uint64_t off;uint8_t inode[256]={0};
+    if(!f->allocation || !tree_parent(f,path,&d,&name) || fs_lookup(f,path,&other))return 0;
+    if(f->type==FS_UFS2)a.first_inode=first_free_inode(f);
+    else if(!ufs_audit(f,&a))return 0;
+    if(!a.first_inode||!cg_view(f,a.first_inode/f->ipg,&c)||!ufs_inode_offset(f,a.first_inode,&off))return 0;
     ntx=0;put16(inode,type|mode);put16(inode+2,type==FS_DIR?2:1);
     if(!lazy_init(f,&c,a.first_inode%f->ipg) || !inode_bit(f,&c,a.first_inode%f->ipg,1))return 0;
     if(type==FS_DIR){uint8_t sector[512];uint64_t p=allocate_run(f,1);if(!p)return 0;
@@ -696,10 +823,17 @@ int ufs_move_tree(struct filesystem *f,const char *from,const char *to) {
     ntx=0;return edit_dir_tree(f,&a,old,n.ino,8,0) && edit_dir_tree(f,&b,new,n.ino,8,1) && tx_commit(f);
 }
 
-int ufs_chmod_tree(struct filesystem *f,const char *path,unsigned mode) {
-    struct fsnode n;struct cgview c;uint64_t off;uint8_t inode[256];int used;
-    if(!f->allocation || mode&~(f->full_paths?01777u:0666u) || !ufs_write_path(f,path) || !fs_lookup(f,path,&n) || ((n.mode&FS_TYPE)!=FS_REG && (!f->full_paths||(n.mode&FS_TYPE)!=FS_DIR)) || ((n.mode&FS_TYPE)==FS_REG?n.nlink!=1:n.nlink<2) || (n.mode&(f->full_paths?06000:07111)) || !cg_view(f,n.ino/f->ipg,&c) || !bit(f,c.off+c.imap,n.ino%f->ipg,&used) || !used || !ufs_inode_offset(f,n.ino,&off) || !volume_read(&f->vol,off,inode,f->inode_size))return 0;
+static int chmod_inode_tree(struct filesystem *f,struct fsnode n,unsigned mode) {
+    struct cgview c;uint64_t off;uint8_t inode[256];int used;
+    if(!f->allocation || mode&~(f->full_paths?01777u:0666u) || ((n.mode&FS_TYPE)!=FS_REG && (!f->full_paths||(n.mode&FS_TYPE)!=FS_DIR)) || ((n.mode&FS_TYPE)==FS_REG?n.nlink!=1:n.nlink<2) || (n.mode&(f->full_paths?06000:07111)) || !cg_view(f,n.ino/f->ipg,&c) || !bit(f,c.off+c.imap,n.ino%f->ipg,&used) || !used || !ufs_inode_offset(f,n.ino,&off) || !volume_read(&f->vol,off,inode,f->inode_size))return 0;
     if(f->type==FS_UFS2){if(disk32(inode+88) || disk32(inode+92) || disk64(inode+96) || disk64(inode+104))return 0;}else if(disk32(inode+100))return 0;
     if((n.mode&FS_TYPE)==FS_REG && mode&~0777u)return 0;
     ntx=0;put16(inode,(n.mode&FS_TYPE)|mode);return tx_stage(f,off,inode,f->inode_size) && tx_commit(f);
+}
+
+int ufs_chmod_tree(struct filesystem *f,const char *path,unsigned mode) {
+    struct fsnode n;return ufs_write_path(f,path)&&fs_lookup(f,path,&n)&&chmod_inode_tree(f,n,mode);
+}
+int ufs_fchmod_tree(struct filesystem *f,uint32_t ino,unsigned mode) {
+    struct fsnode n;return f->full_paths&&fs_inode(f,ino,&n)&&chmod_inode_tree(f,n,mode);
 }

@@ -3,6 +3,7 @@
 #include "mount.h"
 #include <assert.h>
 #include <stdio.h>
+#include <limits.h>
 #include <string.h>
 #include <stdlib.h>
 #define SECTORS 256
@@ -337,8 +338,34 @@ static void mount_namespace_test(void){
     puts("vfs namespace: mixed formats ownership dot dot symlinks and overlap rejection PASS");
     block_reset();
 }
-static int file_read(void *arg,uint64_t lba,uint8_t *out) {FILE *f=arg;return lba<=0x3fffff && !fseek(f,(long)(lba*512),SEEK_SET) && fread(out,1,512,f)==512;}
+static unsigned file_reads,file_writes,file_fail;
+static unsigned file_bulk_reads;
+static int file_read_many(void *arg,uint64_t lba,unsigned count,uint8_t *out){++file_bulk_reads;FILE *f=arg;return lba<=(uint64_t)LONG_MAX/512&&!fseek(f,(long)(lba*512),SEEK_SET)&&fread(out,512,count,f)==count;}
+static int file_read(void *arg,uint64_t lba,uint8_t *out) {++file_reads;FILE *f=arg;return lba<=(uint64_t)LONG_MAX/512 && !fseek(f,(long)(lba*512),SEEK_SET) && fread(out,1,512,f)==512;}
+static int file_write(void *arg,uint64_t lba,const uint8_t *in) {FILE *f=arg;if(++file_writes==file_fail)return 0;return lba<=(uint64_t)LONG_MAX/512 && !fseek(f,(long)(lba*512),SEEK_SET) && fwrite(in,1,512,f)==512;}
+static int file_flush(void *arg){return !fflush(arg);}
 int main(int argc,char **argv) {
+    if(argc==3 && !strcmp(argv[1],"--large-ffs")){
+        FILE *fp=fopen(argv[2],"r+b");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
+        struct blockdev file={(uint64_t)size/512,file_read,fp,file_write,file_flush,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct ufs_space a;struct fsnode n;char b[5];
+        assert(ufs_mount(&f,&v)&&f.type==FS_UFS2&&f.blocks>UFS_WRITE_MAX_FRAGS);
+        assert(ufs_audit(&f,&a)&&a.free_blocks>30000000);
+        assert(fs_lookup(&f,"/late",&n)&&n.ptr[0]*f.frag>300000000000ull&&n.size==5&&fs_read(&f,&n,0,b,5)&&!memcmp(b,"hello",5));
+        f.writable=f.metadata=1;
+        // count cold audit transfers with a bulk capable disk
+        file.read_many=file_read_many;block_reset();file_reads=file_bulk_reads=0;
+        assert(ufs_alloc_ready(&f));
+        printf("large ffs2 cold audit: %u groups, %u single and %u bulk reads\n",f.groups,file_reads,file_bulk_reads);
+        assert(file_bulk_reads<=f.groups+(f.groups+511)/512+16);
+        file.read_many=0;block_reset();f.allocation=f.full_paths=1;
+        file_reads=0;assert(ufs_write_alloc(&f,&n,0,"world",5)&&fs_read(&f,&n,0,b,5)&&!memcmp(b,"world",5));assert(file_reads<10000);
+        file_writes=0;file_fail=4;assert(!ufs_write_alloc(&f,&n,0,"hello",5));file_fail=0;
+        assert(ufs_inode(&f,n.ino,&n)&&fs_read(&f,&n,0,b,5)&&!memcmp(b,"world",5));
+        assert(ufs_write_alloc(&f,&n,0,"hello",5));
+        assert(ufs_create_tree(&f,"/new",0644,&n)&&ufs_write_alloc(&f,&n,0,"new",3)&&ufs_remove_tree(&f,"/new",0));
+        assert(ufs_audit(&f,&a));block_reset();
+        fclose(fp);puts("large ffs2: late data writes rollback create remove and bounded transaction audit PASS");return 0;
+    }
     if(argc==3 && !strcmp(argv[1],"--ufs2-image")){
         FILE *fp=fopen(argv[2],"rb");assert(fp && !fseek(fp,0,SEEK_END));long size=ftell(fp);assert(size>0 && size%512==0);
         struct blockdev file={(uint64_t)size/512,file_read,fp,0,0,0,0};struct volume v={&file,0,file.sectors};struct filesystem f;struct fsnode n;char b[6];

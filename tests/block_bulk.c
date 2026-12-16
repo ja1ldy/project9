@@ -16,6 +16,8 @@ int main(void){
     assert(volume_write(&vol,0,data,sizeof(data))&&bulk_writes==1&&single_writes==1);
     assert(volume_read(&vol,0,out,sizeof(out))&&bulk_reads==1&&!memcmp(data,out,sizeof(data)));
     assert(volume_read(&vol,0,out,512)&&out[0]==0x5a);
+    unsigned reads=bulk_reads;assert(volume_read(&vol,0,out,1376));assert(volume_read(&vol,0,out,1376)&&bulk_reads==reads+1);
+    assert(!memcmp(data,out,1376));
     memset(data,0x77,sizeof(data));fail=1;assert(!volume_write(&vol,0,data,1024));
     assert(volume_read(&vol,0,out,512)&&out[0]==0x77);fail=0;
     assert(volume_write(&vol,1,data,513)&&disk[3*512]==0x77&&disk[4*512+2]==0x77);

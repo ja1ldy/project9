@@ -1,0 +1,4 @@
+service scripts accept start stop restart and status
+add service names in startup order to rc_services in /etc/rc.conf.local
+scripts run through /bin/ksh and should return nonzero on failure
+no daemons are enabled by default

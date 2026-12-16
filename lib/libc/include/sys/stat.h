@@ -30,4 +30,7 @@ mode_t umask(mode_t);
 #define S_IXUSR 0100u
 #define S_IXGRP 0010u
 #define S_IXOTH 0001u
+#define S_IRWXU 0700u
+#define S_IRWXG 0070u
+#define S_IRWXO 0007u
 #endif

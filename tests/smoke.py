@@ -35,9 +35,10 @@ def send(line):
     return start
 try:
     await_marker(b'# ', timeout=180)
-    assert b'Project9/amd64 0.14b\r\n# ' in output
+    assert b'Project9/amd64 0.14c\r\n# ' in output
     if os.environ.get('P9_REQUIRE_FB')=='1':
-        assert b'fb0 at mainbus0: VBE ' in output
+        assert b'fb0 at mainbus0: VBE 1024x768' in output
+        assert output.index(b'console: vga 80x25 text') < output.index(b'display: selecting graphics console') < output.index(b'fb0 at mainbus0:')
     for marker in (b'zeroing and release passed',b'interrupt delivery passed',b'dynamic map, protect, lookup and unmap passed',b'cooperative test passed',b'one-shot timer interrupt passed',b'cpu: 2 processors online',b'hello from native ELF64 ring 3',b'BSS and stack passed',b'invalid instruction terminated process',b'all physical pages released'):
         assert marker in output, f'missing boot marker: {marker!r}'
     if root:
@@ -114,8 +115,8 @@ try:
                 for line,marker in ((b'/usr/libexec/p9-fsalloctest\r',b'fsallocguest: create truncate mkdir unlink rmdir and open flags PASS'),(b'mkdir /tmp/demo\r',b'\r\n# '),(b'echo project9 > /tmp/demo/hello.txt\r',b'\r\n# '),(b'cat /tmp/demo/hello.txt\r',b'\r\nproject9\r\n'),(b'cp /tmp/demo/hello.txt /tmp/demo/copy.txt\r',b'\r\n# '),(b'cat /tmp/demo/copy.txt\r',b'\r\nproject9\r\n'),(b'rm /tmp/demo/copy.txt\r',b'\r\n# '),(b'touch /tmp/demo/empty\r',b'\r\n# '),(b'sync\r',b'\r\n# ')):
                     start=send(line);await_marker(marker,start,timeout=120);await_marker(b'# ',start)
         else: assert b'read-only)' in output
-        start=send(b'sh\r');await_marker(b'Project9/amd64 0.14b\r\n# ',start)
-        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.14b\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
+        start=send(b'sh\r');await_marker(b'Project9/amd64 0.14c\r\n# ',start)
+        for line,marker in ((b'pwd\r',b'\r\n/etc\r\n'),(b'cd /bin\r',b'\r\n# '),(b'./pwd\r',b'\r\n/bin\r\n'),(b'sh\r',b'Project9/amd64 0.14c\r\n# '),(b'echo nested shell\r',b'\r\nnested shell\r\n'),(b'missing\r',b'missing: cannot execute\r\n')):
             start=send(line);await_marker(marker,start);await_marker(b'# ',start)
         start=send(b'\x04');await_marker(b'# ',start)
         start=send(b'pwd\r');await_marker(b'\r\n/bin\r\n',start);await_marker(b'# ',start)

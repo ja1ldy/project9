@@ -11,7 +11,9 @@ DESCRIPTION
      -y is required and authorizes destructive formatting. The device must
      be unmounted and exclusively opened for writing in RAM rescue mode.
      The supported geometry is 8192-byte blocks, 1024-byte fragments and
-     512-byte sectors, with volume sizes from 2 MiB through 1 GiB.
+     512-byte sectors, with volume sizes from 2 MiB through 1 GiB for
+     FFS1 or 512 GiB for FFS2. Larger FFS2 layouts are experimental and
+     cannot yet be mounted writable by the kernel.
      The resulting filesystem is checked before success is reported.
 
 EXIT STATUS

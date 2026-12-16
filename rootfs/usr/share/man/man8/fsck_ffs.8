@@ -13,7 +13,9 @@ DESCRIPTION
      conflicting ownership; directory references are checked.
      Invalid primary superblocks, duplicate ownership, orphaned inodes,
      unsupported geometry or structural corruption are refused. This is a
-     bounded checker, not the full BSD repair utility.
+     bounded checker, not the full BSD repair utility. Ownership maps and
+     inode records are allocated by active cylinder group. Very full or
+     fragmented filesystems can exceed native process memory limits.
 
 EXIT STATUS
      0 on success, 1 on errors or unsupported format, 2 on invalid arguments.

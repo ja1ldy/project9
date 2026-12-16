@@ -10,16 +10,17 @@ static struct fb_mode mode;
 static unsigned rows,cols,row,col;
 static unsigned pending_wrap,owner;
 static struct term term;
-static unsigned char cells[ROWS][COLS];
+static unsigned char cells[ROWS][COLS], palettes[ROWS][COLS];
+static unsigned boot_palette;
+void fb_boot_palette(int enabled){boot_palette=enabled!=0;term_init(&term,boot_palette?0x1f:7);}
+static unsigned blank_attr(void){return boot_palette?7:term_attr(&term);}
 static volatile uint8_t *pixels;
-static void pixel(unsigned x,unsigned y,int on) {
+static void pixel(unsigned x,unsigned y,int on,unsigned attr) {
+    static const uint32_t rgb[16]={0,0x000080,0x008000,0x008080,0x800000,0x800080,0x808000,0xe0e0e0,0x808080,0x0000ff,0x00ff00,0x00ffff,0xff0000,0xff00ff,0xffff00,0xffffff};
     volatile uint8_t *p=pixels+y*mode.pitch+x*(mode.depth/8);
-    unsigned v=on?0xe0:0;
-    if(mode.depth==32) {
-        *(volatile uint32_t *)(void *)p=(v<<mode.red)|(v<<mode.green)|(v<<mode.blue);
-    } else {
-        p[mode.red/8]=(uint8_t)v;p[mode.green/8]=(uint8_t)v;p[mode.blue/8]=(uint8_t)v;
-    }
+    unsigned color=rgb[on?attr&15:(attr>>4)&7],r=color>>16,g=(color>>8)&255,b=color&255;
+    if(mode.depth==32) *(volatile uint32_t *)(void *)p=(r<<mode.red)|(g<<mode.green)|(b<<mode.blue);
+    else {p[mode.red/8]=(uint8_t)r;p[mode.green/8]=(uint8_t)g;p[mode.blue/8]=(uint8_t)b;}
 }
 static void clear_pixels(void){
     for(unsigned y=0;y<mode.height;++y){
@@ -31,16 +32,21 @@ static void clear_pixels(void){
 #else
             while(count--)*dst++=0;
 #endif
-        }else for(unsigned x=0;x<mode.width;++x)pixel(x,y,0);
+        }else for(unsigned x=0;x<mode.width;++x)pixel(x,y,0,7);
     }
 }
 static void draw(unsigned y,unsigned x,int cursor) {
-    unsigned c=cells[y][x];if(c<32 || c>126) c='?';
+    unsigned c=cells[y][x];
+    // render dec line drawing as connected cell strokes
+    unsigned lines=0;
+    switch(c){case 179:lines=12;break;case 196:lines=3;break;case 218:lines=10;break;case 191:lines=9;break;case 192:lines=6;break;case 217:lines=5;break;case 195:lines=14;break;case 180:lines=13;break;case 194:lines=11;break;case 193:lines=7;break;case 197:lines=15;break;}
+    if(c<32 || c>126)c='?';
     for(unsigned j=0;j<20;++j) {
         unsigned bits=font10x20[c-32][j];
+        if(lines){bits=0;if(j==9||j==10){if(lines&1)bits|=0x3f0;if(lines&2)bits|=0x03f;}if((j<=10&&(lines&4))||(j>=9&&(lines&8)))bits|=0x030;}
         /* invert the entire cell, preserving the character under the cursor */
-        if(cursor) bits^=0x3ff;
-        for(unsigned i=0;i<10;++i) pixel(x*10+i,y*20+j,bits&(1u<<(9-i)));
+        if(cursor && !term.hidden) bits^=0x3ff;
+        for(unsigned i=0;i<10;++i) pixel(x*10+i,y*20+j,bits&(1u<<(9-i)),palettes[y][x]);
     }
 }
 int fb_attach(const struct fb_mode *m) {
@@ -55,44 +61,49 @@ int fb_attach(const struct fb_mode *m) {
     pixels=(volatile uint8_t *)(uintptr_t)FB_VA;
 #endif
     rows=m->height/20;cols=m->width/10;
-    row=col=pending_wrap=owner=0;term=(struct term){0};
+    row=col=pending_wrap=owner=0;term_init(&term,boot_palette?0x1f:7);
     clear_pixels();
-    for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) cells[y][x]=' ';
+    for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) {cells[y][x]=' ';palettes[y][x]=blank_attr();}
     draw(0,0,1);return 1;
 }
 int fb_active(void) {return pixels!=0;}
-static void scroll(void) {
-    /* move logical cells; redraw only changed cells, no reads from MMIO */
-    for(unsigned y=0;y+1<rows;++y) for(unsigned x=0;x<cols;++x) {
-        unsigned char next=cells[y+1][x];if(cells[y][x]!=next){cells[y][x]=next;draw(y,x,0);}
-    }
-    row=rows-1;
-    for(unsigned x=0;x<cols;++x) if(cells[row][x]!=' ') {cells[row][x]=' ';draw(row,x,0);}
+int fb_cursor_application(void){return term.application;}
+int fb_keypad_application(void){return term.keypad;}
+static void scroll_region(int direction) {
+    unsigned top=term.top,bottom=term_bottom(&term,rows),blank=direction>0?bottom:top;
+    if(direction>0){for(unsigned y=top;y<bottom;++y)for(unsigned x=0;x<cols;++x){if(cells[y][x]!=cells[y+1][x]||palettes[y][x]!=palettes[y+1][x]){cells[y][x]=cells[y+1][x];palettes[y][x]=palettes[y+1][x];draw(y,x,0);}}}
+    else {for(unsigned y=bottom;y>top;--y)for(unsigned x=0;x<cols;++x){if(cells[y][x]!=cells[y-1][x]||palettes[y][x]!=palettes[y-1][x]){cells[y][x]=cells[y-1][x];palettes[y][x]=palettes[y-1][x];draw(y,x,0);}}}
+    for(unsigned x=0;x<cols;++x)if(cells[blank][x]!=' '||palettes[blank][x]!=blank_attr()){cells[blank][x]=' ';palettes[blank][x]=blank_attr();draw(blank,x,0);}
 }
+static void index_line(int reverse){int direction=term_index(&term,&row,rows,reverse);if(direction)scroll_region(direction);}
+static void edit_cell(unsigned y,unsigned x,unsigned sy,unsigned sx){
+    if(sy==rows){cells[y][x]=' ';palettes[y][x]=blank_attr();}
+    else {cells[y][x]=cells[sy][sx];palettes[y][x]=palettes[sy][sx];}
+    draw(y,x,0);
+}
+int fb_reply_get(void){return owner?-1:term_reply_get(&term);}
 void fb_put(char c) {
     if(!pixels || owner) return;
     int esc=term_byte(&term,(unsigned char)c);
-    if(esc) {
-        if(esc==2) {draw(row,col,0);term_move(&term,c,&row,&col,rows,cols);pending_wrap=0;
-            if(c=='J' || c=='K') for(unsigned y=0;y<rows;++y) for(unsigned x=0;x<cols;++x) if(term_erase(&term,c,y,x,row,col)) {cells[y][x]=' ';draw(y,x,0);}
+    if(esc){
+        if(esc==2){draw(row,col,0);int direction=term_move(&term,c,&row,&col,rows,cols);if(direction)scroll_region(direction);if(!(term.private_mode==0&&(c=='m'||c=='n'||c=='c'||c=='g'))&&!(term.private_mode==1&&(c=='h'||c=='l')&&!term.origin))pending_wrap=0;
+            term_edit(&term,c,row,col,rows,cols,edit_cell);
+            if(c=='J'||c=='K'||c=='X'||(term.private_mode==2&&c=='c'))for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<cols;++x)if(term_erase(&term,c,y,x,row,col)){cells[y][x]=' ';palettes[y][x]=blank_attr();draw(y,x,0);}
             draw(row,col,1);
         }
         return;
     }
     draw(row,col,0);
-    if(c=='\b') {
-        if(pending_wrap) pending_wrap=0;
-        else if(col) --col;
-        else if(row) {--row;col=cols-1;}
-    } else if(c=='\r') {col=0;pending_wrap=0;}
-    else if(c=='\n') {col=0;pending_wrap=0;++row;}
-    else {
-        if(pending_wrap) {col=0;++row;pending_wrap=0;}
-        if(row==rows) scroll();
-        cells[row][col]=(unsigned char)c;draw(row,col,0);
-        if(col+1==cols) pending_wrap=1;else ++col;
+    if(c=='\b'){if(pending_wrap)pending_wrap=0;else if(col)--col;}
+    else if(c=='\r'){col=0;pending_wrap=0;}
+    else if(c=='\n'||c=='\v'||c=='\f'){if(term.newline)col=0;pending_wrap=0;index_line(0);}
+    else if(c=='\t'){col=term_tab(&term,col,cols,0);pending_wrap=0;}
+    else if((unsigned char)c>=32){
+        if(pending_wrap){col=0;pending_wrap=0;index_line(0);}
+        if(term.insert){struct term t=term;t.a=1;t.private_mode=0;term_edit(&t,'@',row,col,rows,cols,edit_cell);}
+        cells[row][col]=term_glyph(&term,(unsigned char)c,1);palettes[row][col]=term_attr(&term);draw(row,col,0);
+        if(col+1==cols)pending_wrap=!term.nowrap;else ++col;
     }
-    if(row==rows) scroll();
     draw(row,col,1);
 }
 

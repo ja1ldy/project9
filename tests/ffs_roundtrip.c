@@ -6,14 +6,30 @@
 #include <stdlib.h>
 #include <string.h>
 struct image {uint8_t *data;uint64_t sectors;unsigned fail;};
-static int rd(void *arg,uint64_t lba,uint8_t *out){struct image *i=arg;if(lba>=i->sectors)return 0;memcpy(out,i->data+lba*512,512);return 1;}
+static unsigned sector_reads,bulk_reads;
+static int rd(void *arg,uint64_t lba,uint8_t *out){struct image *i=arg;if(lba>=i->sectors)return 0;++sector_reads;memcpy(out,i->data+lba*512,512);return 1;}
 static int wr(void *arg,uint64_t lba,const uint8_t *in){struct image *i=arg;if(lba>=i->sectors||(i->fail&&!--i->fail))return 0;memcpy(i->data+lba*512,in,512);return 1;}
+static unsigned batches,fail_batch;
+static int rdm(void *arg,uint64_t lba,unsigned count,uint8_t *out){struct image *i=arg;if(lba>=i->sectors||count>i->sectors-lba)return 0;++bulk_reads;memcpy(out,i->data+lba*512,count*512u);return 1;}
+static int wrm(void *arg,uint64_t lba,unsigned count,const uint8_t *in){++batches;for(unsigned n=0;n<count;++n){if(!wr(arg,lba+n,in+n*512))return 0;if(fail_batch&&n==1){fail_batch=0;return 0;}}return 1;}
 static int fl(void *arg){(void)arg;return 1;}
 static struct blockdev disk(struct image *i,unsigned mib){i->sectors=(uint64_t)mib*2048;i->data=calloc(1,i->sectors*512);assert(i->data);return (struct blockdev){i->sectors,rd,i,wr,fl,0,0};}
 int main(void){
+    struct ffs_geometry geometry;
+    assert(ffs_geometry(UINT64_C(16)<<31,2,&geometry)&&geometry.total==(UINT64_C(16)<<30));
+    assert(ffs_geometry(UINT64_C(128)<<31,2,&geometry)&&geometry.total==(UINT64_C(128)<<30));
+    assert(!ffs_geometry(UINT64_C(16)<<31,1,&geometry));
+    assert(!ffs_geometry(UINT64_MAX,2,&geometry));
+    puts("ffs2 geometry: 16 and 128 tib arithmetic and overflow rejection PASS");
+    // measure formatter bulk io on the in memory ffs2 disk
     struct image ri={0},ai={0},bi={0};struct blockdev r=disk(&ri,4),a=disk(&ai,48),b=disk(&bi,48);
     struct volume rv={&r,0,r.sectors},av={&a,0,a.sectors},bv={&b,0,b.sectors};struct ffs_report report;
-    assert(ffs_format(&rv,2,1,1)&&ffs_format(&av,1,1,2)&&ffs_format(&bv,2,1,3));
+    assert(ffs_format(&rv,2,1,1)&&ffs_format(&av,1,1,2));
+    b.read_many=rdm;b.write_many=wrm;batches=0;
+    assert(ffs_geometry(b.sectors,2,&geometry)&&ffs_format(&bv,2,1,3));
+    assert(batches==geometry.groups+(geometry.cssize+8191)/8192+4);
+    printf("ffs2 format: %u groups in %u bulk writes including primary and summaries PASS\n",geometry.groups,batches);
+    b.read_many=0;b.write_many=0;block_reset();
     struct filesystem root;assert(ufs_mount(&root,&rv));root.writable=root.metadata=root.allocation=root.full_paths=1;
     assert(ufs_alloc_ready(&root)&&ufs_mkdir_tree(&root,"/one",0755)&&ufs_mkdir_tree(&root,"/two",0755));
     struct vfs_namespace ns={.root=&root};assert(!vfs_mount_add(&ns,"/one",&av,1)&&!vfs_mount_add(&ns,"/two",&bv,1));
@@ -59,6 +75,19 @@ int main(void){
         assert(ufs_resize_tree(fs,&n,0)&&ufs_remove_tree(fs,"/data/file",0)&&ufs_remove_tree(fs,"/data",1));
         assert(ffs_check(&fs->vol,0,&report)&&report.inodes==1);
     }
+    // exercise installer sized writes and a partially completed bulk transfer
+    struct fsnode large;static unsigned char payload[32768],got[32768];memset(payload,0x6b,sizeof(payload));
+    b.read_many=rdm;b.write_many=wrm;block_reset();
+    assert(ufs_create_tree(two,"/bulk",0644,&large));batches=0;
+    sector_reads=bulk_reads=0;
+    assert(ufs_write_alloc(two,&large,0,payload,sizeof(payload))&&batches>0);
+    printf("ffs2 32 kib allocation: %u single sector reads %u bulk reads\n",sector_reads,bulk_reads);
+    assert(bulk_reads>=4&&sector_reads<50);
+    assert(fs_read(two,&large,0,got,sizeof(got))&&!memcmp(payload,got,sizeof(got)));
+    fail_batch=1;memset(payload,0x7c,sizeof(payload));assert(!ufs_write_alloc(two,&large,0,payload,sizeof(payload))&&!fail_batch);
+    assert(fs_read(two,&large,0,got,sizeof(got)));for(unsigned i=0;i<sizeof(got);++i)assert(got[i]==0x6b);
+    assert(ffs_check(&two->vol,0,&report)&&ufs_remove_tree(two,"/bulk",0));
+    puts("ffs2: 32 kib install writes bulk commit and partial transfer rollback PASS");
     assert(!vfs_mount_remove(&ns,"/one")&&!vfs_mount_remove(&ns,"/two")&&ffs_check(&av,0,&report)&&ffs_check(&bv,0,&report));
     puts("ffs regression: sparse cross block write and zeroed legacy rotation counts PASS");
     block_reset();free(ri.data);free(ai.data);free(bi.data);puts("ffs roundtrip: format mixed writable mounts full paths triple indirect rollback reclamation and offline check PASS");return 0;

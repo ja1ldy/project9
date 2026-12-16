@@ -4,6 +4,9 @@
 .set VBE, 0x6000
 .set VBECTRL, 0x6100
 .set VBEDIAG, 0x6300
+.set VIDEO_STAGE, 0x6310
+.set BIOS_IDTR, 0x6318
+.set BIOS_PIC, 0x631e
 .set PML4, 0x90000
 .set PDPT, 0x91000
 .set PD, 0x92000
@@ -36,6 +39,7 @@ boot16_start:
     movl $0, %es:VBEDIAG+4
     movl $0, %es:VBEDIAG+8
     movl $0, %es:VBEDIAG+12
+    movb $0, %es:VIDEO_STAGE
     /* The disk signature selects the default image, not a BIOS menu. */
     cmpl $0x44523950, %es:0x7db8
     jne 1f
@@ -281,12 +285,18 @@ bss_region_ok:
     sti
     call ram_load
 enter_kernel:
-    sti
-    cmpl $1, %es:INFO+28
-    je 1f
-    call vbe_setup
-1:  cli
-    /* Re-enable A20 after firmware video calls. */
+    cli
+    sidtl %es:BIOS_IDTR
+    inb $0x21, %al
+    movb %al, %es:BIOS_PIC
+    inb $0xa1, %al
+    movb %al, %es:BIOS_PIC+1
+    /* enter long mode with the bios text console still active */
+enter_protected:
+    cli
+    movb $0x80, %al
+    outb %al, $0x70
+    /* reenable a20 after firmware calls */
     inb $0x92, %al
     orb $2, %al
     andb $0xfe, %al
@@ -302,21 +312,8 @@ unsupported:
     cli
 1:  hlt
     jmp 1b
-/* prefer the laptop panel mode when the intel gm45 firmware exposes it */
+/* find a 1024x768 linear seed for native graphics or firmware fallback */
 vbe_setup:
-    movw $0xcf8, %dx
-    inl %dx, %eax
-    pushl %eax
-    movl $0x80001000, %eax
-    outl %eax, %dx
-    movw $0xcfc, %dx
-    inl %dx, %eax
-    movl %eax, %ecx
-    movw $0xcf8, %dx
-    popl %eax
-    outl %eax, %dx
-    cmpl $0x2a428086, %ecx
-    jne vbe_fixed
     movw $1, %es:VBEDIAG
     call vbe_panel
     jnc vbe_done
@@ -329,6 +326,10 @@ vbe_try:
     movw %ax, %cx
     call vbe_query
     jc vbe_try
+    cmpw $1024, %es:VBE+18
+    jne vbe_try
+    cmpw $768, %es:VBE+20
+    jne vbe_try
     call vbe_set
     jc vbe_try
 vbe_done:
@@ -365,7 +366,7 @@ vbe_panel:
     movw $1, %es:VBEDIAG+12
     movw $512, (vbe_remaining-boot16_start)
     movw $(vbe_candidates-boot16_start), %di
-    movw $6, %cx
+    movw $2, %cx
 1:  movw $0xffff, (%di)
     addw $2, %di
     loop 1b
@@ -395,13 +396,7 @@ vbe_panel_next:
     cmpw $768, %es:VBE+20
     jne vbe_panel_next
     xorw %bx, %bx
-    cmpw $1366, %es:VBE+18
-    je vbe_candidate
-    movw $4, %bx
-    cmpw $1360, %es:VBE+18
-    je vbe_candidate
-    movw $8, %bx
-    cmpw $1280, %es:VBE+18
+    cmpw $1024, %es:VBE+18
     jne vbe_panel_next
 vbe_candidate:
     cmpb $32, %es:VBE+25
@@ -577,6 +572,7 @@ vbe_set:
     clc
     ret
 vbe_fail:
+    movl $0, %es:INFO+24
     pushw %ds
     pushw %es
     movw $3, %ax
@@ -584,10 +580,10 @@ vbe_fail:
     popw %es
     popw %ds
     ret
-vbe_modes: .word 0x144, 0x118, 0x143, 0x115, 0x142, 0x112, 0
+vbe_modes: .word 0x144, 0x118, 0x143, 0x117, 0
 vbe_list: .long 0
 vbe_remaining: .word 0
-vbe_candidates: .word 0xffff,0xffff,0xffff,0xffff,0xffff,0xffff
+vbe_candidates: .word 0xffff,0xffff
 vbe_candidates_end:
 puts16:
     lodsb
@@ -618,6 +614,7 @@ gdt:
     .quad 0x00cf93000000ffff
     .quad 0x00af9b000000ffff
     .quad 0x00009b010000ffff
+    .quad 0x000093000000ffff
 gdt_end:
 gdt_ptr:
     .word gdt_end-gdt-1
@@ -838,14 +835,94 @@ lm_entry:
     movq $STACK_TOP, %rsp
     xorq %rbp, %rbp
     cld
+    cmpb $0, VIDEO_STAGE
+    jne graphics_resume
     leaq __bss_start(%rip), %rdi
     leaq __bss_end(%rip), %rcx
     subq %rdi, %rcx
     xorl %eax, %eax
     rep stosb
     movl $INFO, %edi
+    call kernel_early
+    cmpl $1, INFO+28
+    je kernel_continue
+    movb $1, VIDEO_STAGE
+    jmp firmware_video
+graphics_resume:
+    movl $INFO, %edi
+    cmpb $2, VIDEO_STAGE
+    je text_restored
+    call kernel_graphics
+    testl %eax, %eax
+    jz kernel_continue
+    movb $2, VIDEO_STAGE
+    jmp firmware_video
+text_restored:
+    call kernel_text_restored
+kernel_continue:
+    movl $INFO, %edi
     call kernel_main
 1:  cli
     hlt
     jmp 1b
+/* return to bios only before permanent kernel mappings and interrupt setup */
+.code64
+firmware_video:
+    cli
+    pushq $0x08
+    leaq video_compat(%rip), %rax
+    pushq %rax
+    lretq
+.code32
+video_compat:
+    movl %cr0, %eax
+    andl $~0x80010000, %eax
+    movl %eax, %cr0
+    movl $0xc0000080, %ecx
+    rdmsr
+    andl $~0x900, %eax
+    wrmsr
+    movl %cr4, %eax
+    andl $~0x20, %eax
+    movl %eax, %cr4
+    xorl %eax, %eax
+    movl %eax, %cr3
+    ljmp $0x20, $(video_pm16-boot16_start)
+.code16
+video_pm16:
+    movw $0x28, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %fs
+    movw %ax, %gs
+    movw %ax, %ss
+    movw $0x7c00, %sp
+    movl %cr0, %eax
+    andl $~1, %eax
+    movl %eax, %cr0
+    ljmp $0x1000, $(video_real-boot16_start)
+video_real:
+    movw %cs, %ax
+    movw %ax, %ds
+    xorw %ax, %ax
+    movw %ax, %es
+    movw %ax, %ss
+    movw %ax, %fs
+    movw %ax, %gs
+    lidtl %es:BIOS_IDTR
+    movb %es:BIOS_PIC, %al
+    outb %al, $0x21
+    movb %es:BIOS_PIC+1, %al
+    outb %al, $0xa1
+    xorb %al, %al
+    outb %al, $0x70
+    cld
+    sti
+    cmpb $2, %es:VIDEO_STAGE
+    je video_text
+    call vbe_setup
+    jmp enter_protected
+video_text:
+    call vbe_fail
+    jmp enter_protected
 .section .note.GNU-stack,"",@progbits

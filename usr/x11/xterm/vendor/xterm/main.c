@@ -5369,6 +5369,22 @@ spawnXTerm(XtermWidget xw, unsigned line_speed)
 	    }
 #endif /* OPT_PTY_HANDSHAKE */
 	    signal(SIGHUP, SIG_DFL);
+#ifdef PROJECT9
+            /* Restore job signals before executing the new session's shell. */
+            signal(SIGINT, SIG_DFL);
+            signal(SIGQUIT, SIG_DFL);
+            signal(SIGTSTP, SIG_DFL);
+            signal(SIGTTIN, SIG_DFL);
+            signal(SIGTTOU, SIG_DFL);
+            signal(SIGCONT, SIG_DFL);
+            signal(SIGPIPE, SIG_DFL);
+            {
+                sigset_t mask;
+                sigemptyset(&mask);
+                if (sigprocmask(SIG_SETMASK, &mask, NULL) < 0)
+                    _exit(126);
+            }
+#endif
 
 	    /*
 	     * If we have an explicit shell to run, make that set $SHELL.

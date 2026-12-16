@@ -11,8 +11,8 @@
 #define P9_DISPLAY_TEXT 1u
 #define P9_DISPLAY_NATIVE 2u
 #define P9_DISPLAY_VBE 3u
-static inline int p9_installed_root_write(unsigned mode,unsigned flags,int guest){
-    return mode==0 && (guest || (flags&P9_BOOT_WRITE_ROOT));
+static inline int p9_installed_root_write(unsigned mode){
+    return mode==0;
 }
 #define P9_MAP_MAX 128u
 struct memory_range {
@@ -43,6 +43,11 @@ static inline void cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 }
 #endif
 void console_init(void);
+void console_boot_end(void);
+int console_cursor_application(void);
+int console_keypad_application(void);
+void console_replay(void);
+void console_hold(unsigned);
 void kprintf(const char *, ...);
 void clock_init(uint32_t);
 void klog(const char *, ...);

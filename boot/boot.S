@@ -30,7 +30,11 @@ start:
     int $0x12
     cmpw $616, %ax
     jb memory_error
-    movw $16, chunks
+    /* gpt installation places the kernel beyond the primary metadata */
+    cmpl $0x50473950, 0x7db8
+    jne 1f
+    movl $2048, dap+8
+1:  movw $16, chunks
 next_chunk:
     movw $3, %bp
 retry:

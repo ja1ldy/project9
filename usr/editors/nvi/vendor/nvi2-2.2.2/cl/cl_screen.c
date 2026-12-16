@@ -316,7 +316,9 @@ cl_vi_init(SCR *sp)
 		msgq(sp, M_SYSERR, "tcgetattr");
 		goto err;
 	}
+#ifdef IXON
 	clp->vi_enter.c_iflag &= ~IXON;
+#endif
 
 	clp->vi_enter.c_lflag |= ISIG;
 #ifdef VDSUSP
@@ -451,7 +453,10 @@ cl_ex_init(SCR *sp)
 	 * to make all ex printf's output \r\n instead of \n.
 	 */
 	clp->ex_enter = clp->orig;
-	clp->ex_enter.c_lflag  |= ECHO | ICANON | IEXTEN | ISIG;
+	clp->ex_enter.c_lflag  |= ECHO | ICANON | ISIG;
+#ifdef IEXTEN
+	clp->ex_enter.c_lflag |= IEXTEN;
+#endif
 #ifdef ECHOCTL
 	clp->ex_enter.c_lflag |= ECHOCTL;
 #endif

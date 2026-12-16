@@ -352,6 +352,8 @@ doOpenFont(ClientPtr client, OFclosurePtr c)
                          pfont);
  bail:
     if (err != Successful && c->client != serverClient) {
+        if (err == AllocError)
+            ErrorF("OpenFont allocation failed for %.*s\n", c->fnamelen, c->fontname);
         SendErrorToClient(c->client, X_OpenFont, 0,
                           c->fontid, FontToXError(err));
     }
@@ -408,9 +410,9 @@ OpenFont(ClientPtr client, XID fid, Mask flags, unsigned lenfname,
 
         cached = FindCachedFontPattern(patternCache, pfontname, lenfname);
         if (cached && cached->info.cachable) {
+            cached->refcnt++;
             if (!AddResource(fid, RT_FONT, (pointer) cached))
                 return BadAlloc;
-            cached->refcnt++;
             return Success;
         }
     }

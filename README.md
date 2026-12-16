@@ -8,6 +8,8 @@ the system includes native elf64 userspace a small libc pksh ffs1 and ffs2 files
 
 0.14b is an experimental development release
 
+0.14c development is in progress
+
 ## build
 
 on amd64
@@ -53,6 +55,12 @@ the installer writes a prebuilt ffs2 image with sequential disk transfers
 
 the default root size is 64 mib
 
+the experimental full install option f formats an aligned partition across the available disk
+
+full install uses mbr or gpt according to disk size and requires 512 byte logical sectors
+
+use a backed up spare disk for full install tests
+
 for a 1 gib root
 
 ```sh
@@ -65,13 +73,23 @@ use spare media for physical hardware testing
 
 ## graphics
 
-native intel gm45 lvds is detected automatically with vbe fallback
+boot begins in 80x25 vga text mode and switches after early cpu and memory logs
+
+native intel gm45 lvds is detected automatically with a 1024x768 vbe seed and fallback
+
+if firmware graphics is unavailable the console remains in text mode
 
 use boot -v for firmware graphics or boot -t for the text console
 
 ## installed system
 
-use boot -w to opt in to experimental writable ffs2 on physical hardware
+normal boot enables experimental writable ffs2 on marked installed roots after validation
+
+ffs2 geometry is limited by its on disk fields and metadata layout rather than a fixed capacity cap
+
+large writable ffs2 transactions audit affected cylinder groups after a full mount audit
+
+the fast installer still deploys a small prebuilt root image
 
 use boot -s for a read only recovery shell
 
@@ -91,6 +109,7 @@ make check-gm45
 make check-display-driver
 make check-install-hostname
 make check-fast-install
+make check-ffs-large
 ```
 
 ## license

@@ -5,7 +5,7 @@
 #include <string.h>
 static void put(struct ttyline *t,uint8_t c){uint8_t echo[TTY_ECHO_MAX];unsigned n;assert(tty_input(t,c,echo,&n));}
 int main(void){struct ttyline t;uint8_t buf[1024],e[TTY_ECHO_MAX];unsigned n;
-    tty_init(&t,1);put(&t,'a');put(&t,'b');assert(!tty_ready(&t));assert(tty_input(&t,127,e,&n)&&n==3&&!memcmp(e,"\b \b",3));put(&t,'c');assert(tty_input(&t,'\r',e,&n)&&n==2&&!memcmp(e,"\r\n",2));
+    tty_init(&t,1);assert((t.attr.c_lflag&ISIG)&&t.attr.c_cc[VINTR]==3&&t.attr.c_cc[VSUSP]==26);put(&t,'a');put(&t,'b');assert(!tty_ready(&t));assert(tty_input(&t,127,e,&n)&&n==3&&!memcmp(e,"\b \b",3));put(&t,'c');assert(tty_input(&t,'\r',e,&n)&&n==2&&!memcmp(e,"\r\n",2));
     put(&t,'z');put(&t,'\n');assert(tty_read(&t,buf,sizeof(buf))==3&&!memcmp(buf,"ac\n",3));assert(tty_read(&t,buf,sizeof(buf))==2&&!memcmp(buf,"z\n",2));
     put(&t,'x');put(&t,4);put(&t,'y');put(&t,'\n');assert(tty_read(&t,buf,sizeof(buf))==1&&buf[0]=='x');assert(tty_read(&t,buf,sizeof(buf))==2&&!memcmp(buf,"y\n",2));
     put(&t,4);assert(tty_ready(&t));assert(!tty_input(&t,'q',e,&n));assert(tty_read(&t,buf,sizeof(buf))==0&&!tty_ready(&t));

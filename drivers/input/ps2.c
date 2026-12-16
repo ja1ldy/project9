@@ -2,7 +2,7 @@
 #include "p9.h"
 #include "input.h"
 static unsigned graphics,mouse;
-static unsigned shift,ctrl,caps,extended,queued;static int final;
+static unsigned shift,ctrl,caps,extended,queued;static int final;static unsigned prefix;
 static struct ps2_decode decoder;
 /* poll the legacy pc keyboard */
 int keyboard_poll(void) {
@@ -13,20 +13,24 @@ int keyboard_poll(void) {
         [44]='z',[45]='x',[46]='c',[47]='v',[48]='b',[49]='n',[50]='m',[51]=',',[52]='.',[53]='/',[57]=' '};
     static const char shifted[128] = {[2]='!',[3]='@',[4]='#',[5]='$',[6]='%',[7]='^',[8]='&',[9]='*',[10]='(',[11]=')',[12]='_',[13]='+',[26]='{',[27]='}',[39]=':',[40]=34,[41]='~',[43]='|',[51]='<',[52]='>',[53]='?'};
     if(graphics)return -1;
-    if(queued) {--queued;return queued?'[':final;}
+    if(queued) {--queued;return queued?(int)prefix:final;}
     uint8_t st=in8(0x64);if(st==255 || !(st&1)) return -1;
     unsigned k=in8(0x60);if(st&0xe0) return -1; /* aux, parity, timeout */
     if(k==0xe0 || k==0xe1) {extended=k==0xe1?5:1;return -1;}
     if(extended) {
         unsigned was=extended--;if(was!=1 || (k&128))return -1;
+        if(k==0x1c||k==0x35){if(console_keypad_application()){prefix='O';final=k==0x1c?'M':'o';queued=2;return 27;}return k==0x1c?10:'/';}
         if(k==0x48)final='A';else if(k==0x50)final='B';else if(k==0x4d)final='C';else if(k==0x4b)final='D';else if(k==0x47)final='H';else if(k==0x4f)final='F';else return -1;
-        queued=2;return 27;
+        prefix=(final>='A'&&final<='D'&&console_cursor_application())?'O':'[';queued=2;return 27;
     }
     if(k==42 || k==54) {shift|=k==42?1:2;return -1;}
     if(k==170 || k==182) {shift&=~(k==170?1u:2u);return -1;}
     if(k==29 || k==157) {ctrl=k==29;return -1;}
     if(k==58) {caps^=1;return -1;}
     if(k&128) return -1;
+    if(k>=59&&k<=62){prefix='O';final='P'+(int)(k-59);queued=2;return 27;}
+    if(k>=71&&k<=83){static const char numbers[]="789-456+1230.";static const char keys[]="wxymtuvkqrspn";
+        if(console_keypad_application()){prefix='O';final=keys[k-71];queued=2;return 27;}return numbers[k-71];}
     int c=normal[k];if(!c) return -1;
     if(c>='a' && c<='z') {if(ctrl) return c-'a'+1;if((shift!=0)^caps) c-='a'-'A';}
     else if(shift && shifted[k]) c=shifted[k];

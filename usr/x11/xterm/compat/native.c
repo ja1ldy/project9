@@ -60,7 +60,6 @@ long labs(long n){return n<0?-n:n;}
 size_t wcslen(const wchar_t *s){const wchar_t *p=s;while(*p)++p;return p-s;}
 wchar_t *wcscpy(wchar_t *d,const wchar_t *s){wchar_t *r=d;while((*d++=*s++));return r;}
 wchar_t *wcsncpy(wchar_t *d,const wchar_t *s,size_t n){size_t i=0;for(;i<n&&s[i];++i)d[i]=s[i];for(;i<n;++i)d[i]=0;return d;}
-char *strtok(char *s,const char *delim){static char *save;return strtok_r(s,delim,&save);}
 char *asctime(const struct tm *t){static char b[32];return strftime(b,sizeof b,"%a %b %e %H:%M:%S %Y\n",t)?b:NULL;}
 double strtod(const char *s,char **end){const char *start=s;while(isspace((unsigned char)*s))++s;int neg=*s=='-';if(*s=='-'||*s=='+')++s;double n=0;int digits=0,frac=0,exp=0;while(isdigit((unsigned char)*s)){n=n*10+(*s++-'0');digits++;}if(*s=='.'){++s;while(isdigit((unsigned char)*s)){n=n*10+(*s++-'0');if(frac<10000)++frac;digits++;}}if(!digits){if(end)*end=(char *)start;return 0;}if(*s=='e'||*s=='E'){const char *p=s+1;int minus=*p=='-';if(*p=='-'||*p=='+')++p;if(isdigit((unsigned char)*p)){while(isdigit((unsigned char)*p)){if(exp<10000)exp=exp*10+*p-'0';++p;}s=p;if(minus)exp=-exp;}}exp-=frac;if(n!=0){if(exp>400)n=INFINITY;else if(exp< -400)n=0;else {while(exp>0){n*=10;--exp;}while(exp<0){n/=10;++exp;}}if(isinf(n)||n==0)errno=ERANGE;}if(end)*end=(char *)s;return neg?-n:n;}
 double atof(const char *s){return strtod(s,NULL);}

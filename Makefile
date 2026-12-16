@@ -93,6 +93,9 @@ check-pksh:
 $(BUILD)/fb-test: tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c drivers/graphics/font10x20.h include/fb.h include/p9.h include/term.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -DP9_FB_TEST -Iinclude tests/fb.c drivers/graphics/fb.c drivers/graphics/fb_mode.c -o $@
+.PHONY: check-vt100
+check-vt100: $(BUILD)/fb-test
+	$(BUILD)/fb-test
 check: $(BUILD)/fb-test
 
 STORAGE_SRC = drivers/block/block.c drivers/block/partition.c fs/ufs/ufs1.c fs/ufs/meta.c fs/ext2/ext2.c fs/vfs.c fs/mount.c
@@ -104,14 +107,22 @@ check-storage: $(BUILD)/storage-test
 	$(BUILD)/storage-test
 check: check-storage
 
-BASE_COMMANDS = dmesg stat cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
-ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS))
+BASE_COMMANDS = rcctl dmesg stat cat ls pwd uname echo env uptime free pid bootmode clear true false ps kill sync df chmod mv truncate cp rm touch mkdir rmdir
+EXTRA_COMMANDS = yes head wc tee basename dirname printenv sleep printf tail sort uniq grep fgrep tr cmp tty stty ln
+ROOT_COMMANDS = $(addprefix $(BUILD)/root/bin/,$(BASE_COMMANDS) $(EXTRA_COMMANDS))
+$(BUILD)/extra.o: usr/bin/base/extra.c $(wildcard lib/libc/include/*.h)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Ilib/libc/include -fno-builtin -c $< -o $@
+$(addprefix $(BUILD)/root/bin/,$(EXTRA_COMMANDS)): $(BUILD)/extra.o $(BUILD)/root/usr/lib/crt0.o $(BUILD)/root/usr/lib/libc.a $(BUILD)/elf-test user/user.ld
+	@mkdir -p $(@D)
+	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/root/usr/lib/crt0.o $(BUILD)/extra.o $(BUILD)/root/usr/lib/libc.a
+	$(BUILD)/elf-test $@
 $(BUILD)/kernel/console.o $(BUILD)/kernel/user.o: include/kmsg.h
 $(BUILD)/root/bin/dmesg: usr/bin/base/dmesg.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld include/kmsg.h include/syscall.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $(BUILD)/user/cmd-dmesg.o
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-dmesg.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
-$(BUILD)/root/bin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
+$(BUILD)/root/bin/%: usr/bin/base/main.c user/rc.h $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DP9_COMMAND='"$*"' -c $< -o $(BUILD)/user/cmd-$*.o
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-$*.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
@@ -122,6 +133,8 @@ root-tree: $(ROOT_COMMANDS) $(BUILD)/user/shell.elf $(BUILD)/root/sbin/init $(ad
 	chmod 755 $(BUILD)/root/bin/*
 	chmod 1777 $(BUILD)/root/tmp
 	printf 'hello\n' > $(BUILD)/root/hello
+	cp -a rootfs/etc/. $(BUILD)/root/etc/
+	chmod 755 $(BUILD)/root/etc/rc
 	printf 'project9\n' > $(BUILD)/root/etc/hostname
 	printf 'root:*:0:0:root:/root:/bin/ksh\n' > $(BUILD)/root/etc/passwd
 	printf 'wheel:*:0:root\n' > $(BUILD)/root/etc/group
@@ -142,11 +155,11 @@ $(BUILD)/root/usr/libexec/p9-fdtest: tests/fdguest.c $(BUILD)/user/crt.o $(BUILD
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/fdguest.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
 root-tree: $(BUILD)/root/usr/libexec/p9-fdtest
 
-$(BUILD)/root/sbin/init: sbin/init/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
+$(BUILD)/root/sbin/init: sbin/init/main.c user/rc.h $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $(BUILD)/user/sbin-init.o
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/sbin-init.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
-$(BUILD)/root/sbin/%: usr/bin/base/main.c $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
+$(BUILD)/root/sbin/%: usr/bin/base/main.c user/rc.h $(BUILD)/user/crt.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o user/user.ld
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DP9_COMMAND='"$*"' -c $< -o $(BUILD)/user/cmd-$*.o
 	$(LD) -m elf_x86_64 -s -nostdlib -T user/user.ld -o $@ $(BUILD)/user/crt.o $(BUILD)/user/cmd-$*.o $(BUILD)/user/lib.o $(BUILD)/user/strings.o
@@ -511,3 +524,18 @@ $(BUILD)/display-driver-test: tests/display_driver.c drivers/graphics/display.c 
 check-display-driver: $(BUILD)/display-driver-test
 	$(BUILD)/display-driver-test
 check: check-display-driver
+
+.PHONY: check-base-rc
+$(BUILD)/base-extra-host: usr/bin/base/extra.c
+	$(HOSTCC) -D_POSIX_C_SOURCE=200809L -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
+check-base-rc: $(BUILD)/base-extra-host
+	$(PYTHON) tests/base_rc.py $(BUILD)/base-extra-host
+check: check-base-rc
+
+.PHONY: check-font-cache
+$(BUILD)/fontcache-test: tests/fontcache.c usr/x11/vendor/tinyx/dix/fontstubs.c
+	@mkdir -p $(@D)
+	$(HOSTCC) -O2 -ffunction-sections -fdata-sections -Iusr/x11/vendor/xorgproto/include -Iusr/x11/vendor/tinyx/include -Iusr/x11/vendor/tinyx/dix -Wl,--gc-sections $^ -o $@
+check-font-cache: $(BUILD)/fontcache-test
+	$(BUILD)/fontcache-test
+check: check-font-cache

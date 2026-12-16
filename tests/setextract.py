@@ -29,10 +29,12 @@ with tempfile.TemporaryDirectory() as temp:
     def run(ok):
         r = subprocess.run([extract, str(archive), str(root)], capture_output=True)
         assert (r.returncode == 0) == ok, r.stderr
-    pack([('bin',tarfile.DIRTYPE,b'',0o755), ('bin/file',tarfile.REGTYPE,payload,0o755), ('bin/link',tarfile.SYMTYPE,'file',0o777), ('tmp',tarfile.DIRTYPE,b'',0o1777)])
+    pack([('bin',tarfile.DIRTYPE,b'',0o755), ('bin/file',tarfile.REGTYPE,payload,0o755), ('bin/readonly',tarfile.REGTYPE,b'readonly',0o444), ('bin/link',tarfile.SYMTYPE,'file',0o777), ('tmp',tarfile.DIRTYPE,b'',0o1777)])
     run(True)
     assert (root/'bin/file').read_bytes() == payload
     assert (root/'bin/file').stat().st_mode & 0o777 == 0o755
+    assert (root/'bin/readonly').read_bytes() == b'readonly'
+    assert (root/'bin/readonly').stat().st_mode & 0o777 == 0o444
     assert os.readlink(root/'bin/link') == 'file'
     assert (root/'tmp').stat().st_mode & 0o7777 == 0o1777
     run(False)

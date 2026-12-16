@@ -104,6 +104,7 @@ int fstat(int,struct stat *);
 int stat(const char *,struct stat *);
 int ftruncate(int,off_t);
 int chmod(const char *,unsigned);
+int fchmod(int,mode_t);
 int rename(const char *,const char *);
 int unlink(const char *);
 int mkdir(const char *,unsigned);

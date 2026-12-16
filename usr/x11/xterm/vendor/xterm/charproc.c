@@ -6813,7 +6813,10 @@ in_put(XtermWidget xw)
 		should_wait = 0;
 	    }
 #endif
-#if defined(HAVE_SCHED_YIELD)
+#if defined(PROJECT9)
+            /* give X events a turn before reading another terminal fragment */
+            break;
+#elif defined(HAVE_SCHED_YIELD)
 	    /*
 	     * If we've read a full (small/fragment) buffer, let the operating
 	     * system have a turn, and we'll resume reading until we've either

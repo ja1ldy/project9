@@ -19,6 +19,8 @@ assert img[512:512+len(k)] == k and not any(img[512+len(k):512+1024*512])
 assert len(k) <= 1024*512
 syms = {s[2]:int(s[0],16) for l in subprocess.check_output([os.environ.get('NM', 'nm'),b/'kernel.elf'],text=True).splitlines() if len(s:=l.split())==3}
 assert syms['boot16_start'] == 0x10000
+for s in ('video_pm16','video_real','enter_protected','vbe_setup'):
+    assert 0 <= syms[s]-syms['boot16_start'] < 65536, 'bios transition exceeds real mode segment'
 assert syms['__text_end'] % 4096 == syms['__data_start'] % 4096 == 0
 assert syms['__load_end'] <= 0x90000
 assert syms['__bss_start'] == 0x100000 and syms['__bss_end'] <= 0x1ff000

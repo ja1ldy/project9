@@ -18,10 +18,32 @@ larger user virtual address spaces, dynamic page tables and elf loading; fpu/sim
 
 ## gm45 panel support
 
-the bios loader identifies intel gm45 at pci 00:02.0 and prefers the 1366x768 firmware mode when available. normal boot retains the existing vbe mode selection. boot -t bypasses graphics.
+boot begins with the bios 80x25 vga text console. after early cpu and memory logs, the bootstrap returns to firmware before permanent interrupt and memory setup, selects a 1024x768 linear mode, and resumes the kernel. boot messages are replayed on the selected console without duplicating serial output. if no usable framebuffer exists, bios text mode is restored. boot -t bypasses the firmware transition and boot -v forces vbe.
 
-boot -g enables the experimental gm45 register level backend. it requires a working 32 bit linear firmware framebuffer and an already active 1366x768 lvds timing. the driver checks the active pipe and plane, reads the existing gtt mappings, validates contiguous stolen graphics backing outside usable ram, and refuses unsupported scanout configurations. it does not allocate or rewrite gtt entries. it preserves firmware clocks, lvds power and backlight settings. the source size and stride are changed and panel fitting is disabled after the plane is disabled. the new framebuffer is attached only after a frame boundary and register checks. a failed attempt restores the original register values and falls back to vbe.
+normal boot attempts the gm45 register level backend automatically. it uses a working 32 bit linear firmware framebuffer as a seed for the already active 1366x768 lvds timing. the driver validates active pipe and plane, gtt mappings and contiguous stolen memory outside usable ram. it does not rewrite gtt entries or program new clocks. after verified takeover the native framebuffer becomes the console. a failed attempt restores the original registers and falls back to the 1024x768 seed.
 
-this is not a complete independent modesetting driver. firmware must already configure the native panel timing and enough contiguous graphics memory. there is no edid or vbt parsing, new pll programming, panel power sequencing, gtt allocator, acceleration or external output setup. register restoration is best effort if hardware stops responding. use normal boot if the display is blank and boot -t if the firmware framebuffer is unusable. dmesg reports the timing and the reason for fallback.
+this is not a complete independent modesetting driver. firmware must already configure the native panel timing and enough contiguous graphics memory. there is no edid or vbt parsing, new pll programming, panel power sequencing, gtt allocator, acceleration or external output setup. register restoration is best effort if hardware stops responding. use boot -v to bypass native graphics and boot -t if the firmware framebuffer is unusable. dmesg reports the timing and the reason for fallback.
 
 make check-gm45 tests mocked register access, successful takeover, rejection and rollback on the host. the native backend requires physical gm45 testing. register definitions were checked against intel g45 display documentation and public i915 register definitions; no linux driver implementation was imported.
+
+## boot console
+
+the kernel uses white text on blue vga through cpu memory acpi and pci discovery
+
+legacy firmware video initialization still precedes permanent mappings interrupts and smp
+
+boot log lines have no elapsed time prefix and the user console returns to the normal palette
+
+forced text mode uses a full height hardware cursor
+
+## terminal emulation
+
+text and framebuffer consoles share a vt100 compatible escape parser with ansi color and character editing extensions
+
+supported features include cursor positioning save restore margins origin mode reverse index insert delete line and character operations custom tabs dec line drawing application cursor and keypad modes and device status replies
+
+boot messages use blue character cells with black unused cells
+
+this is not a complete vt100 hardware implementation blink double height double width and printer modes are not supported
+
+make check-vt100 exercises the shared parser and framebuffer rendering

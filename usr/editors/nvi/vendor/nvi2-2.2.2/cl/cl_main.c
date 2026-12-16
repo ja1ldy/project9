@@ -106,7 +106,9 @@ main(int argc, char *argv[])
 	OG_VAL(gp, GO_COLUMNS) = OG_D_VAL(gp, GO_COLUMNS) = cols;
 
 	/* Ex wants stdout to be buffered. */
+#ifndef __project9__
 	(void)setvbuf(stdout, NULL, _IOFBF, 0);
+#endif
 
 	/* Start catching signals. */
 	if (sig_init(gp, NULL))

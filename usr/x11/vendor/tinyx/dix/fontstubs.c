@@ -17,8 +17,16 @@
 
 #include "dixfont.h"
 
+#define FONT_CACHE_SLOTS 64
+#define FONT_CACHE_NAME 256
+struct fontCacheEntry {
+    FontPtr font;
+    int length;
+    char name[FONT_CACHE_NAME];
+};
 struct _FontPatternCache {
-    int unused;
+    unsigned next;
+    struct fontCacheEntry entry[FONT_CACHE_SLOTS];
 };
 
 int glyphCachingMode = CACHING_OFF;
@@ -119,34 +127,56 @@ FreeFontPatternCache(FontPatternCachePtr cache)
 void
 EmptyFontPatternCache(FontPatternCachePtr cache)
 {
-    (void) cache;
+    if (cache)
+        memset(cache, 0, sizeof(*cache));
 }
 
 void
 CacheFontPattern(FontPatternCachePtr cache, const char *pattern, int patlen,
                  FontPtr font)
 {
-    (void) cache;
-    (void) pattern;
-    (void) patlen;
-    (void) font;
+    unsigned i;
+    if (!cache || !font || !font->info.cachable || patlen <= 0 ||
+        patlen > FONT_CACHE_NAME)
+        return;
+    for (i = 0; i < FONT_CACHE_SLOTS; ++i)
+        if (cache->entry[i].length == patlen &&
+            !memcmp(cache->entry[i].name, pattern, patlen))
+            break;
+    if (i == FONT_CACHE_SLOTS) {
+        i = cache->next;
+        cache->next = (i + 1) % FONT_CACHE_SLOTS;
+    }
+    cache->entry[i].font = font;
+    cache->entry[i].length = patlen;
+    memcpy(cache->entry[i].name, pattern, patlen);
 }
 
 FontPtr
 FindCachedFontPattern(FontPatternCachePtr cache, const char *pattern,
                       int patlen)
 {
-    (void) cache;
-    (void) pattern;
-    (void) patlen;
+    unsigned i;
+    if (!cache || patlen <= 0 || patlen > FONT_CACHE_NAME)
+        return NULL;
+    for (i = 0; i < FONT_CACHE_SLOTS; ++i)
+        if (cache->entry[i].length == patlen &&
+            !memcmp(cache->entry[i].name, pattern, patlen))
+            return cache->entry[i].font;
     return NULL;
 }
 
 void
 RemoveCachedFontPattern(FontPatternCachePtr cache, FontPtr font)
 {
-    (void) cache;
-    (void) font;
+    unsigned i;
+    if (!cache)
+        return;
+    for (i = 0; i < FONT_CACHE_SLOTS; ++i)
+        if (cache->entry[i].font == font) {
+            cache->entry[i].font = NULL;
+            cache->entry[i].length = 0;
+        }
 }
 
 void

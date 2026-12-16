@@ -4,6 +4,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import tarfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from mkfastroot import prepare_image
@@ -35,4 +36,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert b'ffs2\n' in data and b'bin/ksh' in data and b'my.domain\n' in data
     assert (out / 'boot.bin').read_bytes() == boot.read_bytes()
     assert (out / 'kernel.bin').read_bytes() == kernel.read_bytes()
+    with tarfile.open(out / 'rootfs.tgz') as tar:
+        assert tar.extractfile('.p9-installed').read() == b'ffs2\n'
+        assert tar.extractfile('etc/hostname').read() == b'my.domain\n'
+        assert tar.getmember('bin/sh').issym()
 print('fast root: host staging ffs2 checker compressed image and boot files passed')

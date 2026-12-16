@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 #define SET_LIMIT (256ull*1024*1024)
-struct stream {z_stream z;int fd,eof;uint64_t total,limit;uint8_t input[4096];};
+struct stream {z_stream z;int fd,eof;uint64_t total,limit;uint8_t input[32768];};
 struct dir_mode {char path[256];unsigned mode;struct dir_mode *next;};
 static voidpf zalloc_mem(voidpf opaque,uInt n,uInt size){(void)opaque;return calloc(n,size);}
 static void zfree_mem(voidpf opaque,voidpf p){(void)opaque;free(p);}
@@ -50,12 +50,17 @@ static int destination(const char *root,const char *name,char *path){size_t r=st
     return 1;
 }
 static int write_all(int fd,const void *p,size_t n){const uint8_t *b=p;while(n){ssize_t w=write(fd,b,n);if(w<=0||(size_t)w>n)return 0;b+=w;n-=w;}return 1;}
-static int regular(struct stream *s,const char *path,uint64_t size,unsigned mode){
-    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL,0600);if(fd<0)return 0;uint8_t buf[8192];int ok=1;
+static int regular(struct stream *s,const char *path,uint64_t size,unsigned mode,int install){
+    unsigned initial=install&&(mode&0200)?mode:0600;
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL,initial);if(fd<0)return 0;static uint8_t buf[32768];int ok=1;
     while(size){unsigned n=size>sizeof(buf)?sizeof(buf):(unsigned)size;if(!exact(s,buf,n)||!write_all(fd,buf,n)){ok=0;break;}size-=n;}
-    if(ok&&fsync(fd)<0)ok=0;
+    if(install){
+        struct stat st;
+        if(ok&&(fstat(fd,&st)<0||((st.st_mode&0777)!=mode&&fchmod(fd,mode)<0)))ok=0;
+        // native ffs transactions already flush and unmount flushes the volume
+    }else if(ok&&fsync(fd)<0)ok=0;
     if(close(fd)<0)ok=0;
-    if(ok&&chmod(path,mode)<0)ok=0;
+    if(!install&&ok&&chmod(path,mode)<0)ok=0;
     if(!ok)unlink(path);
     return ok;
 }
@@ -66,7 +71,7 @@ static int link_safe(const char *name,const char *target){
     for(const char *p=target;*p;){const char *a=p;unsigned n=0;while(*p&&*p!='/'){++p;++n;}if(n==2&&a[0]=='.'&&a[1]=='.'){if(!depth)return 0;--depth;}else if(n&&!(n==1&&a[0]=='.'))++depth;if(*p)++p;}
     return 1;
 }
-int extract_set(const char *archive,const char *root){
+static int extract(const char *archive,const char *root,int install){
     struct stat st;if(lstat(root,&st)<0||!S_ISDIR(st.st_mode))return 0;
     struct stream *s=calloc(1,sizeof(*s));if(!s)return 0;
     s->limit=SET_LIMIT;s->fd=open(archive,O_RDONLY);if(s->fd<0){free(s);return 0;}
@@ -89,15 +94,18 @@ int extract_set(const char *archive,const char *root){
         }else if(type=='2'){
             char link[101];unsigned n=field(h+157,100);memcpy(link,h+157,n);link[n]=0;
             if(size||!link_safe(name,link)||symlink(link,path)<0)break;
-        }else if(type=='0'||!type){if(mode>0777||!regular(s,path,size,(unsigned)mode))break;}
+        }else if(type=='0'||!type){if(mode>0777||!regular(s,path,size,(unsigned)mode,install))break;}
         else break;
         unsigned pad=(unsigned)((512-size%512)%512);if(pad&&!exact(s,h,pad))break;
     }
  out:
-    while(dirs){struct dir_mode *d=dirs;dirs=d->next;if(ok&&chmod(d->path,d->mode)<0)ok=0;free(d);}
+    while(dirs){struct dir_mode *d=dirs;dirs=d->next;if(ok){struct stat st;if(!install||lstat(d->path,&st)<0||(st.st_mode&07777)!=d->mode){if(chmod(d->path,d->mode)<0)ok=0;}}free(d);}
     if(init)inflateEnd(&s->z);
     close(s->fd);free(s);return ok;
 }
+
+int extract_set(const char *archive,const char *root){return extract(archive,root,0);}
+int extract_install_set(const char *archive,const char *root){return extract(archive,root,1);}
 
 int stream_image(const char *path,uint64_t size,int (*consume)(void *,uint64_t,const uint8_t *,size_t),void *arg){
     if(!size || size>UINT64_C(1073741824) || size%65536 || !consume)return 0;

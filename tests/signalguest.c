@@ -39,12 +39,22 @@ int shell_main(void){
     int m,s,ready[2];CHECK(openpty(&m,&s,0,0,0)==0 && pipe(ready)==0);
     p=fork();CHECK(p>=0);if(!p){close(m);close(ready[0]);if(setsid()!=getpid()||ioctl(s,TIOCSCTTY,0)<0||tcgetpgrp(s)!=getpid()||tcsetpgrp(s,getpid())<0)_exit(3);
         int ctty=open("/dev/tty",O_RDWR);if(ctty<0||tcgetpgrp(ctty)!=getpid()||close(ctty)<0)_exit(8);
-        struct termios t;if(tcgetattr(s,&t)<0)_exit(4);t.c_lflag|=ISIG;if(tcsetattr(s,TCSANOW,&t)<0)_exit(5);
+        struct termios t;if(tcgetattr(s,&t)<0)_exit(4);if(!(t.c_lflag&ISIG)||t.c_cc[VINTR]!=3||t.c_cc[VSUSP]!=26)_exit(5);
         if(signal(SIGWINCH,win_handler)==SIG_ERR||signal(SIGINT,handler)==SIG_ERR)_exit(6);
         seen=0;if(write(ready[1],"r",1)!=1)_exit(7);
         while(win!=SIGWINCH||seen!=SIGINT)sched_yield();
         _exit(0);}
     close(s);close(ready[1]);char b;CHECK(read(ready[0],&b,1)==1&&b=='r');close(ready[0]);struct winsize w={30,90,0,0};CHECK(ioctl(m,TIOCSWINSZ,&w)==0&&write(m,"\003",1)==1);
     CHECK(waitpid(p,&st,0)==p && st==0 && close(m)==0);
+    CHECK(openpty(&m,&s,0,0,0)==0 && pipe(ready)==0);
+    p=fork();CHECK(p>=0);if(!p){close(m);close(ready[0]);if(setsid()!=getpid()||ioctl(s,TIOCSCTTY,0)<0)_exit(9);
+        if(write(ready[1],"r",1)!=1)_exit(10);
+        for(;;)sched_yield();}
+    close(s);close(ready[1]);CHECK(read(ready[0],&b,1)==1);close(ready[0]);
+    CHECK(write(m,"\032",1)==1 && waitpid(p,&st,WUNTRACED)==p && WIFSTOPPED(st) && WSTOPSIG(st)==SIGTSTP);
+    CHECK(kill(p,SIGCONT)==0 && waitpid(p,&st,WCONTINUED)==p && WIFCONTINUED(st));
+    CHECK(write(m,"\003",1)==1 && waitpid(p,&st,0)==p && WIFSIGNALED(st) && WTERMSIG(st)==SIGINT);close(m);
+    p=fork();CHECK(p>=0);if(!p){int f[2];if(pipe(f)<0||close(f[0])<0)_exit(11);signal(SIGPIPE,SIG_DFL);write(f[1],"x",1);_exit(12);}
+    CHECK(waitpid(p,&st,0)==p && WIFSIGNALED(st) && WTERMSIG(st)==SIGPIPE);
     puts("signalguest: handlers masks child events stop continue PTY foreground and signals PASS");return 0;
 }

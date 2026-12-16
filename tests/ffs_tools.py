@@ -21,6 +21,9 @@ with tempfile.TemporaryDirectory() as tmp:
         args = ['-O', '1'] if fmt == 1 else []
         assert f'ffs{fmt}:' in run('newfs', *args, '-y', path)
         assert f'ffs{fmt}:' in run('fsck_ffs', '-n', path)
+        if fmt == 2:
+            assert 'full check deferred' in run('newfs', '-I', '-y', path)
+            assert f'ffs{fmt}:' in run('fsck_ffs', '-n', path)
         sb = 8192 if fmt == 1 else 65536
         with path.open('r+b') as f:
             f.seek(sb + 1372)

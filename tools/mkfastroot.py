@@ -9,7 +9,7 @@ import stat
 import struct
 import subprocess
 import tempfile
-from mksets import prepare_tree
+from mksets import prepare_tree, archive
 
 
 def mtree_name(name):
@@ -55,7 +55,9 @@ def prepare_image(source, kernel, raw_kernel, boot, fonts, output, fsck, mib):
         (temp / 'rootfs.size').write_bytes(struct.pack('<Q', mib*1048576))
         shutil.copyfile(boot, temp / 'boot.bin')
         shutil.copyfile(raw_kernel, temp / 'kernel.bin')
-        for name in ('rootfs.img.gz', 'rootfs.size', 'boot.bin', 'kernel.bin'):
+        # a full capacity install formats the target then extracts this same tree
+        archive(root, [p.relative_to(root).as_posix() for p in root.rglob('*')], temp / 'rootfs.tgz')
+        for name in ('rootfs.img.gz', 'rootfs.size', 'boot.bin', 'kernel.bin', 'rootfs.tgz'):
             (temp / name).replace(output / name)
         print(f'fast root: {mib} MiB, {(output / "rootfs.img.gz").stat().st_size} compressed bytes')
 

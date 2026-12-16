@@ -73,12 +73,14 @@ void storage_probe(struct pmm *p,unsigned mode,unsigned flags) {
     for(unsigned i=0;i<6;++i)devfs_register_disk(i,dev[i]);
     if(mode==P9_RD_MODE) {
         struct volume v={&ramdisk,P9_RD_ROOT_OFFSET/512,(P9_RD_BYTES-P9_RD_ROOT_OFFSET)/512};
+        klog("rd0: mounting installer filesystem");
         if(!ufs_mount(&rootfs,&v)){klog("rd0: invalid ramdisk root");halt();}
         ram_active=1;
         klog("rd0: 48 MiB BIOS-loaded installation image");
         klog("root on rd0 (read-only)");
         klog("root file system type: %s",rootfs.type==FS_UFS2?"ufs2":"ufs1");return;
     }
+    klog("root: searching disk filesystems");
     /* prefer either ffs format over ext2 and prefer the nonboot disk */
     for(unsigned type=FS_UFS1;type<=FS_EXT2;++type) for(int i=(int)count-1;i>=0;--i) {
         if(!dev[i])continue;
@@ -102,11 +104,12 @@ void storage_probe(struct pmm *p,unsigned mode,unsigned flags) {
             if(!rootfs.allocation)rootfs.metadata=rootfs.writable=0;
             klog("%s: allocation %s",rootfs.type==FS_UFS2?"ufs2":"ufs1",rootfs.allocation?"experiment enabled":"validation failed; read-only");
         }
-        /* installed roots require an explicit hardware write opt in */
-        if(p9_installed_root_write(mode,flags,power_is_qemu()) && (rootfs.type==FS_UFS1||rootfs.type==FS_UFS2) && rootfs.vol.dev->write && rootfs.vol.dev->flush && fs_lookup(&rootfs,"/.p9-installed",&marker) && marker.size==5 && fs_read(&rootfs,&marker,0,magic,5) && magic[0]=='f' && magic[1]=='f' && magic[2]=='s' && magic[3]=='2' && magic[4]=='\n') {
+        /* only a marked clean installed ffs2 root may become writable */
+        if(p9_installed_root_write(mode) && rootfs.type==FS_UFS2 && rootfs.vol.dev->write && rootfs.vol.dev->flush && fs_lookup(&rootfs,"/.p9-installed",&marker) && marker.size==5 && fs_read(&rootfs,&marker,0,magic,5) && magic[0]=='f' && magic[1]=='f' && magic[2]=='s' && magic[3]=='2' && magic[4]=='\n') {
+            klog("root: validating ffs2 allocation (%u cylinder groups)",rootfs.groups);
             rootfs.metadata=rootfs.writable=1;
-            if(ufs_alloc_ready(&rootfs))rootfs.allocation=rootfs.full_paths=1;
-            else rootfs.metadata=rootfs.writable=0;
+            if(ufs_alloc_ready(&rootfs)){rootfs.allocation=rootfs.full_paths=1;klog("root: allocation validation passed");}
+            else {rootfs.metadata=rootfs.writable=0;klog("root: allocation validation failed; read-only");}
         }
         if(rootfs.type==FS_UFS2 && !rootfs.allocation)rootfs.writable=rootfs.metadata=0;
         if(mode==1)rootfs.writable=rootfs.metadata=rootfs.allocation=rootfs.full_paths=0;

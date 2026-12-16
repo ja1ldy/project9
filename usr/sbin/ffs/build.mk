@@ -40,10 +40,14 @@ $(BUILD)/ffs-host/setextract: usr/sbin/ffs/extract.c usr/sbin/ffs/setextract.c u
 	$(HOSTCC) -D_POSIX_C_SOURCE=200809L -DZ_SOLO -std=c11 -O2 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
 $(BUILD)/ffs-roundtrip: tests/ffs_roundtrip.c usr/sbin/ffs/format.c usr/sbin/ffs/check.c $(STORAGE_SRC) include/ffs_tools.h include/storage.h
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude $(filter %.c,$^) -o $@
-check-ffs-tools: $(BUILD)/ffs-roundtrip $(BUILD)/ffs-host/setextract
+$(BUILD)/ffs-host/install-extract-test: tests/install_extract.c usr/sbin/ffs/extract.c usr/sbin/ffs/extract.h $(FFS_ZSRC) $(wildcard $(FFS_ZLIB)/*.h)
+	@mkdir -p $(@D)
+	$(HOSTCC) -D_POSIX_C_SOURCE=200809L -DZ_SOLO -std=c11 -O2 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
+check-ffs-tools: $(BUILD)/ffs-roundtrip $(BUILD)/ffs-host/setextract $(BUILD)/ffs-host/install-extract-test
 	$(PYTHON) tests/ffs_tools.py $(BUILD)/ffs-host
 	$(BUILD)/ffs-roundtrip
 	$(PYTHON) tests/setextract.py $(BUILD)/ffs-host/setextract
+	$(PYTHON) tests/setextract.py $(BUILD)/ffs-host/install-extract-test
 .PHONY: stage-ffs-license
 stage-ffs-license:
 	mkdir -p $(BUILD)/root/usr/share/doc
@@ -80,3 +84,16 @@ $(BUILD)/install-hostname-test: tests/install_hostname.c usr/sbin/ffs/install_ho
 check-install-hostname: $(BUILD)/install-hostname-test
 	$(BUILD)/install-hostname-test
 check: check-install-hostname
+
+.PHONY: check-ffs-large
+check-ffs-large: $(BUILD)/ffs-host/newfs $(BUILD)/ffs-host/fsck_ffs $(BUILD)/storage-test
+	$(PYTHON) tests/ffs_large.py $(BUILD)/ffs-host $(BUILD)/storage-test
+
+$(BUILD)/root/sbin/install: $(BUILD)/ffs-tool/usr/sbin/ffs/format.o
+$(BUILD)/ffs-tool/usr/sbin/ffs/install.o: usr/sbin/ffs/install_gpt.h
+.PHONY: check-install-gpt
+$(BUILD)/install-gpt-test: tests/install_gpt.c usr/sbin/ffs/install_gpt.h drivers/block/block.c drivers/block/partition.c include/storage.h
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude $(filter %.c,$^) -o $@
+check-install-gpt: $(BUILD)/install-gpt-test
+	$(BUILD)/install-gpt-test
+check: check-install-gpt

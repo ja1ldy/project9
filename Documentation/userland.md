@@ -71,3 +71,25 @@ other acpi power models and dynamic aml methods are not implemented
 halt stops the processor and shutdown supports immediate shutdown only
 
 use disposable qemu images
+
+## rc
+
+installed normal boot runs `/bin/ksh /etc/rc start` before the shell
+
+set `rc_services` in `/etc/rc.conf` or `/etc/rc.conf.local` to list services in startup order
+
+service scripts in `/etc/rc.d` receive start stop restart or status
+
+shutdown runs stop in reverse order and cancels the power operation on failure
+
+`rcctl` invokes individual services
+
+this is a minimal rc system without a service supervisor or logging daemon
+
+## additional utilities
+
+yes head wc tee basename dirname printenv and sleep are native commands
+
+head supports line and byte counts wc supports line word and byte counts tee supports append
+
+cp copies regular files without the old 1024 byte size restriction but still requires a new destination

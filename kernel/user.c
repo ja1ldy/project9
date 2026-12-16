@@ -280,12 +280,12 @@ static struct ttyline *tty_for(unsigned id){
 static void socket_put(struct local_socket *s,uint8_t c){s->data[(s->head+s->count++)%SOCK_CAP]=c;}
 static void console_feed(void){
     if(console_pending<0)console_pending=console_trygetchar();
-    if(console_pending>=0){if(tty_signal(&console_tty,(uint8_t)console_pending)){console_pending=-1;return;}uint8_t e[TTY_ECHO_MAX];unsigned n;if(tty_input(&console_tty,(uint8_t)console_pending,e,&n)){console_pending=-1;console_write((const char *)e,n);}}
+    if(console_pending>=0){if(tty_signal(&console_tty,(uint8_t)console_pending)){if(console_tty.attr.c_lflag&ECHO){char e[]={'^',(char)(console_pending+'@'),'\r','\n'};console_write(e,sizeof(e));}console_pending=-1;return;}uint8_t e[TTY_ECHO_MAX];unsigned n;if(tty_input(&console_tty,(uint8_t)console_pending,e,&n)){console_pending=-1;console_write((const char *)e,n);}}
 }
 /* PTY master injects input; slave writes terminal output. */
 static unsigned pty_write(struct local_socket *s,struct local_socket *to,const uint8_t *b,unsigned count){
     unsigned i=0;for(;i<count;++i){uint8_t c=b[i];
-        if(s->tty_role==1){if(tty_signal(&to->tty,c))continue;uint8_t e[TTY_ECHO_MAX];unsigned n;if((to->tty.attr.c_lflag&ECHO)&&SOCK_CAP-s->count<TTY_ECHO_MAX)break;
+        if(s->tty_role==1){if(tty_signal(&to->tty,c)){s->head=s->count=0;if(to->tty.attr.c_lflag&ECHO){socket_put(s,'^');socket_put(s,(uint8_t)(c+'@'));socket_put(s,'\r');socket_put(s,'\n');}continue;}uint8_t e[TTY_ECHO_MAX];unsigned n;if((to->tty.attr.c_lflag&ECHO)&&SOCK_CAP-s->count<TTY_ECHO_MAX)break;
             if(!tty_input(&to->tty,c,e,&n))break;
             for(unsigned j=0;j<n;++j)socket_put(s,e[j]);}
         else {unsigned cr=c=='\n' && (s->tty.attr.c_oflag&(OPOST|ONLCR))==(OPOST|ONLCR);if(SOCK_CAP-to->count<1+cr)break;if(cr)socket_put(to,'\r');socket_put(to,c);}
@@ -724,6 +724,13 @@ int user_syscall(struct syscall_frame *f) {
         struct ufs_space a;if(!ufs_audit(&rootfs,&a)){f->rax=(uint64_t)-5;break;}
         *(struct p9_fsinfo *)(uintptr_t)f->rdi=(struct p9_fsinfo){a.free_blocks,a.free_frags,a.free_inodes,a.first_block,a.first_inode,rootfs.type};f->rax=0;break;
     }
+    case P9_SYS_FCHMOD: {
+        unsigned id=descriptor(f->rdi);
+        if(id<4||id>=PIPE_BASE||!files[id-4].fs){f->rax=(uint64_t)-9;break;}
+        struct filesystem *owner=files[id-4].fs;
+        if(!owner->metadata||!owner->allocation||!owner->full_paths){f->rax=(uint64_t)-30;break;}
+        f->rax=f->rsi<=01777&&ufs_fchmod_tree(owner,files[id-4].node.ino,(unsigned)f->rsi)?0:(uint64_t)-22;break;
+    }
     case P9_SYS_CHMOD: case P9_SYS_RENAME: {
         char raw[256],path[256],to[256];
         if(!copystr(f->rdi,raw,sizeof(raw)) || !path_join(raw,path)){f->rax=(uint64_t)-22;break;}
@@ -772,14 +779,16 @@ int user_syscall(struct syscall_frame *f) {
         unsigned id=descriptor(f->rdi);uint64_t requested=f->rdx;
         if(!id || (!is_socket(id) && id!=2 && id!=3 && !(id>=4 && id<PIPE_BASE && files[id-4].access!=0) && !(id>=DEV_BASE && id<SOCK_BASE && dev_mode(id)!=0) && !(id>=PIPE_BASE && id<DEV_BASE && (id-PIPE_BASE)%2))){f->rax=(uint64_t)-9;break;}
         int raw=id>=4 && id<PIPE_BASE && files[id-4].disk.dev;
-        if(requested>(raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP))requested=raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP;
-        int bulk=raw || (id>=4 && id<PIPE_BASE && files[id-4].fs && files[id-4].fs->allocation && files[id-4].tmp);
+        int allocated=id>=4&&id<PIPE_BASE&&files[id-4].fs&&files[id-4].fs->allocation&&files[id-4].tmp;
+        unsigned limit=raw?BLOCK_BULK_SECTORS*512u:allocated&&files[id-4].fs->type==FS_UFS2?32768u:SOCK_CAP;
+        if(requested>limit)requested=limit;
+        int bulk=raw||allocated;
         if(!bulk && (!is_socket(id)||sockets[id-SOCK_BASE].tty_role)&&requested>1024)requested=1024;
         if(!user_access(f->rsi,requested,0)){f->rax=(uint64_t)-14;break;}
         if(!requested){f->rax=0;break;}
         if(is_socket(id)){socket_gc();struct local_socket *s=&sockets[id-SOCK_BASE];if(s->state!=SOCK_CONNECTED){f->rax=(uint64_t)-107;break;}if(!s->peer){f->rax=(uint64_t)-32;break;}
             struct local_socket *to=&sockets[s->peer-SOCK_BASE];
-            if(s->tty_role){unsigned n=pty_write(s,to,(const uint8_t *)(uintptr_t)f->rsi,(unsigned)requested);if(n){f->rax=n;break;}if(s->nonblock){f->rax=(uint64_t)-11;break;}return defer(f,1);}
+            if(s->tty_role){unsigned n=pty_write(s,to,(const uint8_t *)(uintptr_t)f->rsi,(unsigned)requested);if(n){f->rax=n;if(s->tty_role==2 && to->count>=SOCK_CAP/2)return defer(f,0);break;}if(s->nonblock){f->rax=(uint64_t)-11;break;}return defer(f,1);}
             unsigned n=SOCK_CAP-to->count;if(!n){if(s->nonblock){f->rax=(uint64_t)-11;break;}return defer(f,1);}if(n>requested)n=(unsigned)requested;
             unsigned off=(to->head+to->count)%SOCK_CAP,first=SOCK_CAP-off;if(first>n)first=n;
             const uint8_t *src=(const void *)(uintptr_t)f->rsi;copy_page(to->data+off,src,first);if(first<n)copy_page(to->data,src+first,n-first);
@@ -804,7 +813,7 @@ int user_syscall(struct syscall_frame *f) {
             of->offset+=requested;f->rax=requested;break;
         }
         if(id>=PIPE_BASE && id<DEV_BASE){
-            if(!busy(id-1)){f->rax=(uint64_t)-32;break;}
+            if(!busy(id-1)){f->rax=(uint64_t)-32;if(scheduling){queue_signal(&procs[current_slot],SIGPIPE);return defer(f,0);}break;}
             struct pipebuf *b=&pipes[(id-PIPE_BASE)/2];unsigned n=sizeof(b->data)-b->count;
             if(!n || (requested<=sizeof(b->data) && n<requested))return defer(f,1);
             if(n>requested)n=(unsigned)requested;
@@ -922,8 +931,10 @@ int user_syscall(struct syscall_frame *f) {
         if(!descriptor(f->rdi) || (descriptor(f->rdi)>1 && descriptor(f->rdi)<4) || (descriptor(f->rdi)>=PIPE_BASE && descriptor(f->rdi)<DEV_BASE && (descriptor(f->rdi)-PIPE_BASE)%2)) {f->rax=(uint64_t)-9;break;}
         unsigned id=descriptor(f->rdi);uint64_t requested=f->rdx;
         int raw=id>=4 && id<PIPE_BASE && files[id-4].disk.dev;
-        if(requested>(raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP))requested=raw?BLOCK_BULK_SECTORS*512u:SOCK_CAP;
-        if(!raw && (!is_socket(id)||sockets[id-SOCK_BASE].tty_role)&&requested>1024)requested=1024;
+        int regular=id>=4&&id<PIPE_BASE&&files[id-4].fs&&(files[id-4].node.mode&FS_TYPE)==FS_REG;
+        unsigned limit=raw?BLOCK_BULK_SECTORS*512u:regular?32768u:SOCK_CAP;
+        if(requested>limit)requested=limit;
+        if(!raw&&!regular&&(!is_socket(id)||sockets[id-SOCK_BASE].tty_role)&&requested>1024)requested=1024;
         if(!user_access(f->rsi,requested,PTE_W)) {f->rax=(uint64_t)-14;break;}
         if(!requested) {f->rax=0;break;}
         if(is_socket(id)){socket_gc();struct local_socket *s=&sockets[id-SOCK_BASE];if(s->state!=SOCK_CONNECTED){f->rax=(uint64_t)-107;break;}

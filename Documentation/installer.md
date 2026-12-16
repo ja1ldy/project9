@@ -22,8 +22,8 @@ sectors 1–1024. The entry now presents `>> Project9/amd64 BOOT [0.1]` and
 media default to `/p9`; installer media default to `/p9.rd`. `-s` requests
 a single-user shell on a detected disk root; `-t` uses the VGA text console.
 GM45 is probed automatically with VBE fallback. `-g` is retained as an alias.
-`-v` forces the firmware framebuffer. `-w` opts in to experimental installed
-root writes on physical hardware after the clean allocation audit. `-s`
+`-v` forces the firmware framebuffer. normal boot enables experimental writes on marked installed FFS2 roots
+after the clean allocation audit. `-w` remains a compatibility alias. `-s`
 forces a read-only root.
 No `/etc/boot.conf`, arbitrary filename loading, gzip loading, or serial boot
 monitor commands yet. Kernel serial logs and serial input remain supported.
@@ -78,8 +78,8 @@ Host tests validate the disk format, allocator, archive extractor, streaming
 image validation, block batching and BIOS image layout separately. The
 new IDE and USB smoke tests are intended to validate the installed system
 and offline checker against disposable images; they require QEMU and makefs.
-Physical installed roots remain read-only unless booted with `boot -w`.
-The opt-in is not persisted across reboots. Keep backups and use `boot -s`
+Marked installed roots now request writable FFS2 by default on normal boot.
+The clean allocation audit must still succeed or the root remains read-only. Keep backups and use `boot -s`
 for recovery. The current filesystem transactions do not guarantee recovery
 from sudden power loss.
 
@@ -88,3 +88,43 @@ hostname is written and verified using the audited FFS2 mount before the boot
 sector is activated. The default uses the unmodified prebuilt image.
 The installer still has a single root account and no password authentication.
 Do not use this build as a multiuser or security boundary.
+
+## experimental full install
+
+choose `F` at the ram installer menu or run `/sbin/install -F`
+
+this erases the selected disk after confirmation and formats the largest aligned ffs2 partition allowed by the disk geometry
+
+the first 16 mib is reserved for boot code and kernel storage
+
+mbr is used through 2 tib and gpt above that boundary with primary and backup metadata
+
+gpt requires working entropy and legacy bios boot with extended disk reads
+
+the full install path extracts the base archive and checks the filesystem before activating boot code
+
+this path is experimental and is not the four second prebuilt image installer
+
+## full install performance
+
+ffs2 formatting writes each cylinder group backup and initial inode table in one contiguous transfer and reports progress
+
+full installation defers the empty filesystem offline check until after extraction and hostname configuration
+
+writable mount allocation validation and the final offline ownership check remain mandatory before boot activation
+
+archive files are written in 32 kib transactions with contiguous sector batching and existing dirty marker flush and rollback ordering
+
+standalone newfs still checks by default the explicit internal install flag -I defers that check
+
+rotational disks still require metadata writes across the entire filesystem and installation speed depends on seek latency
+
+rollback snapshots for contiguous sectors are read together before staging changes
+
+regular file reads accept up to 32 kib and the archive input buffer uses the same size
+
+the full installer creates files with their final writable mode where possible and avoids redundant chmod and per file fsync calls
+
+all ffs allocation transactions retain their dirty marker and flush ordering and the target is flushed on unmount before the offline check
+
+standalone setextract retains its per file fsync behavior

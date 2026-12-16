@@ -17,6 +17,6 @@ $(NVI_OUT)/generated/.ready: $(NVI)/generate.py $(NVI_EDITOR_SRC)
 	touch $@
 $(NVI_OUT)/editor/%.o: $(NVISRC)/%.c $(NVI_OUT)/generated/.ready
 	@mkdir -p $(@D)
-	$(CC) $(NVI_FLAGS) -I$(NVI)/compat/editor -I$(NVI_OUT)/generated -I$(OBC) -Iusr/curses/compat -include $(NVI)/compat/editor/editor-port.h -Wno-pointer-sign -c $< -o $@
+	$(CC) -I$(OBC) $(NVI_FLAGS) -I$(NVI)/compat/editor -I$(NVI_OUT)/generated -I$(OBC) -Iusr/curses/compat -include $(NVI)/compat/editor/editor-port.h -Wno-pointer-sign -c $< -o $@
 .PHONY: native-nvi-objects
 native-nvi-objects: $(NVI_DB_OBJ) $(NVI_EDITOR_OBJ)

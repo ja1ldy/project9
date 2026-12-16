@@ -27,6 +27,8 @@ unsigned bsd_partitions(const struct volume *,struct volume *,unsigned);
 #define FS_UFS1 1u
 #define FS_EXT2 2u
 #define FS_UFS2 3u
+#define UFS_WRITE_MAX_FRAGS UINT64_C(1048576)
+#define UFS_WRITE_MAX_INODES UINT64_C(1048576)
 #define FS_REG 0100000u
 #define FS_DIR 0040000u
 #define FS_LNK 0120000u
@@ -47,6 +49,7 @@ int ufs_alloc_path(const char *);
 int ufs_write_path(const struct filesystem *,const char *);
 int ufs_create(struct filesystem *,const char *,unsigned,struct fsnode *);
 int ufs_chmod_tree(struct filesystem *,const char *,unsigned);
+int ufs_fchmod_tree(struct filesystem *,uint32_t,unsigned);
 int ufs_mkdir_tree(struct filesystem *,const char *,unsigned);
 int ufs_symlink_tree(struct filesystem *,const char *,const char *);
 int ufs_remove_tree(struct filesystem *,const char *,int);

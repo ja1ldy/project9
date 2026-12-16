@@ -21,6 +21,7 @@ int vm_map(uint64_t va,uint64_t pa,unsigned flags) {
 int vm_unmap(uint64_t va) {assert(mapped && va==VM_BASE+0x1000000+(uint64_t)(mapped-1)*PAGE_SIZE);--mapped;return 1;}
 static void word(uint8_t *p,unsigned v){p[0]=v;p[1]=v>>8;}
 static unsigned pixel(unsigned x,unsigned y){return fb_test_pixels[y*PITCH+x*3];}
+static void send(const char *s){while(*s)fb_put(*s++);}
 static unsigned ink(unsigned col,unsigned row){unsigned n=0;for(unsigned y=row*20;y<(row+1)*20;++y)for(unsigned x=col*10;x<(col+1)*10;++x)n+=pixel(x,y)!=0;return n;}
 int main(void) {
     uint8_t p[256]={0};struct fb_mode m;
@@ -138,6 +139,31 @@ int main(void) {
     for(unsigned y=0;y<768;++y)for(unsigned x=1366*4;x<PANEL_PITCH;++x)
         assert(fb_test_pixels[y*PANEL_PITCH+x]==0xa5);
     for(unsigned i=PANEL_PITCH*768;i<sizeof fb_test_pixels;++i)assert(fb_test_pixels[i]==0xa5);
+    mapped=0;fb_boot_palette(1);assert(fb_attach(&m));
+    assert(fb_test_pixels[0]==224 && fb_test_pixels[1]==224 && fb_test_pixels[2]==224);
+    assert(fb_test_pixels[40]==0 && fb_test_pixels[41]==0 && fb_test_pixels[42]==0);
+    fb_put(' ');fb_boot_palette(0);fb_put(' ');
+    assert(fb_test_pixels[0]==128 && fb_test_pixels[40]==0 && fb_test_pixels[41]==0);
+    puts("fb: boot palette and normal console transition PASS");
+    struct fb_mode vt={.base=0xe0000000,.bytes=PITCH*400,.width=640,.height=400,.pitch=PITCH,.depth=24,.red=16,.green=8,.blue=0};
+    mapped=0;assert(fb_attach(&vt));
+    send("\033c\033[?25lABC\033[2G\033[@");
+    assert(ink(0,0)>0&&ink(1,0)==0&&ink(2,0)>0&&ink(3,0)>0);
+    send("\033[P");assert(ink(1,0)>0&&ink(2,0)>0&&ink(3,0)==0);
+    send("\033[2;1HZ\033[3;1HY\033[2;1H\033[L");
+    assert(ink(0,1)==0&&ink(0,2)>0&&ink(0,3)>0);
+    send("\033[M");assert(ink(0,1)>0&&ink(0,2)>0&&ink(0,3)==0);
+    send("\033[4;1H\033(0q\033(B");
+    assert(ink(0,3)==20);
+    send("\033[6;7H\033[6n");const char *reply="\033[6;7R";while(*reply)assert(fb_reply_get()==*reply++);assert(fb_reply_get()==-1);
+    send("\033[?1h");assert(fb_cursor_application());send("\033[?1l");assert(!fb_cursor_application());
+    send("\033[7;1H\tZ");assert(ink(8,6)>0&&ink(0,6)==0);
+    send("\033[8;1H\0337\033[10;10H\0338W");assert(ink(0,7)>0);
+    send("\033= ");assert(fb_keypad_application());send("\033>");assert(!fb_keypad_application());
+    send("\033[2J\033[1;1HA\033[2;1HB\033[3;1HC\033[4;1HD\033[2;3r\033[3;1H\033D");
+    assert(ink(0,0)>0&&ink(0,1)>0&&ink(0,2)==0&&ink(0,3)>0);
+    send("\033[5n\033[c");reply="\033[0n\033[?1;0c";while(*reply)assert(fb_reply_get()==*reply++);assert(fb_reply_get()==-1);
+    puts("fb: vt100 edits tabs dec graphics cursor state and reports PASS");
     word(p+18,1367);assert(!fb_parse(p,&m));
     puts("fb: gm45 panel geometry console and last pixel PASS");
     puts("fb: VBE linear fields, 24/32-bit pixels, mapping rollback, wrapping, full-cell cursor inversion, scrolling, silent BEL and pitch bounds PASS");

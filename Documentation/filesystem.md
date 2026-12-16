@@ -23,7 +23,16 @@ transaction finishes.
 
 The formatter defaults to FFS2. It supports a deliberately limited geometry
 of 8192-byte blocks, 1024-byte fragments, 512-byte sectors and volumes from
-2 MiB through 1 GiB. The formatter and checker share the kernel disk format.
+2 MiB through 1 GiB for FFS1. FFS2 capacity is derived from cylinder group
+bitmap size, 32-bit inode and summary fields, first-group summary space and
+64-bit volume offsets rather than a fixed volume cap. The formatter streams
+cylinder summaries; the checker tracks ownership and inode state by active
+cylinder group. Large FFS2 geometry is tested on sparse host images. Native
+checking may run out of memory on dense or heavily fragmented images. The
+fast installer still deploys a small prebuilt root image. Large FFS2 writable
+volumes use a full audit at mount and validate affected groups and global
+accounting per transaction. A sparse 320 GB image exercises late data writes
+and rollback; a 1 TiB image exercises formatting and checking.
 The checker walks allocated inode trees and directories, checks block
 ownership, and reconciles allocation maps, counts and backup superblocks
 when ownership and directory structure are unambiguous. Invalid primary
@@ -45,7 +54,8 @@ if the disk contains a mounted volume.
 Read-only mounts are the default. Explicit writable mounts require a clean
 supported geometry and are currently enabled in QEMU and RAM rescue mode.
 Installed roots marked by the new installer are writable in QEMU after the
-allocator audit; physical installed roots remain read-only. The legacy
+allocator audit; normal boot now also requests writable marked installed FFS2
+roots on physical hardware. The legacy
 experimental root markers continue to restrict allocation to /tmp.
 
 ## limitations

@@ -1,0 +1,46 @@
+#!/bin/ksh
+# SPDX-License-Identifier: ISC
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+set -f
+rc_services=
+if [ -r /etc/rc.conf ]; then
+    . /etc/rc.conf || exit 1
+fi
+if [ -r /etc/rc.conf.local ]; then
+    . /etc/rc.conf.local || exit 1
+fi
+run_service() {
+    case "$1" in
+        ''|*[!a-zA-Z0-9_-]*) echo "rc: invalid service name: $1" >&2; return 2 ;;
+    esac
+    if [ ! -f "/etc/rc.d/$1" ]; then
+        echo "rc: missing service $1" >&2
+        return 1
+    fi
+    /bin/ksh "/etc/rc.d/$1" "$2"
+}
+case "$1" in
+    start|stop|restart|status) action=$1 ;;
+    *) echo 'usage: rc start|stop|restart|status [service]' >&2; exit 2 ;;
+esac
+if [ "$#" -eq 2 ]; then
+    run_service "$2" "$action"
+    exit $?
+fi
+if [ "$#" -ne 1 ]; then exit 2; fi
+if [ "$action" = restart ] || [ "$action" = status ]; then
+    echo 'rc: specify a service for restart or status' >&2
+    exit 2
+fi
+services=$rc_services
+if [ "$action" = stop ]; then
+    services=
+    for service in $rc_services; do services="$service $services"; done
+fi
+status=0
+for service in $services; do
+    echo "rc: $action $service"
+    run_service "$service" "$action" || status=1
+done
+exit "$status"

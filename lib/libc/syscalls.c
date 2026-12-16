@@ -42,6 +42,7 @@ int p9_umount(const char *dir){return (int)call(P9_SYS_UMOUNT,PTR(dir),0,0);}
 int fsync(int fd){return (int)call(P9_SYS_FSYNC,fd,0,0);}
 
 int ftruncate(int fd,off_t n){return (int)call(P9_SYS_FTRUNCATE,fd,n,0);}
+int fchmod(int fd,mode_t mode){return (int)call(P9_SYS_FCHMOD,fd,mode,0);}
 int chmod(const char *p,unsigned m){return (int)call(P9_SYS_CHMOD,PTR(p),m,0);}
 int rename(const char *a,const char *b){return (int)call(P9_SYS_RENAME,PTR(a),PTR(b),0);}
 

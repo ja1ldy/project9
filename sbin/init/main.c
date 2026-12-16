@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: ISC */
 #include "../../user/sh.h"
+#include "../../user/rc.h"
 #include "ramdisk.h"
 #include "p9tty.h"
 static int run_shell(int native) {
@@ -11,6 +12,12 @@ static int run_shell(int native) {
     long pid=p9_call(P9_SYS_FORK,0,0,0);
     if(pid<0)return 1;
     if(!pid){
+        if(native && have_tty){
+            struct termios t=saved;
+            t.c_iflag=ICRNL;t.c_oflag=OPOST|ONLCR;t.c_lflag=ICANON|ECHO|ECHOE|ISIG;
+            t.c_cc[VINTR]=3;t.c_cc[VQUIT]=28;t.c_cc[VSUSP]=26;t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;
+            p9_call(P9_SYS_TTYCTL,0,P9_TTY_SETFLUSH,(long)(uintptr_t)&t);
+        }
         if(native)p9_call(P9_SYS_EXECVE,(long)(uintptr_t)"/bin/ksh",(long)(uintptr_t)kargv,(long)(uintptr_t)kenv);
         if(native)p9_call(P9_SYS_EXECVE,(long)(uintptr_t)"/bin/p9sh",(long)(uintptr_t)argv,(long)(uintptr_t)env);
         p9_call(P9_SYS_EXECVE,(long)(uintptr_t)"/bin/sh",(long)(uintptr_t)argv,(long)(uintptr_t)env);
@@ -35,7 +42,7 @@ static int line(char *buf,size_t size) {
     }
 }
 static void install(int automatic) {
-    char *argv[]={"install",automatic?"-a":0,0};
+    char *argv[]={"install",automatic==2?"-F":automatic?"-a":0,0};
     char *env[]={"PATH=/bin:/sbin","HOME=/root","TERM=vt100",0};
     long pid=p9_call(P9_SYS_FORK,0,0,0);
     if(pid<0){puts9("Cannot start installer.\n");return;}
@@ -55,15 +62,17 @@ static _Noreturn void installer(void) {
         t.c_oflag=OPOST|ONLCR;
         p9_call(P9_SYS_TTYCTL,0,P9_TTY_SETFLUSH,(long)(uintptr_t)&t);
     }
-    puts9("\nWelcome to the Project9/amd64 0.14b installation program.\n");
+    puts9("\nWelcome to the Project9/amd64 0.14c installation program.\n");
+    puts9("Choose F for experimental full-capacity installation.\n");
     for(;;){
         puts9("(I)nstall, (U)pgrade, (A)utoinstall or (S)hell? ");
         if(!line(buf,sizeof(buf)))continue;
         if(equal9(buf,"i")||equal9(buf,"I"))install(0);
+        else if(equal9(buf,"f")||equal9(buf,"F"))install(2);
         else if(equal9(buf,"s")||equal9(buf,"S")){puts9("RAM rescue shell; exit returns to installer.\n");run_shell(1);}
         else if(equal9(buf,"u")||equal9(buf,"U"))puts9("Upgrade is not implemented. No disks modified.\n");
         else if(equal9(buf,"a")||equal9(buf,"A"))install(1);
-        else puts9("Choose I, U, A or S.\n");
+        else puts9("Choose I, F, U, A or S.\n");
     }
 }
 int shell_main(void) {
@@ -71,6 +80,10 @@ int shell_main(void) {
     if(mode==P9_RD_MODE)installer();
     struct p9_stat st;
     int desktop=p9_call(P9_SYS_STAT,(long)(uintptr_t)"/etc/p9-desktop",(long)(uintptr_t)&st,0)==0;
-    if(desktop)puts9("\n\nProject9/amd64 0.14b\n");
-    return run_shell(desktop || mode==1);
+    if(desktop)puts9("\n\nProject9/amd64 0.14c\n");
+    int installed=rc_installed();
+    if(installed && rc_run("start",0)!=0)puts9("rc: startup failed; continuing to console shell\n");
+    int result=run_shell(desktop || mode==1);
+    if(installed && rc_run("stop",0)!=0)puts9("rc: shutdown failed\n");
+    return result;
 }
